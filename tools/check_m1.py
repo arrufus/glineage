@@ -51,11 +51,51 @@ def await_value(action, timeout=15):
 
 
 @contextmanager
+def _live_client(port):
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=5, trust_env=False) as client:
+        await_value(lambda: client.get("/healthz").status_code == 200)
+        if client.get("/").raise_for_status().json() != {"service": "GLineage", "status": "ok"}:
+            raise RuntimeError("The browser address did not identify the GLineage service")
+        yield client, port
+
+
+@contextmanager
+def _container_service(env, auth_file, logging_path, image, *, network=None):
+    name = f"glineage-release-check-{uuid4().hex}"
+    env = {**env, "GLINEAGE_DSN": make_conninfo(
+        env["GLINEAGE_DSN"], host=os.environ.get("GLINEAGE_TEST_DB_HOST", "postgres"), port=5432,
+    ), "GLINEAGE_AUTH_FILE": "/run/glineage-auth.json"}
+    names = ("GLINEAGE_DSN", "GLINEAGE_AUTH_FILE", "GLINEAGE_ENABLE_DEV_TOKENS", "GLINEAGE_DEFAULT_ENVIRONMENT",
+             "GLINEAGE_TRANSIT_WINDOW_SECONDS", "GLINEAGE_MAX_EVENT_BYTES", "GLINEAGE_HEARTBEAT_SECONDS",
+             "GLINEAGE_CADENCE_TOLERANCE", "GLINEAGE_VOLUME_TOLERANCE", "GLINEAGE_LOW_COVERAGE_THRESHOLD")
+    env_flags = [flag for setting in names if setting in env for flag in ("--env", setting)]
+    mounted = f"type=bind,src={auth_file.resolve()},dst=/run/glineage-auth.json,readonly"
+    command = ["docker", "run", "--detach", "--name", name, "--network", network or os.environ["GLINEAGE_TEST_NETWORK"],
+               "--publish", "127.0.0.1::8000", "--mount", mounted, *env_flags, image]
+    subprocess.run(command, env=env, check=True, capture_output=True, timeout=30)
+    try:
+        binding = subprocess.check_output(["docker", "port", name, "8000/tcp"], text=True, timeout=10)
+        with _live_client(int(binding.strip().rsplit(":", 1)[1])) as running:
+            yield running
+    except Exception:
+        logs = subprocess.check_output(["docker", "logs", name], stderr=subprocess.STDOUT, text=True, timeout=10)
+        logging_path.write_text(logs, encoding="utf-8")
+        print(logs, file=sys.stderr)
+        raise
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], check=True, capture_output=True, timeout=20)
+
+
+@contextmanager
 def running_service(dsn, auth_file, logging_path, *, settings=None):
     env = {
         **os.environ, **(settings or {}),
         "GLINEAGE_DSN": dsn, "GLINEAGE_AUTH_FILE": str(auth_file), "GLINEAGE_ENABLE_DEV_TOKENS": "1",
     }
+    if image := os.environ.get("GLINEAGE_TEST_IMAGE"):
+        with _container_service(env, auth_file, logging_path, image) as running:
+            yield running
+        return
     with logging_path.open("w") as log:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", 0))
@@ -67,11 +107,8 @@ def running_service(dsn, auth_file, logging_path, *, settings=None):
                 env=env, pass_fds=(fd,), stdout=log, stderr=subprocess.STDOUT,
             )
         try:
-            with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=5, trust_env=False) as client:
-                await_value(lambda: client.get("/healthz").status_code == 200)
-                if client.get("/").raise_for_status().json() != {"service": "GLineage", "status": "ok"}:
-                    raise RuntimeError("The browser address did not identify the GLineage service")
-                yield client, port
+            with _live_client(port) as running:
+                yield running
         except Exception:
             print(logging_path.read_text(), file=sys.stderr)
             raise

@@ -222,7 +222,7 @@ wheels = [
 
 [[package]]
 name = "glineage"
-version = "0.1.0.dev0"
+version = "0.1.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "jsonschema", extra = ["format-nongpl"] },

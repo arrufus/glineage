@@ -12,6 +12,7 @@ SCHEMAS = files("glineage").joinpath("schemas")
 OPENLINEAGE_SCHEMA = json.loads(SCHEMAS.joinpath("vendor", "OpenLineage-2-0-2.json").read_text(encoding="utf-8"))
 FACET_SCHEMA = json.loads(SCHEMAS.joinpath("GLineageFacets-0-1-0.json").read_text(encoding="utf-8"))
 RUN_SCHEMA_URL = f'{OPENLINEAGE_SCHEMA["$id"]}#/$defs/RunEvent'
+FACET_SCHEMA_URL = FACET_SCHEMA["$id"]
 
 _REGISTRY = Registry().with_resources(
     (schema["$id"], Resource.from_contents(schema))
@@ -85,6 +86,12 @@ def parse_run_event(body: bytes) -> dict:
     return event
 
 
+def validate_facet(name, facet, path=()):
+    error = next(_FACET_VALIDATORS[name].iter_errors(facet), None)
+    if error is not None:
+        raise ContractError("invalid_facet", error.message, (*path, *error.absolute_path))
+
+
 def validate_run_event(event: object) -> None:
     if not isinstance(event, dict) or not isinstance(event.get("schemaURL"), str):
         raise ContractError("malformed_event", "A run event requires a schemaURL", ("schemaURL",))
@@ -116,6 +123,4 @@ def validate_run_event(event: object) -> None:
                 facet_class = _FACET_CLASSES.get((path[0] if path else "", container, key))
                 if facet_class is None:
                     raise ContractError("invalid_facet_placement", "Unsupported GLineage facet placement", facet_path)
-                error = next(_FACET_VALIDATORS[facet_class].iter_errors(value), None)
-                if error is not None:
-                    raise ContractError("invalid_facet", error.message, (*facet_path, *error.absolute_path))
+                validate_facet(facet_class, value, facet_path)

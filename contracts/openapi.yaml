@@ -1,13 +1,51 @@
 openapi: 3.1.0
 info:
   title: GLineage MVP
-  version: 0.1.0-draft
-  description: M0 interface contract for the reference server.
+  version: 0.1.0rc1
+  description: Release candidate interface contract for the GLineage reference server.
 servers:
   - url: http://localhost:8000
 security:
   - bearer: []
 paths:
+  /healthz:
+    get:
+      operationId: serviceLiveness
+      security: []
+      responses:
+        '200': { description: The process is running. }
+  /readyz:
+    get:
+      operationId: serviceReadiness
+      security: []
+      responses:
+        '200': { description: PostgreSQL is accessible and the projection is initialized. }
+        '503': { description: Startup or storage recovery is in progress. }
+  /spec/facets/0-1-0/GLineageFacets.json:
+    get:
+      operationId: readFacetSchema
+      security: []
+      responses:
+        '200': { description: The immutable packaged GLineage facet schema. }
+  /spec/2-0-2/OpenLineage.json:
+    get:
+      operationId: readOpenLineageSchema
+      security: []
+      responses:
+        '200': { description: The vendored OpenLineage schema used for ingest validation. }
+  /api/v1/operator/status:
+    get:
+      operationId: readOperatorStatus
+      x-permission: operator:read
+      responses:
+        '200':
+          description: Committed ingest counts, projection lag, and monitoring freshness.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperatorStatus' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /api/v1/lineage:
     post:
       operationId: ingestRunEvent
@@ -383,6 +421,34 @@ components:
               reportId: { type: string, format: uuid }
               checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
   schemas:
+    OperatorStatus:
+      type: object
+      required: [service, version, observedAt, ledgerCheckpoint, projectedCheckpoint, projectionLag, projectionGeneration, ingest, monitoring]
+      properties:
+        service: { const: GLineage }
+        version: { type: string }
+        observedAt: { type: string, format: date-time }
+        ledgerCheckpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        projectedCheckpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        projectionLag: { type: integer, minimum: 0 }
+        projectionGeneration: { type: integer, minimum: 0 }
+        ingest:
+          type: object
+          required: [accepted, rejected]
+          properties:
+            accepted: { type: integer, minimum: 0 }
+            rejected: { type: integer, minimum: 0 }
+        monitoring:
+          type: array
+          items:
+            type: object
+            required: [scopeId, sourceId, endpointId, status, latestSignal]
+            properties:
+              scopeId: { type: string }
+              sourceId: { type: string }
+              endpointId: { type: string }
+              status: { enum: [live, silent, inactive] }
+              latestSignal: { type: [string, 'null'], format: date-time }
     CheckpointPosition:
       type: integer
       minimum: 0

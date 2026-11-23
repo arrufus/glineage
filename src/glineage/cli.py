@@ -1,6 +1,7 @@
 """Command-line client for the GLineage HTTP API."""
 
 import argparse
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -80,6 +81,7 @@ def _get_request(args):
 
 def _parser():
     parser = argparse.ArgumentParser(prog="glineage", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {version('glineage')}")
     parser.add_argument("--url", default=os.environ.get("GLINEAGE_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--auth-file", type=Path, help="Read a token from a local development auth file")
     parser.add_argument("--principal", help="Select a principal from the development auth file")
@@ -87,6 +89,7 @@ def _parser():
     parser.add_argument("--wait", type=float, default=10, help="Seconds to wait for a pending checkpoint")
     groups = parser.add_subparsers(dest="group", required=True)
     endpoint = groups.add_parser("endpoint").add_subparsers(dest="action", required=True)
+    source = groups.add_parser("source").add_subparsers(dest="action", required=True)
     agreement = groups.add_parser("agreement").add_subparsers(dest="action", required=True)
     report = groups.add_parser("report").add_subparsers(dest="action", required=True)
     finding = groups.add_parser("finding").add_subparsers(dest="action", required=True)
@@ -96,7 +99,8 @@ def _parser():
     coverage = groups.add_parser("coverage").add_subparsers(dest="action", required=True)
 
     for group, action, kind in (
-        (endpoint, "register", "register_endpoint"), (endpoint, "alias", "set_alias"),
+        (endpoint, "register", "register_endpoint"), (endpoint, "alias", "set_alias"), (endpoint, "map", "register_mapping"),
+        (source, "register", "register_source"),
         (coverage, "register", "register_scope"),
         (agreement, "propose", "propose_agreement"), (agreement, "activate", "activate_agreement"),
         (agreement, "amend", "amend_agreement"), (agreement, "suspend", "suspend_agreement"),
@@ -115,6 +119,7 @@ def _parser():
     correction.add_argument("file", type=Path)
     correction.set_defaults(prepare=lambda args: ("POST", f"{_OPERATOR}/event-corrections", args.file.read_bytes()))
     operator.add_parser("rebuild").set_defaults(prepare=lambda args: ("POST", f"{_OPERATOR}/projection/rebuild", None))
+    operator.add_parser("status").set_defaults(prepare=lambda args: ("GET", f"{_OPERATOR}/status", None))
     reduce_raw = operator.add_parser("reduce-raw")
     reduce_raw.add_argument("--before", required=True, help="Remove raw bytes received strictly before this RFC 3339 instant")
     reduce_raw.set_defaults(

@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:16.14-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    environment:
+      POSTGRES_DB: glineage
+      POSTGRES_USER: glineage
+      POSTGRES_PASSWORD: glineage
+    ports:
+      - "127.0.0.1:${GLINEAGE_QUICKSTART_DB_PORT:-55450}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glineage -d glineage"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+    volumes:
+      - database:/var/lib/postgresql/data
+  glineage:
+    build: .
+    image: glineage:0.1.0rc1
+    command: ["python", "-m", "glineage.quickstart", "serve"]
+    environment:
+      GLINEAGE_DSN: postgresql://glineage:glineage@postgres:5432/glineage
+      GLINEAGE_AUTH_FILE: /var/lib/glineage/auth.json
+      GLINEAGE_ENABLE_DEV_TOKENS: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GLINEAGE_QUICKSTART_PORT:-8088}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+    volumes:
+      - credentials:/var/lib/glineage
+volumes:
+  database:
+  credentials:

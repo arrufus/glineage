@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+project="${GLINEAGE_QUICKSTART_PROJECT:-glineage-quickstart}"
+docker compose -f compose.quickstart.yaml -p "$project" up --build --detach --wait
+docker compose -f compose.quickstart.yaml -p "$project" exec -T glineage python -m glineage.quickstart demo
+printf '\nGLineage is ready on http://127.0.0.1:%s/\n' "${GLINEAGE_QUICKSTART_PORT:-8088}"

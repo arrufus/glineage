@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import os
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
@@ -16,12 +17,13 @@ from starlette.responses import JSONResponse, Response
 
 from .agreements import AGREEMENT_MODELS
 from .auth import AuthConfig, Authenticator
-from .contracts import ContractError, parse_json_document, validate_run_event
+from .contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
 from .db import migrate
 from .models import (
     CoverageCommand, EventCorrection, Identifier, Instant, MAX_CHECKPOINT, REGISTRY_MODELS, RegistryCommand, ReportRequest,
     ServiceError,
 )
+from .operations import ready, status
 from .projection import Projector, project_batch, rebuild_projection, verify_projection_settings
 from .query import ProjectionPending, graph_page, read_agreement, read_diagnostic, read_evidence
 from .reconciliation import preview
@@ -150,6 +152,29 @@ def create_app(
     @app.get("/healthz")
     def health():
         return {"status": "ok"}
+
+    @app.get("/readyz")
+    def readiness():
+        if not ready(store):
+            return JSONResponse({"status": "starting"}, status_code=503, headers={"Retry-After": "1"})
+        return {"status": "ready"}
+
+    @app.get("/api/v1/operator/status")
+    def service_metrics(request: Request):
+        actor_for(request, "operator:read")
+        return status(store)
+
+    def schema(document):
+        return Response(document.read_bytes(), media_type="application/schema+json",
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    @app.get(urlsplit(FACET_SCHEMA_URL).path)
+    def facet_schema():
+        return schema(SCHEMAS.joinpath("GLineageFacets-0-1-0.json"))
+
+    @app.get(urlsplit(OPENLINEAGE_SCHEMA["$id"]).path)
+    def event_schema():
+        return schema(SCHEMAS.joinpath("vendor", "OpenLineage-2-0-2.json"))
 
     @app.get("/")
     def service_status():
