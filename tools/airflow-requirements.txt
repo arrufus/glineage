@@ -1,0 +1,4 @@
+apache-airflow==2.11.2
+apache-airflow-providers-openlineage==2.21.0
+openlineage-integration-common==1.55.0
+openlineage-python==1.55.0

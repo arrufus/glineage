@@ -1,0 +1,15 @@
+# GLineage
+
+GLineage compares provider–consumer data agreements with observed OpenLineage runs. The [product specification](GLineage%20Product%20Specification.md) defines the MVP and the [implementation plan](GLineage%20Implementation%20Plan.md) defines its release gates.
+
+## Development setup
+
+Use Python 3.12.12, uv and Docker Compose. The `server` extra includes the PostgreSQL driver used by migration tests.
+
+```sh
+uv sync --locked --extra server
+docker compose up -d --wait postgres
+GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55432/glineage uv run --locked --extra server pytest -ra
+```
+
+The PostgreSQL service is local development infrastructure. Use a disposable database for integration tests. The [M4 stakeholder demo](docs/m4-coverage.md) shows how verified inactivity, gaps and drift appear in a report. The [M3 demo](docs/m3-projection-replay.md) walks through streaming, transit, corrections and replay. The [M2 guide](docs/m2-agreements-reports.md) covers agreement registration and report history. The [M1 guide](docs/m1-service.md) shows how to start the API. The [M0 guide](docs/m0-contracts.md) covers conformance fixtures and Marquez compatibility.

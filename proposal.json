@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "commandId": "crm-billing-propose-v1",
+  "kind": "propose_agreement",
+  "data": {
+    "agreementId": "crm-billing",
+    "revisionId": "v1",
+    "providerId": "store://crm",
+    "consumerId": "app://billing",
+    "purpose": "invoicing",
+    "selectors": [{"namespace": "postgresql://warehouse", "name": "crm.public.customer"}],
+    "validFrom": "2026-11-23T10:00:00Z",
+    "contractRefs": [{"type": "ODCS", "id": "crm-customer", "versionRange": {"min": "2.0.0", "max": "2.1.0"}}]
+  }
+}
+

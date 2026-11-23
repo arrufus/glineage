@@ -1,0 +1,68 @@
+# M0 build contracts and verification
+
+The M0 build freezes a local MVP contract and provides a reproducible test environment. [The product specification](../GLineage%20Product%20Specification.md) governs behaviour. [The OpenAPI draft](../contracts/openapi.yaml) records the selected HTTP shapes and [the implementation plan](../GLineage%20Implementation%20Plan.md) sequences the runtime work.
+
+## Choices made for the build
+
+- Use one Python 3.12.12 project, with the HTTP server and PostgreSQL driver in the `server` extra. `uv.lock` pins the project environment. Airflow runs in a separate environment with Python 3.12 and its own `tools/airflow-lock.txt`.
+- The first PostgreSQL migration creates the ledger and its single head row. The M1 writer locks the head row, appends normalized evidence and advances the head in the same transaction. A commit becomes the unit of durability for both the receipt and its checkpoint position. One projector will advance its checkpoint in the transaction that updates the read model.
+- The schema catalogue vendors the [OpenLineage 2-0-2 schema](https://openlineage.io/spec/2-0-2/OpenLineage.json), with its bytes checked in tests. GLineage accepts that core schema URL and its `RunEvent` pointer on the ingest route. It validates its own custom facet keys offline and preserves unrelated custom facets as opaque metadata. A scope can confirm a cross-run transit delivery using `glineage_share.deliveryId` on both sides.
+- The six local facet definitions use `schemas.glineage.example` for their draft schema URLs. Select an owned host and issue the public schema version there for distribution. A released URL permanently identifies one schema definition.
+
+## HTTP and CLI contract
+
+Submit a single OpenLineage payload to `POST /api/v1/lineage` with a scoped bearer token. A committed result returns `201` with `receiptId`, `checkpoint` and `receivedAt`. An identical replay returns `200` with the original receipt. The checkpoint in a receipt is a ledger position. The checkpoint in a read response is the position the projector has reached.
+
+| Result | Response |
+| --- | --- |
+| Invalid JSON or invalid run envelope | `400` with a quarantine receipt when an authorized submission can be recorded. |
+| Invalid token or insufficient authority | `401` for invalid credentials, `403` for an authenticated caller outside the permitted scope. Include a diagnostic receipt when the event was recorded. |
+| Conflicting event, command or effective interval | `409` with a stable error code. Include a receipt where recorded. |
+| Unsupported schema or facet | `422` with a stable error code and validation path where applicable. |
+| Projection below a requested minimum | `202` with `checkpoint`, `minCheckpoint` and `Retry-After`. |
+
+Registry writes use a versioned JSON file with `version`, `commandId`, `kind` and `data`. The CLI sends the same command to the API. Check authorization before recognizing a replay. An authorized retry with the same ID and command returns its original receipt. A changed command under that ID returns a conflict.
+
+| Registry kind | `data` fields | Authority |
+| --- | --- | --- |
+| `register_endpoint` | `endpointId`, `endpointType`, `environment`, `partyId`. Boundary endpoints also carry `direction` and `counterparty`. A transit designation is optional. | Operator |
+| `register_mapping` | `entityKind`, `namespace`, `name`, `endpointId`. `name` may be exact or a prefix with a terminal `*`. | Operator |
+| `register_source` | `sourceId`, `environment`, `jobScopes`, and optional `jobEndpointIds` and `delegatedEndpointIds`. The deployment auth configuration binds principals to source IDs. A monitor-only source can have an empty job scope list. | Operator |
+| `register_scope` | `scopeId`, `sourceId`, `endpointId`, `direction`, `dataset`, explicit `counterpartyEndpointIds` or an explicit all-counterparties flag, `effectiveFrom`, and optional `effectiveTo` and heartbeat override. | Operator |
+| `set_alias` | `fromEndpointId`, `toEndpointId`. | Operator |
+| `propose_agreement` | `agreementId`, `revisionId`, `providerId`, `consumerId`, `purpose`, `selectors`, `validFrom`, and optional validity end, cadence, volume limits, permitted attributes and contract references. | Authorized provider or consumer party |
+| `activate_agreement`, `amend_agreement`, `suspend_agreement`, `terminate_agreement` | `agreementId`, `revisionId`, optional `effectiveAt` and `expectedPredecessorRevisionId` for amendment. `effectiveAt` defaults to receipt time. | Authorized provider party |
+| `supersede_contract_version` | `providerId`, contract type, ID, version and effective time. | Authorized provider party |
+
+The [M2 guide](m2-agreements-reports.md) documents the implemented CLI commands. The server checks party and endpoint authority. Producer and monitor credentials carry only their scoped write grants. Graph queries, normalized evidence and issued reports require an explicit reader grant. Operators inspect raw diagnostics. Explicit issuance can be granted to authorized stewards and returns the report ID and checkpoint. The reader grant controls access to report contents.
+
+## Conformance fixtures
+
+Each case names its schema versions, rule settings and an ordered sequence of acts by named test actors. `at` sets the simulated receipt or request clock. An ingest step supplies an inline payload or a reference to a captured event. Report expectations pin the exclusive event-window end `T`, materialized ledger checkpoint `K`, expected observations, findings and denominators. `pytest` validates these fixtures against the M0 contract. Later runtime milestones execute the expected graph and report outcomes.
+
+- [Plain Airflow case](../conformance/plain-airflow.case.json) uses two authentic provider events. The input appears on `START` and the same run completes without repeating the dataset.
+- [Checkpoint completeness case](../conformance/checkpoint-completeness.case.json) holds the report end at 12:00 UTC. A complete interval through 11:00 produces dormancy. A known gap at a later ledger checkpoint changes the expected result to unverified even with a fresh heartbeat.
+- [Facet examples](../conformance/facet-examples.json) exercise valid and invalid forms at each of the six supported facet definitions.
+
+## Reproduce the live checks
+
+Run the [local development tests](../README.md#development-setup) against the disposable Compose database. To install the packaged migrations in the development database, set `GLINEAGE_DSN` and run `uv run --locked --extra server python -m glineage.db`. The migration runner checks prior script contents, serializes startup and rolls back the transaction on failure.
+
+```sh
+uv venv --python 3.12.12 .venv-airflow
+uv pip sync --python .venv-airflow/bin/python tools/airflow-lock.txt
+.venv-airflow/bin/python tools/capture_airflow.py /tmp/glineage-m0-airflow-run.json
+docker compose --profile compatibility up -d --wait marquez
+uv run --locked python tools/check_marquez.py /tmp/glineage-m0-airflow-run.json \
+  --expect conformance/marquez-0.50.0.expected.json
+docker compose --profile compatibility down
+```
+
+The receiver verifies the Airflow transport path and bearer header over local HTTP. The sample operator uses the provider's operator lineage interface to place the input on `START`. It emits plain OpenLineage payloads through the real provider. The Marquez test validates the payloads with the GLineage schema validator and checks HTTP responses and event history separately. Docker needs amd64 support for the pinned Marquez image.
+
+| Tested combination | Observed result |
+| --- | --- |
+| Airflow 2.11.2, provider 2.21.0, OpenLineage client and integration-common 1.55.0 | The local HTTP receiver accepted task `START` and `COMPLETE` with the expected bearer header and a shared run ID. The input was present on `START`. |
+| Marquez 0.50.0, PostgreSQL 16.14 | Both plain and both enriched run updates returned `201`. Marquez's event-history endpoint returned all six custom facet variants with their content intact. [Recorded baseline](../conformance/marquez-0.50.0.expected.json) |
+
+On 23 November 2026, all 45 pytest cases passed from a clean wheel installation against the disposable PostgreSQL instance. The locked Airflow capture and the Marquez compatibility baseline also passed. The CI workflow and Compose configuration passed local validation. The hosted CI workflow is configured to run both jobs from a clean checkout. Repeat the matrix against the implemented GLineage HTTP service for the MVP release.

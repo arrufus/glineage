@@ -1,0 +1,194 @@
+{
+  "version": 1,
+  "id": "plain-airflow-undeclared",
+  "schemaVersions": {
+    "openLineage": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
+    "glineageFacets": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json"
+  },
+  "settings": {
+    "ruleVersion": "mvp-draft-1",
+    "defaultEnvironment": "production",
+    "heartbeatSeconds": 86400,
+    "defaultLookbackSeconds": 604800,
+    "cadenceTolerance": 0.2,
+    "lowCoverageThreshold": 0.8
+  },
+  "steps": [
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-1",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "store://crm",
+          "endpointType": "data_store",
+          "environment": "production",
+          "partyId": "crm-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 1,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-2",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "app://billing",
+          "endpointType": "application",
+          "environment": "production",
+          "partyId": "billing-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 2,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-3",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "dataset",
+          "namespace": "postgresql://warehouse",
+          "name": "crm.public.customer",
+          "endpointId": "store://crm"
+        }
+      },
+      "expect": {
+        "checkpoint": 3,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-4",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "glineage-m0-airflow",
+          "name": "glineage_m0.read_customers",
+          "endpointId": "app://billing"
+        }
+      },
+      "expect": {
+        "checkpoint": 4,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-5",
+        "kind": "register_source",
+        "data": {
+          "sourceId": "airflow-fixture",
+          "environment": "production",
+          "jobScopes": [
+            {
+              "namespace": "glineage-m0-airflow",
+              "name": "glineage_m0.read_customers"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "checkpoint": 5,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:12:00Z",
+      "actor": "airflow-fixture",
+      "eventRef": {
+        "file": "airflow-run.json",
+        "index": 0
+      },
+      "expect": {
+        "checkpoint": 6,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:12:01Z",
+      "actor": "airflow-fixture",
+      "eventRef": {
+        "file": "airflow-run.json",
+        "index": 1
+      },
+      "expect": {
+        "checkpoint": 7,
+        "status": 201
+      }
+    },
+    {
+      "op": "preview",
+      "at": "2026-11-23T12:00:00Z",
+      "actor": "reader",
+      "payload": {
+        "reportEnd": "2026-11-23T12:00:00Z",
+        "minCheckpoint": 7,
+        "environment": "production"
+      },
+      "expect": {
+        "checkpoint": 7,
+        "status": 200,
+        "report": {
+          "T": "2026-11-23T12:00:00Z",
+          "K": 7,
+          "observationCount": 1,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "app://billing",
+                "dataset": {
+                  "namespace": "postgresql://warehouse",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "undeclared_flow"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 2,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 2
+            },
+            "edges": {
+              "total": 1,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 1
+            }
+          }
+        }
+      }
+    }
+  ]
+}

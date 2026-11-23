@@ -1,0 +1,151 @@
+[
+  {
+    "className": "GlineageEndpointJobFacet",
+    "location": [
+      "job",
+      "facets"
+    ],
+    "key": "glineage_endpoint",
+    "valid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageEndpointJobFacet",
+      "endpointId": "app://billing",
+      "endpointType": "application",
+      "environment": "production"
+    },
+    "invalid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageEndpointJobFacet",
+      "endpointId": "app://billing",
+      "endpointType": "application",
+      "environment": ""
+    }
+  },
+  {
+    "className": "GlineageEndpointDatasetFacet",
+    "location": [
+      "inputs",
+      0,
+      "facets"
+    ],
+    "key": "glineage_endpoint",
+    "valid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageEndpointDatasetFacet",
+      "endpointId": "app://billing",
+      "endpointType": "application",
+      "environment": "production"
+    },
+    "invalid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageEndpointDatasetFacet",
+      "endpointId": "app://billing",
+      "endpointType": "application",
+      "environment": ""
+    }
+  },
+  {
+    "className": "GlineageAgreementInputDatasetFacet",
+    "location": [
+      "inputs",
+      0,
+      "inputFacets"
+    ],
+    "key": "glineage_agreement",
+    "valid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageAgreementInputDatasetFacet",
+      "agreementId": "agr-billing",
+      "contract": {
+        "type": "ODCS",
+        "id": "crm-customer",
+        "version": "2.1.0"
+      }
+    },
+    "invalid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageAgreementInputDatasetFacet",
+      "agreementId": "",
+      "contract": {
+        "type": "ODCS",
+        "id": "crm-customer",
+        "version": "2.1.0"
+      }
+    }
+  },
+  {
+    "className": "GlineageAgreementOutputDatasetFacet",
+    "location": [
+      "outputs",
+      0,
+      "outputFacets"
+    ],
+    "key": "glineage_agreement",
+    "valid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageAgreementOutputDatasetFacet",
+      "agreementId": "agr-billing",
+      "contract": {
+        "type": "ODCS",
+        "id": "crm-customer",
+        "version": "2.1.0"
+      }
+    },
+    "invalid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageAgreementOutputDatasetFacet",
+      "agreementId": "",
+      "contract": {
+        "type": "ODCS",
+        "id": "crm-customer",
+        "version": "2.1.0"
+      }
+    }
+  },
+  {
+    "className": "GlineageShareInputDatasetFacet",
+    "location": [
+      "inputs",
+      0,
+      "inputFacets"
+    ],
+    "key": "glineage_share",
+    "valid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageShareInputDatasetFacet",
+      "purpose": "invoicing",
+      "mechanism": "batch-extract",
+      "deliveryId": "delivery-001"
+    },
+    "invalid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageShareInputDatasetFacet",
+      "purpose": "invoicing",
+      "mechanism": "batch-extract",
+      "deliveryId": ""
+    }
+  },
+  {
+    "className": "GlineageShareOutputDatasetFacet",
+    "location": [
+      "outputs",
+      0,
+      "outputFacets"
+    ],
+    "key": "glineage_share",
+    "valid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageShareOutputDatasetFacet",
+      "purpose": "invoicing",
+      "mechanism": "batch-extract",
+      "deliveryId": "delivery-001"
+    },
+    "invalid": {
+      "_producer": "https://example.org/glineage/test",
+      "_schemaURL": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json#/$defs/GlineageShareOutputDatasetFacet",
+      "purpose": "invoicing",
+      "mechanism": "batch-extract",
+      "deliveryId": ""
+    }
+  }
+]

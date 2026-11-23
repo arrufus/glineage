@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glineage"
+version = "0.1.0.dev0"
+description = "OpenLineage evidence and agreement reconciliation"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+dependencies = ["jsonschema[format-nongpl]==4.25.1", "referencing==0.36.2"]
+
+[project.scripts]
+glineage = "glineage.cli:main"
+
+[project.optional-dependencies]
+server = [
+    "fastapi==0.121.3",
+    "psycopg[binary]==3.2.13",
+    "pydantic==2.14.4",
+    "PyJWT[crypto]==2.15.1",
+    "semver==3.0.4",
+    "uvicorn==0.38.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.28.1",
+    "openapi-spec-validator==0.7.2",
+    "pytest==8.4.2",
+    "pyyaml==6.0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+glineage = ["migrations/*.sql", "schemas/*.json", "schemas/vendor/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-config --strict-markers"
+markers = ["integration: requires the local PostgreSQL test service"]

@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.glineage.example/spec/conformance/1/Case.json",
+  "type": "object",
+  "required": [
+    "version",
+    "id",
+    "schemaVersions",
+    "settings",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]+$"
+    },
+    "schemaVersions": {
+      "type": "object",
+      "required": [
+        "openLineage",
+        "glineageFacets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "openLineage": {
+          "type": "string",
+          "format": "uri"
+        },
+        "glineageFacets": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "required": [
+        "ruleVersion",
+        "defaultEnvironment",
+        "heartbeatSeconds",
+        "defaultLookbackSeconds",
+        "cadenceTolerance",
+        "lowCoverageThreshold"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ruleVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "defaultEnvironment": {
+          "type": "string",
+          "minLength": 1
+        },
+        "heartbeatSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "defaultLookbackSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cadenceTolerance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lowCoverageThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "contains": {
+        "properties": {
+          "op": {
+            "enum": [
+              "preview",
+              "issue"
+            ]
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "Step": {
+      "type": "object",
+      "required": [
+        "op",
+        "at",
+        "actor",
+        "expect"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "registry",
+            "ingest",
+            "coverage",
+            "correct",
+            "preview",
+            "issue"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "payload": {
+          "type": "object"
+        },
+        "eventRef": {
+          "type": "object",
+          "required": [
+            "file",
+            "index"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*\\.json$"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "expect": {
+          "type": "object",
+          "required": [
+            "checkpoint"
+          ],
+          "properties": {
+            "checkpoint": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            "report": {
+              "$ref": "#/$defs/ReportExpectation"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "ingest"
+              }
+            }
+          },
+          "then": {
+            "oneOf": [
+              {
+                "required": [
+                  "payload"
+                ]
+              },
+              {
+                "required": [
+                  "eventRef"
+                ]
+              }
+            ]
+          },
+          "else": {
+            "required": [
+              "payload"
+            ],
+            "not": {
+              "required": [
+                "eventRef"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "preview",
+                  "issue"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expect": {
+                "required": [
+                  "report"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "expect": {
+                "not": {
+                  "required": [
+                    "report"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ReportExpectation": {
+      "type": "object",
+      "required": [
+        "T",
+        "K",
+        "observationCount",
+        "rows",
+        "coverage"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "T": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "K": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observationCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "edge",
+              "primary"
+            ],
+            "properties": {
+              "edge": {
+                "type": "object",
+                "required": [
+                  "providerId",
+                  "consumerId",
+                  "dataset"
+                ],
+                "properties": {
+                  "providerId": {
+                    "type": "string"
+                  },
+                  "consumerId": {
+                    "type": "string"
+                  },
+                  "dataset": {
+                    "type": "object",
+                    "required": [
+                      "namespace",
+                      "name"
+                    ],
+                    "properties": {
+                      "namespace": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "primary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "coverageThrough": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "required": [
+            "endpoints",
+            "edges"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "endpoints": {
+              "$ref": "#/$defs/Counts"
+            },
+            "edges": {
+              "$ref": "#/$defs/Counts"
+            }
+          }
+        }
+      }
+    },
+    "Counts": {
+      "type": "object",
+      "required": [
+        "total",
+        "instrumented",
+        "silent",
+        "unobserved"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "instrumented": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "silent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unobserved": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "commandId": "crm-billing-activate-v1",
+  "kind": "activate_agreement",
+  "data": {
+    "agreementId": "crm-billing",
+    "revisionId": "v1"
+  }
+}

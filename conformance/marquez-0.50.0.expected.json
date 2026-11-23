@@ -1,0 +1,14 @@
+{
+  "httpStatus": {
+    "plain": [201, 201],
+    "enriched": [201, 201]
+  },
+  "preservedInEventHistory": {
+    "GlineageEndpointJobFacet": true,
+    "GlineageEndpointDatasetFacet": true,
+    "GlineageAgreementInputDatasetFacet": true,
+    "GlineageAgreementOutputDatasetFacet": true,
+    "GlineageShareInputDatasetFacet": true,
+    "GlineageShareOutputDatasetFacet": true
+  }
+}

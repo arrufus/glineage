@@ -1,0 +1,338 @@
+"""FastAPI entry point for the evidence, graph and agreement service."""
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+import os
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import TypeAdapter, ValidationError
+from psycopg import DataError, OperationalError
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse, Response
+
+from .agreements import AGREEMENT_MODELS
+from .auth import AuthConfig, Authenticator
+from .contracts import ContractError, parse_json_document, validate_run_event
+from .db import migrate
+from .models import (
+    CoverageCommand, EventCorrection, Identifier, Instant, MAX_CHECKPOINT, REGISTRY_MODELS, RegistryCommand, ReportRequest,
+    ServiceError,
+)
+from .projection import Projector, project_batch, rebuild_projection, verify_projection_settings
+from .query import ProjectionPending, graph_page, read_agreement, read_diagnostic, read_evidence
+from .reconciliation import preview
+from .report_history import finding_history, issue_report, read_report
+from .storage import Store, utc_now
+
+
+_DEFAULT_MAX_BYTES = 2 * 1024 * 1024
+_QUERY_MINIMUM = Annotated[int | None, Query(alias="minCheckpoint", ge=0, le=MAX_CHECKPOINT)]
+_ENVIRONMENT = Annotated[Identifier | None, Query()]
+Finding = Literal[
+    "claim_mismatch", "expired_but_flowing", "undeclared_flow", "drift", "version_lag",
+    "dormant_agreement", "unverified_agreement", "governed_flow",
+]
+
+
+def _pointer(loc):
+    return "".join("/" + str(part).replace("~", "~0").replace("/", "~1") for part in loc)
+
+
+def _validation_error(error, prefix=()):
+    issue = error.errors(include_input=False, include_context=False)[0]
+    return ServiceError(422, "invalid_request", "Request does not match the interface contract", path=_pointer((*prefix, *issue["loc"])))
+
+
+async def _body(request: Request, limit: int) -> bytes:
+    length = request.headers.get("content-length")
+    if length and length.isascii() and length.isdecimal():
+        digits = length.lstrip("0")
+        if len(digits) > len(str(limit)) or (digits and int(digits) > limit):
+            raise ServiceError(413, "payload_too_large", "Submission exceeds the configured payload limit")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > limit:
+            raise ServiceError(413, "payload_too_large", "Submission exceeds the configured payload limit")
+        body.extend(chunk)
+    return bytes(body)
+
+
+def _json(raw: bytes):
+    try:
+        return parse_json_document(raw)
+    except ContractError as error:
+        raise ServiceError(422, "invalid_request", "Expected a UTF-8 JSON document") from error
+
+
+def _ingest(store, actor, raw):
+    event = None
+    try:
+        event = parse_json_document(raw)
+        validate_run_event(event)
+    except ContractError as error:
+        malformed = error.code == "malformed_event"
+        message = "Malformed OpenLineage run event" if malformed else "OpenLineage schema or facet is unsupported or invalid"
+        diagnostic = ServiceError(400 if malformed else 422, error.code, message, path=_pointer(error.path))
+        return store.reject(actor, diagnostic, raw, event)
+    return store.ingest(actor, event, raw)
+
+
+def create_app(
+    dsn: str,
+    auth: Authenticator,
+    *,
+    default_environment="production",
+    max_event_bytes=_DEFAULT_MAX_BYTES,
+    transit_window=86_400,
+    heartbeat_seconds=86_400,
+    cadence_tolerance=0.2,
+    volume_tolerance=0,
+    low_coverage_threshold=0.8,
+    clock=utc_now,
+    run_projector=True,
+) -> FastAPI:
+    environment_default = TypeAdapter(Identifier).validate_python(default_environment)
+    if max_event_bytes <= 0:
+        raise ValueError("Payload limit must be positive")
+    store = Store(dsn, clock=clock, transit_window=transit_window, heartbeat_seconds=heartbeat_seconds,
+                  cadence_tolerance=cadence_tolerance, volume_tolerance=volume_tolerance,
+                  low_coverage_threshold=low_coverage_threshold)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        await run_in_threadpool(migrate, dsn)
+        await run_in_threadpool(verify_projection_settings, store)
+        if run_projector:
+            await run_in_threadpool(project_batch, store)
+        projector = Projector(store) if run_projector else None
+        if projector:
+            projector.start()
+        try:
+            yield
+        finally:
+            if projector:
+                await run_in_threadpool(projector.close)
+
+    app = FastAPI(title="GLineage", lifespan=lifespan, openapi_url=None, redirect_slashes=False)
+
+    def actor_for(request, permission):
+        return auth.require(request.headers.get("authorization"), permission)
+
+    @app.exception_handler(ServiceError)
+    async def service_error(_request, error):
+        headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else None
+        return JSONResponse(error.body(), status_code=error.status, headers=headers)
+
+    @app.exception_handler(ProjectionPending)
+    async def pending(_request, error):
+        return JSONResponse(error.body, status_code=202, headers={"Retry-After": "1"})
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_failed(_request, error):
+        issue = error.errors()[0]
+        return JSONResponse(
+            {"code": "invalid_request", "message": "Request does not match the interface contract", "path": _pointer(issue["loc"])},
+            status_code=422,
+        )
+
+    @app.exception_handler(OperationalError)
+    async def storage_unavailable(_request, _error):
+        return JSONResponse(
+            {"code": "storage_unavailable", "message": "PostgreSQL is temporarily unavailable"},
+            status_code=503,
+            headers={"Retry-After": "1"},
+        )
+
+    @app.get("/healthz")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/")
+    def service_status():
+        return {"service": app.title, **health()}
+
+    @app.post("/api/v1/lineage")
+    async def ingest(request: Request):
+        actor = actor_for(request, "ingest:write")
+        if actor.source_id is None:
+            raise ServiceError(403, "source_unbound", "The producer grant has no source binding")
+        try:
+            raw = await _body(request, max_event_bytes)
+        except ServiceError as error:
+            status, result = await run_in_threadpool(store.reject, actor, error, None)
+        else:
+            status, result = await run_in_threadpool(_ingest, store, actor, raw)
+        return JSONResponse(result, status_code=status)
+
+    @app.post("/api/v1/coverage/commands")
+    async def coverage(request: Request):
+        actor = actor_for(request, "coverage:write")
+        if actor.source_id is None:
+            raise ServiceError(403, "source_unbound", "The monitor grant has no source binding")
+        raw = await _body(request, max_event_bytes)
+        try:
+            data = CoverageCommand.model_validate(_json(raw)).model_dump(exclude_none=True)
+        except ValidationError as error:
+            raise _validation_error(error) from error
+        try:
+            status, result = await run_in_threadpool(store.record_coverage, actor, data, raw.decode("utf-8"))
+        except DataError as error:
+            raise ServiceError(422, "invalid_request", "Command contains values outside the storage format") from error
+        return JSONResponse(result, status_code=status)
+
+    @app.post("/api/v1/registry/commands")
+    async def register(request: Request):
+        actor = auth.authenticate(request.headers.get("authorization"))
+        if not actor.permissions.intersection(("registry:write", "agreement:write")):
+            raise ServiceError(403, "forbidden", "The principal lacks a registry write permission")
+        raw = await _body(request, max_event_bytes)
+        document = _json(raw)
+        try:
+            command = RegistryCommand.model_validate(document)
+        except ValidationError as error:
+            raise _validation_error(error) from error
+        if type(document["version"]) is not int:
+            raise ServiceError(422, "invalid_request", "Registry version must be an integer", path="/version")
+        permission = "agreement:write" if command.kind in AGREEMENT_MODELS else "registry:write"
+        if permission not in actor.permissions:
+            raise ServiceError(403, "forbidden", "The principal lacks the required command permission")
+        model = AGREEMENT_MODELS.get(command.kind) or REGISTRY_MODELS.get(command.kind)
+        if model is None:
+            raise ServiceError(422, "unsupported_command", "Registry command is unavailable in this milestone", path="/kind")
+        try:
+            data = model.model_validate(command.data).model_dump(exclude_none=True)
+        except ValidationError as error:
+            raise _validation_error(error, ("data",)) from error
+        try:
+            status, result = await run_in_threadpool(store.register, actor, document, data, raw.decode("utf-8"))
+        except DataError as error:
+            raise ServiceError(422, "invalid_request", "Command contains values outside the storage format") from error
+        return JSONResponse(result, status_code=status)
+
+    @app.get("/api/v1/endpoints")
+    @app.get("/api/v1/edges")
+    @app.get("/api/v1/observations")
+    @app.get("/api/v1/projection-diagnostics")
+    def graph(
+        request: Request,
+        environment: _ENVIRONMENT = None,
+        minimum: _QUERY_MINIMUM = None,
+        cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+    ):
+        actor_for(request, "graph:read")
+        collection = request.url.path.rsplit("/", 1)[-1]
+        return graph_page(store, collection, environment or environment_default, minimum, cursor)
+
+    @app.get("/api/v1/agreements/{agreement_id:path}")
+    def agreement_history(request: Request, agreement_id: str, minimum: _QUERY_MINIMUM = None):
+        actor_for(request, "graph:read")
+        return read_agreement(store, agreement_id, minimum)
+
+    @app.get("/api/v1/evidence/{receipt_id}")
+    def evidence(request: Request, receipt_id: UUID):
+        actor_for(request, "graph:read")
+        return Response(read_evidence(store, receipt_id), media_type="application/json")
+
+    @app.get("/api/v1/operator/diagnostics/{receipt_id}")
+    def diagnostic(request: Request, receipt_id: UUID):
+        actor_for(request, "diagnostics:read")
+        return read_diagnostic(store, receipt_id)
+
+    @app.post("/api/v1/operator/event-corrections")
+    async def correct(request: Request):
+        actor = actor_for(request, "evidence:correct")
+        raw = await _body(request, max_event_bytes)
+        document = _json(raw)
+        try:
+            command = EventCorrection.model_validate(document)
+        except ValidationError as error:
+            raise _validation_error(error) from error
+        if command.action == "replace":
+            try:
+                validate_run_event(document["replacement"])
+            except ContractError as error:
+                raise ServiceError(422, error.code, "Replacement is not a supported run event",
+                                   path=_pointer(("replacement", *error.path))) from error
+        try:
+            status, result = await run_in_threadpool(store.correct, actor, document, raw.decode("utf-8"))
+        except DataError as error:
+            raise ServiceError(422, "invalid_request", "Correction contains values outside the storage format") from error
+        return JSONResponse(result, status_code=status)
+
+    @app.post("/api/v1/operator/projection/rebuild")
+    def rebuild(request: Request):
+        actor_for(request, "projection:rebuild")
+        return rebuild_projection(store)
+
+    @app.post("/api/v1/operator/evidence/reduce-raw")
+    def reduce_raw(request: Request, before: str):
+        actor_for(request, "evidence:retain")
+        try:
+            instant = Instant.parse(before)
+            cutoff = datetime.fromisoformat(instant.isoformat())
+            # Receipt times have microsecond precision. Round the strict upper bound up.
+            if len(instant.fraction) > 6:
+                cutoff += timedelta(microseconds=1)
+        except (ValueError, OverflowError) as error:
+            raise ServiceError(422, "invalid_request", "Raw retention cutoff must be a UTC instant with an offset",
+                               path="/before") from error
+        return store.reduce_raw(cutoff)
+
+    async def report_request(request):
+        document = _json(await _body(request, max_event_bytes))
+        try:
+            return ReportRequest.model_validate(document)
+        except ValidationError as error:
+            raise _validation_error(error) from error
+
+    @app.post("/api/v1/reports/preview")
+    async def preview_report(request: Request, finding: Finding | None = None):
+        actor_for(request, "graph:read")
+        return await run_in_threadpool(preview, store, await report_request(request), environment_default, finding)
+
+    @app.post("/api/v1/reports")
+    async def issue(request: Request):
+        actor = actor_for(request, "report:issue")
+        status, result = await run_in_threadpool(issue_report, store, actor, await report_request(request), environment_default)
+        return JSONResponse(result, status_code=status)
+
+    @app.get("/api/v1/reports/{report_id}")
+    def issued(request: Request, report_id: UUID, finding: Finding | None = None):
+        actor_for(request, "graph:read")
+        return read_report(store, report_id, finding)
+
+    @app.get("/api/v1/findings/{finding_id}")
+    def finding(request: Request, finding_id: UUID):
+        actor_for(request, "graph:read")
+        return finding_history(store, finding_id)
+
+    return app
+
+
+def from_env() -> FastAPI:
+    dsn = os.environ.get("GLINEAGE_DSN")
+    auth_file = os.environ.get("GLINEAGE_AUTH_FILE")
+    if not dsn or not auth_file:
+        raise RuntimeError("Set GLINEAGE_DSN and GLINEAGE_AUTH_FILE before starting the service")
+    try:
+        config = AuthConfig.model_validate_json(Path(auth_file).read_bytes())
+        auth = Authenticator(config)
+    except (ValidationError, ValueError):
+        raise RuntimeError("Invalid GLineage authentication configuration") from None
+    if config.mode == "development" and os.environ.get("GLINEAGE_ENABLE_DEV_TOKENS") != "1":
+        raise RuntimeError("Local development tokens require GLINEAGE_ENABLE_DEV_TOKENS=1")
+    return create_app(
+        dsn,
+        auth,
+        default_environment=os.environ.get("GLINEAGE_DEFAULT_ENVIRONMENT", "production"),
+        max_event_bytes=int(os.environ.get("GLINEAGE_MAX_EVENT_BYTES", str(_DEFAULT_MAX_BYTES))),
+        transit_window=int(os.environ.get("GLINEAGE_TRANSIT_WINDOW_SECONDS", "86400")),
+        heartbeat_seconds=int(os.environ.get("GLINEAGE_HEARTBEAT_SECONDS", "86400")),
+        cadence_tolerance=float(os.environ.get("GLINEAGE_CADENCE_TOLERANCE", "0.2")),
+        volume_tolerance=int(os.environ.get("GLINEAGE_VOLUME_TOLERANCE", "0")),
+        low_coverage_threshold=float(os.environ.get("GLINEAGE_LOW_COVERAGE_THRESHOLD", "0.8")),
+    )

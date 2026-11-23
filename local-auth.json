@@ -1,0 +1,14 @@
+{
+  "mode": "development",
+  "principals": {
+    "operator": {"permissions": ["registry:write", "diagnostics:read"]},
+    "reader": {"permissions": ["graph:read"]},
+    "producer": {"permissions": ["ingest:write"], "sourceId": "airflow-fixture"}
+  },
+  "tokens": {
+    "replace-with-generated-operator-token": "operator",
+    "replace-with-generated-reader-token": "reader",
+    "replace-with-generated-producer-token": "producer"
+  }
+}
+

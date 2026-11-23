@@ -1,0 +1,331 @@
+[
+  {
+    "eventTime": "2026-11-23T11:11:30.283426+00:00",
+    "eventType": "START",
+    "inputs": [
+      {
+        "facets": {},
+        "name": "crm.public.customer",
+        "namespace": "postgresql://warehouse"
+      }
+    ],
+    "job": {
+      "facets": {
+        "jobType": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+          "integration": "AIRFLOW",
+          "jobType": "TASK",
+          "processingType": "BATCH"
+        },
+        "ownership": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-0-1/OwnershipJobFacet.json#/$defs/OwnershipJobFacet",
+          "owners": [
+            {
+              "name": "airflow"
+            }
+          ]
+        }
+      },
+      "name": "glineage_m0.read_customers",
+      "namespace": "glineage-m0-airflow"
+    },
+    "outputs": [],
+    "producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+    "run": {
+      "facets": {
+        "airflow": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunFacet",
+          "dag": {
+            "dag_id": "glineage_m0",
+            "fileloc": "/tmp/glineage-airflow-np25998u/dags/glineage_m0.py",
+            "owner": "airflow",
+            "owner_links": {},
+            "start_date": "2026-11-22T00:00:00+00:00",
+            "tags": "[]",
+            "timetable": {},
+            "timetable_summary": "None"
+          },
+          "dagRun": {
+            "clear_number": 0,
+            "conf": {},
+            "dag_id": "glineage_m0",
+            "data_interval_end": "2026-11-23T00:00:00+00:00",
+            "data_interval_start": "2026-11-23T00:00:00+00:00",
+            "execution_date": "2026-11-23T00:00:00+00:00",
+            "external_trigger": false,
+            "logical_date": "2026-11-23T00:00:00+00:00",
+            "run_id": "manual__2026-11-23T00:00:00+00:00",
+            "run_type": "manual",
+            "start_date": "2026-11-23T00:00:00+00:00"
+          },
+          "task": {
+            "depends_on_past": false,
+            "downstream_task_ids": "[]",
+            "executor_config": {},
+            "ignore_first_depends_on_past": true,
+            "inlets": "[]",
+            "inlets_list": [],
+            "is_setup": false,
+            "is_teardown": false,
+            "mapped": false,
+            "multiple_outputs": false,
+            "operator_class": "FixtureReader",
+            "operator_class_path": "unusual_prefix_fed885037b19fc22e1be6f981adeff7de0f04969_glineage_m0.FixtureReader",
+            "outlets": "[]",
+            "outlets_list": [],
+            "owner": "airflow",
+            "priority_weight": 1,
+            "queue": "default",
+            "retries": 0,
+            "retry_delay": "300.0 seconds",
+            "retry_exponential_backoff": false,
+            "task_id": "read_customers",
+            "trigger_rule": "all_success",
+            "upstream_task_ids": "[]",
+            "wait_for_downstream": false,
+            "wait_for_past_depends_before_skipping": false
+          },
+          "taskInstance": {
+            "log_url": "http://localhost:8080/dags/glineage_m0/grid?dag_run_id=manual__2026-11-23T00%3A00%3A00%2B00%3A00&task_id=read_customers&base_date=2026-11-23T00%3A00%3A00.000000%2B0000&tab=logs",
+            "max_tries": 0,
+            "pool": "default_pool",
+            "state": "scheduled",
+            "try_number": 1
+          },
+          "taskUuid": "01a205b3-d000-7c79-b59b-fe3857de6ee5"
+        },
+        "nominalTime": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-0-1/NominalTimeRunFacet.json#/$defs/NominalTimeRunFacet",
+          "nominalEndTime": "2026-11-23T00:00:00+00:00",
+          "nominalStartTime": "2026-11-23T00:00:00+00:00"
+        },
+        "parent": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ParentRunFacet.json#/$defs/ParentRunFacet",
+          "job": {
+            "facets": {
+              "jobType": {
+                "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+                "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+                "integration": "AIRFLOW",
+                "jobType": "DAG",
+                "processingType": "BATCH"
+              }
+            },
+            "name": "glineage_m0",
+            "namespace": "glineage-m0-airflow"
+          },
+          "root": {
+            "job": {
+              "facets": {
+                "jobType": {
+                  "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+                  "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+                  "integration": "AIRFLOW",
+                  "jobType": "DAG",
+                  "processingType": "BATCH"
+                }
+              },
+              "name": "glineage_m0",
+              "namespace": "glineage-m0-airflow"
+            },
+            "run": {
+              "facets": {},
+              "runId": "01a205b3-d000-78db-957f-b0f5e97f0bb8"
+            }
+          },
+          "run": {
+            "facets": {},
+            "runId": "01a205b3-d000-78db-957f-b0f5e97f0bb8"
+          }
+        },
+        "processing_engine": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/ProcessingEngineRunFacet.json#/$defs/ProcessingEngineRunFacet",
+          "name": "Airflow",
+          "openlineageAdapterVersion": "2.21.0",
+          "version": "2.11.2"
+        },
+        "tags": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/TagsRunFacet.json#/$defs/TagsRunFacet",
+          "tags": [
+            {
+              "key": "openlineage_client_version",
+              "source": "OPENLINEAGE_CLIENT",
+              "value": "1.55.0"
+            }
+          ]
+        }
+      },
+      "runId": "01a205b3-d000-7c79-b59b-fe3857de6ee5"
+    },
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
+  },
+  {
+    "eventTime": "2026-11-23T11:11:30.305567+00:00",
+    "eventType": "COMPLETE",
+    "inputs": [],
+    "job": {
+      "facets": {
+        "jobType": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+          "integration": "AIRFLOW",
+          "jobType": "TASK",
+          "processingType": "BATCH"
+        },
+        "ownership": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-0-1/OwnershipJobFacet.json#/$defs/OwnershipJobFacet",
+          "owners": [
+            {
+              "name": "airflow"
+            }
+          ]
+        }
+      },
+      "name": "glineage_m0.read_customers",
+      "namespace": "glineage-m0-airflow"
+    },
+    "outputs": [],
+    "producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+    "run": {
+      "facets": {
+        "airflow": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunFacet",
+          "dag": {
+            "dag_id": "glineage_m0",
+            "fileloc": "/tmp/glineage-airflow-np25998u/dags/glineage_m0.py",
+            "owner": "airflow",
+            "owner_links": {},
+            "start_date": "2026-11-22T00:00:00+00:00",
+            "tags": "[]",
+            "timetable": {},
+            "timetable_summary": "None"
+          },
+          "dagRun": {
+            "clear_number": 0,
+            "conf": {},
+            "dag_id": "glineage_m0",
+            "data_interval_end": "2026-11-23T00:00:00+00:00",
+            "data_interval_start": "2026-11-23T00:00:00+00:00",
+            "execution_date": "2026-11-23T00:00:00+00:00",
+            "external_trigger": false,
+            "logical_date": "2026-11-23T00:00:00+00:00",
+            "run_id": "manual__2026-11-23T00:00:00+00:00",
+            "run_type": "manual",
+            "start_date": "2026-11-23T00:00:00+00:00"
+          },
+          "task": {
+            "depends_on_past": false,
+            "downstream_task_ids": "[]",
+            "executor_config": {},
+            "ignore_first_depends_on_past": true,
+            "inlets": "[]",
+            "inlets_list": [],
+            "is_setup": false,
+            "is_teardown": false,
+            "mapped": false,
+            "multiple_outputs": false,
+            "operator_class": "FixtureReader",
+            "operator_class_path": "unusual_prefix_fed885037b19fc22e1be6f981adeff7de0f04969_glineage_m0.FixtureReader",
+            "outlets": "[]",
+            "outlets_list": [],
+            "owner": "airflow",
+            "priority_weight": 1,
+            "queue": "default",
+            "retries": 0,
+            "retry_delay": "300.0 seconds",
+            "retry_exponential_backoff": false,
+            "task_id": "read_customers",
+            "trigger_rule": "all_success",
+            "upstream_task_ids": "[]",
+            "wait_for_downstream": false,
+            "wait_for_past_depends_before_skipping": false
+          },
+          "taskInstance": {
+            "end_date": "2026-11-23T11:11:30.305567+00:00",
+            "log_url": "http://localhost:8080/dags/glineage_m0/grid?dag_run_id=manual__2026-11-23T00%3A00%3A00%2B00%3A00&task_id=read_customers&base_date=2026-11-23T00%3A00%3A00.000000%2B0000&tab=logs",
+            "max_tries": 0,
+            "pool": "default_pool",
+            "state": "success",
+            "try_number": 1
+          },
+          "taskUuid": "01a205b3-d000-7c79-b59b-fe3857de6ee5"
+        },
+        "nominalTime": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-0-1/NominalTimeRunFacet.json#/$defs/NominalTimeRunFacet",
+          "nominalEndTime": "2026-11-23T00:00:00+00:00",
+          "nominalStartTime": "2026-11-23T00:00:00+00:00"
+        },
+        "parent": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ParentRunFacet.json#/$defs/ParentRunFacet",
+          "job": {
+            "facets": {
+              "jobType": {
+                "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+                "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+                "integration": "AIRFLOW",
+                "jobType": "DAG",
+                "processingType": "BATCH"
+              }
+            },
+            "name": "glineage_m0",
+            "namespace": "glineage-m0-airflow"
+          },
+          "root": {
+            "job": {
+              "facets": {
+                "jobType": {
+                  "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+                  "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+                  "integration": "AIRFLOW",
+                  "jobType": "DAG",
+                  "processingType": "BATCH"
+                }
+              },
+              "name": "glineage_m0",
+              "namespace": "glineage-m0-airflow"
+            },
+            "run": {
+              "facets": {},
+              "runId": "01a205b3-d000-78db-957f-b0f5e97f0bb8"
+            }
+          },
+          "run": {
+            "facets": {},
+            "runId": "01a205b3-d000-78db-957f-b0f5e97f0bb8"
+          }
+        },
+        "processing_engine": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/ProcessingEngineRunFacet.json#/$defs/ProcessingEngineRunFacet",
+          "name": "Airflow",
+          "openlineageAdapterVersion": "2.21.0",
+          "version": "2.11.2"
+        },
+        "tags": {
+          "_producer": "https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+          "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/TagsRunFacet.json#/$defs/TagsRunFacet",
+          "tags": [
+            {
+              "key": "openlineage_client_version",
+              "source": "OPENLINEAGE_CLIENT",
+              "value": "1.55.0"
+            }
+          ]
+        }
+      },
+      "runId": "01a205b3-d000-7c79-b59b-fe3857de6ee5"
+    },
+    "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
+  }
+]

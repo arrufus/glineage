@@ -1,0 +1,916 @@
+openapi: 3.1.0
+info:
+  title: GLineage MVP
+  version: 0.1.0-draft
+  description: M0 interface contract for the reference server.
+servers:
+  - url: http://localhost:8000
+security:
+  - bearer: []
+paths:
+  /api/v1/lineage:
+    post:
+      operationId: ingestRunEvent
+      x-permission: ingest:write
+      description: Submit an OpenLineage run event. Identical replays return the original receipt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../src/glineage/schemas/vendor/OpenLineage-2-0-2.json#/$defs/RunEvent
+      responses:
+        '201': { $ref: '#/components/responses/Receipt' }
+        '200': { $ref: '#/components/responses/Receipt' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /api/v1/registry/commands:
+    post:
+      operationId: applyRegistryCommand
+      x-permission: see command permission matrix
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistryCommand' }
+      responses: &writeResponses
+        '201': { $ref: '#/components/responses/Receipt' }
+        '200': { $ref: '#/components/responses/Receipt' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/coverage/commands:
+    post:
+      operationId: recordCoverageCommand
+      x-permission: coverage:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CoverageCommand' }
+      responses:
+        <<: *writeResponses
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/operator/event-corrections:
+    post:
+      operationId: correctEvent
+      x-permission: evidence:correct
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventCorrection' }
+      responses:
+        <<: *writeResponses
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/operator/projection/rebuild:
+    post:
+      operationId: rebuildProjection
+      x-permission: projection:rebuild
+      responses:
+        '200':
+          description: Replay comparison and atomically published projection generation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checkpoint, generation, matchesActive]
+                properties:
+                  checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+                  generation: { type: integer, minimum: 1 }
+                  matchesActive: { type: boolean }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/operator/evidence/reduce-raw:
+    post:
+      operationId: reduceRawEvidence
+      x-permission: evidence:retain
+      parameters:
+        - in: query
+          name: before
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Number of raw request bodies removed before the receipt-time cutoff.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed]
+                properties:
+                  removed: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/endpoints:
+    get:
+      operationId: listEndpoints
+      x-permission: graph:read
+      parameters: &graphParameters
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { $ref: '#/components/parameters/Environment' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Endpoints with the materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - properties:
+                      items:
+                        items: { $ref: '#/components/schemas/Endpoint' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/edges:
+    get:
+      operationId: listEdges
+      x-permission: graph:read
+      parameters: *graphParameters
+      responses:
+        '200':
+          description: Edges with the materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - properties:
+                      items:
+                        items: { $ref: '#/components/schemas/Edge' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/observations:
+    get:
+      operationId: listObservations
+      x-permission: graph:read
+      parameters: *graphParameters
+      responses:
+        '200':
+          description: Observations with the materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - properties:
+                      items:
+                        items: { $ref: '#/components/schemas/Observation' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/projection-diagnostics:
+    get:
+      operationId: listProjectionDiagnostics
+      x-permission: graph:read
+      parameters: *graphParameters
+      responses:
+        '200':
+          description: Incomplete transit, stream delivery, and terminal diagnostics at the materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - properties:
+                      items:
+                        items: { $ref: '#/components/schemas/ProjectionDiagnostic' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/agreements/{agreementId}:
+    get:
+      operationId: readAgreementHistory
+      x-permission: graph:read
+      parameters:
+        - in: path
+          name: agreementId
+          required: true
+          schema: { type: string, minLength: 1 }
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+      responses:
+        '200':
+          description: Agreement and recorded revisions at one materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checkpoint, agreementId, revisions]
+                properties:
+                  checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+                  agreementId: { type: string }
+                  revisions:
+                    type: array
+                    items: { $ref: '#/components/schemas/AgreementRevision' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/evidence/{receiptId}:
+    parameters:
+      - { $ref: '#/components/parameters/ReceiptId' }
+    get:
+      operationId: readNormalizedEvidence
+      x-permission: graph:read
+      responses:
+        '200':
+          description: Normalized run or coverage evidence with its recorded provenance.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evidence' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/operator/diagnostics/{receiptId}:
+    parameters:
+      - { $ref: '#/components/parameters/ReceiptId' }
+    get:
+      operationId: readDiagnostic
+      x-permission: diagnostics:read
+      responses:
+        '200':
+          description: Diagnostic and raw payload if retained.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Diagnostic' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/reports/preview:
+    post:
+      operationId: previewReport
+      x-permission: graph:read
+      parameters:
+        - in: query
+          name: finding
+          schema: { $ref: '#/components/schemas/FindingCode' }
+      requestBody: &reportRequest
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/reports:
+    post:
+      operationId: issueReport
+      x-permission: report:issue
+      requestBody: *reportRequest
+      responses:
+        '200': { $ref: '#/components/responses/IssuedReport' }
+        '201': { $ref: '#/components/responses/IssuedReport' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/reports/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: readIssuedReport
+      x-permission: graph:read
+      parameters:
+        - in: query
+          name: finding
+          schema: { $ref: '#/components/schemas/FindingCode' }
+      responses:
+        '200': { $ref: '#/components/responses/Report' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/findings/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: readFindingHistory
+      x-permission: graph:read
+      responses:
+        '200':
+          description: Finding and its issuance history.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/FindingRevision' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    MinimumCheckpoint:
+      in: query
+      name: minCheckpoint
+      schema: { $ref: '#/components/schemas/CheckpointPosition' }
+    Environment:
+      in: query
+      name: environment
+      schema: { type: string, minLength: 1 }
+    Cursor:
+      in: query
+      name: cursor
+      description: Continuation within the same environment and projection checkpoint.
+      schema: { type: string, minLength: 1 }
+    ReceiptId:
+      in: path
+      name: receiptId
+      required: true
+      schema: { type: string, format: uuid }
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Receipt:
+      description: A committed write or the original result on identical replay.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Receipt' }
+    Error:
+      description: Machine-readable error, with a receipt ID when durably recorded.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Pending:
+      description: Projection has not reached the requested minimum checkpoint.
+      headers:
+        Retry-After:
+          description: Suggested delay before the caller polls again, in seconds.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Pending' }
+    Report:
+      description: Reconciliation at one report end and materialized checkpoint.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Report' }
+    IssuedReport:
+      description: Reference to an immutable report. Report contents require a reader grant.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [reportId, checkpoint]
+            properties:
+              reportId: { type: string, format: uuid }
+              checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+  schemas:
+    CheckpointPosition:
+      type: integer
+      minimum: 0
+    Receipt:
+      type: object
+      required: [receiptId, checkpoint, receivedAt]
+      properties:
+        receiptId: { type: string, format: uuid }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        receivedAt: { type: string, format: date-time }
+        resourceId: { type: string }
+        revisionId: { type: string }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, minLength: 1 }
+        message: { type: string, minLength: 1 }
+        receiptId: { type: string, format: uuid }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        path: { type: string, description: JSON Pointer for input validation failures. }
+        conflictingAgreementId: { type: string }
+        conflictingRevisionId: { type: string }
+    Pending:
+      type: object
+      required: [status, checkpoint, minCheckpoint]
+      properties:
+        status: { const: pending }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        minCheckpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+    RegistryCommand:
+      type: object
+      required: [version, commandId, kind, data]
+      additionalProperties: false
+      properties:
+        version: { const: 1 }
+        commandId: { type: string, minLength: 1 }
+        kind:
+          enum: [register_endpoint, register_mapping, register_source, register_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version]
+        data:
+          type: object
+          description: Command-specific fields in the M0 contract guide.
+      allOf:
+        - if: { properties: { kind: { const: register_scope } } }
+          then: { properties: { data: { $ref: '#/components/schemas/MonitoringScope' } } }
+        - if: { properties: { kind: { const: propose_agreement } } }
+          then: { properties: { data: { $ref: '#/components/schemas/AgreementProposal' } } }
+        - if: { properties: { kind: { enum: [activate_agreement, suspend_agreement, terminate_agreement] } } }
+          then: { properties: { data: { $ref: '#/components/schemas/AgreementTransition' } } }
+        - if: { properties: { kind: { const: amend_agreement } } }
+          then:
+            properties:
+              data:
+                allOf:
+                  - { $ref: '#/components/schemas/AgreementTransition' }
+                  - required: [expectedPredecessorRevisionId]
+                    properties:
+                      expectedPredecessorRevisionId: { type: string, minLength: 1 }
+        - if: { properties: { kind: { const: supersede_contract_version } } }
+          then:
+            properties:
+              data:
+                type: object
+                required: [providerId, type, id, version]
+                properties:
+                  providerId: { type: string, minLength: 1 }
+                  type: { type: string, minLength: 1 }
+                  id: { type: string, minLength: 1 }
+                  version: { type: string, minLength: 1 }
+                  effectiveAt: { type: string, format: date-time }
+    AgreementProposal:
+      type: object
+      required: [agreementId, revisionId, providerId, consumerId, purpose, selectors, validFrom]
+      properties:
+        agreementId: { type: string, minLength: 1 }
+        revisionId: { type: string, minLength: 1 }
+        providerId: { type: string, minLength: 1 }
+        consumerId: { type: string, minLength: 1 }
+        purpose: { type: string, minLength: 1 }
+        selectors:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Dataset' }
+        validFrom: { type: string, format: date-time }
+        validTo: { type: [string, 'null'], format: date-time }
+        cadenceSeconds: { type: [integer, 'null'], minimum: 1 }
+        cadenceTolerance: { type: [number, 'null'], minimum: 0 }
+        permittedAttributes:
+          type: array
+          items: { type: string, minLength: 1 }
+        volumeLimits:
+          type: [object, 'null']
+          required: [unit, basis, min, max]
+          properties:
+            unit: { enum: [rows, bytes] }
+            basis: { enum: [delivery, interval] }
+            min: { type: integer, minimum: 0 }
+            max: { type: integer, minimum: 0 }
+            tolerance: { type: [integer, 'null'], minimum: 0 }
+        contractRefs:
+          type: array
+          items:
+            type: object
+            required: [type, id]
+            oneOf:
+              - required: [version]
+              - required: [versionRange]
+            properties:
+              type: { type: string, minLength: 1 }
+              id: { type: string, minLength: 1 }
+              version: { type: string, minLength: 1 }
+              versionRange:
+                type: object
+                description: Closed interval using Semantic Versioning precedence.
+                required: [min, max]
+                properties:
+                  min: { type: string, minLength: 1 }
+                  max: { type: string, minLength: 1 }
+              location: { type: string }
+              digest: { type: string }
+    AgreementTransition:
+      type: object
+      required: [agreementId, revisionId]
+      properties:
+        agreementId: { type: string, minLength: 1 }
+        revisionId: { type: string, minLength: 1 }
+        effectiveAt: { type: [string, 'null'], format: date-time }
+    CoverageCommand:
+      type: object
+      required: [commandId, kind, scopeId]
+      additionalProperties: false
+      properties:
+        commandId: { type: string, minLength: 1 }
+        kind: { enum: [heartbeat, checkpoint, gap, repair] }
+        scopeId: { type: string, minLength: 1 }
+        observedAt: { type: string, format: date-time, description: Heartbeat event time. Defaults to receipt time. }
+        interval: { $ref: '#/components/schemas/Interval' }
+        supersedesReceiptId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1 }
+      allOf:
+        - if: { properties: { kind: { const: heartbeat } } }
+          then:
+            not:
+              anyOf:
+                - required: [interval]
+                - required: [supersedesReceiptId]
+          else: { not: { required: [observedAt] } }
+        - if: { properties: { kind: { enum: [checkpoint, gap] } } }
+          then: { required: [interval] }
+        - if: { properties: { kind: { enum: [gap, repair] } } }
+          then: { required: [reason] }
+        - if: { properties: { kind: { const: repair } } }
+          then: { required: [supersedesReceiptId] }
+        - if: { properties: { kind: { const: gap } } }
+          then: { not: { required: [supersedesReceiptId] } }
+    MonitoringScope:
+      type: object
+      additionalProperties: false
+      required: [scopeId, sourceId, endpointId, direction, dataset, effectiveFrom]
+      oneOf:
+        - required: [counterpartyEndpointIds]
+        - required: [allCounterparties]
+      properties:
+        scopeId: { type: string, minLength: 1 }
+        sourceId: { type: string, minLength: 1 }
+        endpointId: { type: string, minLength: 1 }
+        direction: { enum: [inbound, outbound] }
+        dataset: { $ref: '#/components/schemas/Dataset' }
+        counterpartyEndpointIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, minLength: 1 }
+        allCounterparties: { const: true }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: string, format: date-time }
+        heartbeatSeconds: { type: integer, minimum: 1 }
+    EventCorrection:
+      type: object
+      required: [commandId, supersedesReceiptId, reason, action]
+      properties:
+        commandId: { type: string, minLength: 1 }
+        supersedesReceiptId: { type: string, format: uuid }
+        reason: { type: string, minLength: 1 }
+        action: { enum: [replace, withdraw] }
+        replacement:
+          $ref: ../src/glineage/schemas/vendor/OpenLineage-2-0-2.json#/$defs/RunEvent
+      if: { properties: { action: { const: replace } } }
+      then: { required: [replacement] }
+      else: { not: { required: [replacement] } }
+      additionalProperties: false
+    Interval:
+      type: object
+      required: [start, end]
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+    Dataset:
+      type: object
+      required: [namespace, name]
+      properties:
+        namespace: { type: string }
+        name: { type: string }
+    Endpoint:
+      type: object
+      required: [endpointId, environment, registered]
+      properties:
+        endpointId: { type: string }
+        environment: { type: string }
+        registered: { type: boolean }
+    Edge:
+      type: object
+      required: [providerId, consumerId, dataset]
+      properties:
+        providerId: { type: string }
+        consumerId: { type: string }
+        dataset: { $ref: '#/components/schemas/Dataset' }
+        providerEnvironment: { type: string }
+        consumerEnvironment: { type: string }
+    Observation:
+      type: object
+      required: [edge, eventTime, receivedAt, strength, receipts]
+      properties:
+        edge: { $ref: '#/components/schemas/Edge' }
+        eventTime: { type: string, format: date-time }
+        receivedAt: { type: string, format: date-time }
+        strength: { enum: [confirmed, inferred] }
+        receipts:
+          type: array
+          items: { type: string, format: uuid }
+        deliveredForms:
+          type: array
+          items: { type: object }
+        originDatasets:
+          type: array
+          items: { type: object }
+        transitPaths:
+          type: array
+          items: { type: object }
+        reportedPeriods:
+          type: array
+          items: { $ref: '#/components/schemas/Interval' }
+        rowCount: { type: integer, minimum: 0 }
+    ProjectionDiagnostic:
+      type: object
+      required: [code, sourceId, runId, jobEndpointId, eventTime, receipts]
+      properties:
+        code: { type: string }
+        sourceId: { type: string }
+        runId: { type: string, format: uuid }
+        jobEndpointId: { type: string }
+        eventTime: { type: string, format: date-time }
+        receipts:
+          type: array
+          items: { type: string, format: uuid }
+    Page:
+      type: object
+      required: [checkpoint, items]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        items: { type: array }
+        cursor: { type: string }
+    Evidence:
+      type: object
+      required: [receipt, sourceId, normalized]
+      properties:
+        receipt: { $ref: '#/components/schemas/Receipt' }
+        sourceId: { type: string }
+        normalized: { type: [object, 'null'] }
+        admission: { type: [object, 'null'] }
+        correction:
+          type: object
+          required: [action, reason, subject, originalReceiptId, supersedesReceiptId]
+          properties:
+            action: { enum: [replace, withdraw] }
+            reason: { type: string }
+            subject: { type: string }
+            originalReceiptId: { type: string, format: uuid }
+            supersedesReceiptId: { type: string, format: uuid }
+    Diagnostic:
+      type: object
+      required: [receipt, reason]
+      properties:
+        receipt: { $ref: '#/components/schemas/Receipt' }
+        reason: { type: string }
+        code: { type: string }
+        path: { type: string }
+        rawPayload: { type: string }
+        rawPayloadEncoding: { const: base64 }
+    AgreementRevision:
+      type: object
+      required: [revisionId, providerId, consumerId, status, receivedAt]
+      properties:
+        revisionId: { type: string }
+        providerId: { type: string }
+        consumerId: { type: string }
+        status: { enum: [proposed, active, suspended, expired, terminated, superseded] }
+        receivedAt: { type: string, format: date-time }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: string, format: date-time }
+        selectors:
+          type: array
+          items: { $ref: '#/components/schemas/Dataset' }
+        purpose: { type: string }
+        proposal: { $ref: '#/components/schemas/AgreementProvenance' }
+        activation: { $ref: '#/components/schemas/AgreementProvenance' }
+        closures:
+          type: array
+          items: { $ref: '#/components/schemas/AgreementProvenance' }
+    AgreementProvenance:
+      type: object
+      required: [receiptId, checkpoint, receivedAt, subject, partyIds]
+      properties:
+        receiptId: { type: string, format: uuid }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        receivedAt: { type: string, format: date-time }
+        effectiveAt: { type: string, format: date-time }
+        subject: { type: string }
+        partyIds:
+          type: array
+          items: { type: string }
+    ReportRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reportEnd: { type: string, format: date-time }
+        lookbackSeconds: { type: integer, minimum: 1 }
+        environment: { type: string, minLength: 1 }
+        minCheckpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+    FindingCode:
+      type: string
+      x-precedence: true
+      enum: [claim_mismatch, expired_but_flowing, undeclared_flow, drift, version_lag, dormant_agreement, unverified_agreement, governed_flow]
+    CoverageCounts:
+      type: object
+      required: [total, instrumented, silent, unobserved, fractions]
+      properties:
+        total: { type: integer, minimum: 0 }
+        instrumented: { type: integer, minimum: 0 }
+        silent: { type: integer, minimum: 0 }
+        unobserved: { type: integer, minimum: 0 }
+        fractions:
+          description: Counts divided by total, or all null for an empty denominator.
+          type: object
+          required: [instrumented, silent, unobserved]
+          properties:
+            instrumented: { type: [number, 'null'], minimum: 0, maximum: 1 }
+            silent: { type: [number, 'null'], minimum: 0, maximum: 1 }
+            unobserved: { type: [number, 'null'], minimum: 0, maximum: 1 }
+    EdgeCoverage:
+      type: object
+      required: [level, reason]
+      properties:
+        level: { enum: [instrumented, silent, unobserved] }
+        reason: { type: string }
+        reasonCode: { type: string }
+        through: { type: string, format: date-time }
+        latestSignal: { type: string, format: date-time }
+        latestSignalReceiptId: { type: string, format: uuid }
+        pending: { $ref: '#/components/schemas/Interval' }
+        checkpointReceiptId: { type: string, format: uuid }
+        scopeId: { type: string }
+        evidenceReceipts:
+          type: array
+          items: { type: string, format: uuid }
+        interruptions:
+          type: array
+          items:
+            type: object
+            required: [receiptId, scopeId, code]
+            properties:
+              receiptId: { type: string, format: uuid }
+              scopeId: { type: string }
+              code: { type: string }
+              interval: { $ref: '#/components/schemas/Interval' }
+              eventTime: { type: string, format: date-time }
+    MovementCheck:
+      type: object
+      required: [status, basis, agreement]
+      properties:
+        status: { enum: [within_tolerance, drift, unknown] }
+        basis: { enum: [successive_deliveries, delivery, interval] }
+        agreement: { $ref: '#/components/schemas/AgreementReference' }
+        eventTime: { type: string, format: date-time }
+        reasonCode: { type: string }
+        interval: { $ref: '#/components/schemas/Interval' }
+        period: { $ref: '#/components/schemas/Interval' }
+        expectedSeconds: { type: integer, minimum: 1 }
+        maximumSeconds: { type: number, minimum: 0 }
+        elapsedSeconds: { type: number, minimum: 0 }
+        unit: { enum: [rows, bytes] }
+        min: { type: integer, minimum: 0 }
+        max: { type: integer, minimum: 0 }
+        tolerance: { type: integer, minimum: 0 }
+        effectiveMin: { type: integer, minimum: 0 }
+        effectiveMax: { type: integer, minimum: 0 }
+        measured: { type: integer, minimum: 0 }
+        measurementReceiptId: { type: string, format: uuid }
+        previousEvidenceReceipts:
+          type: array
+          items: { type: string, format: uuid }
+        coverage:
+          type: object
+          required: [scopeId, evidenceReceipts]
+          properties:
+            scopeId: { type: string }
+            evidenceReceipts:
+              type: array
+              items: { type: string, format: uuid }
+    FindingRevision:
+      type: object
+      required: [id, reportId, edge, code, status]
+      properties:
+        id: { type: string, format: uuid }
+        reportId: { type: string, format: uuid }
+        edge: { $ref: '#/components/schemas/Edge' }
+        code: { $ref: '#/components/schemas/FindingCode' }
+        status: { enum: [issued, withdrawn] }
+        supersedesId: { type: string, format: uuid }
+        reason: { type: string }
+    AgreementReference:
+      type: object
+      required: [agreementId, revisionId, activationReceiptId]
+      properties:
+        agreementId: { type: string }
+        revisionId: { type: string }
+        activationReceiptId: { type: string, format: uuid }
+        lapsedAt: { type: string, format: date-time }
+        lapseReason: { enum: [expired, suspended, terminated, superseded] }
+        lapseReceiptId: { type: string, format: uuid }
+    ObservationAssessment:
+      type: object
+      required: [eventTime, receivedAt, runId, sourceId, authority, claimStatus, evidenceReceipts]
+      properties:
+        eventTime: { type: string, format: date-time }
+        receivedAt: { type: string, format: date-time }
+        runId: { type: string, format: uuid }
+        sourceId: { type: string }
+        authority: { enum: [covered, lapsed, undeclared] }
+        claimStatus: { enum: [absent, matched, mismatch] }
+        agreement: { $ref: '#/components/schemas/AgreementReference' }
+        claim: { type: object }
+        evidenceReceipts:
+          type: array
+          items: { type: string, format: uuid }
+    Report:
+      type: object
+      required: [reportEnd, checkpoint, ruleVersion, request, settings, coverage, rows]
+      properties:
+        reportId: { type: string, format: uuid }
+        issuedAt: { type: string, format: date-time }
+        reportEnd: { type: string, format: date-time }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        ruleVersion: { type: string }
+        request: { $ref: '#/components/schemas/ReportRequest' }
+        settings: { type: object }
+        coverage:
+          type: object
+          required: [endpoints, edges, lowEdgeCoverage]
+          properties:
+            endpoints: { $ref: '#/components/schemas/CoverageCounts' }
+            edges: { $ref: '#/components/schemas/CoverageCounts' }
+            lowEdgeCoverage: { type: [boolean, 'null'] }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [edge, window, primary, findings, coverage]
+            properties:
+              edge: { $ref: '#/components/schemas/Edge' }
+              window: { $ref: '#/components/schemas/Interval' }
+              primary:
+                oneOf:
+                  - { $ref: '#/components/schemas/FindingCode' }
+                  - { type: 'null' }
+              findings:
+                type: array
+                items: { $ref: '#/components/schemas/FindingCode' }
+              coverage: { $ref: '#/components/schemas/EdgeCoverage' }
+              inactivityWindow: { $ref: '#/components/schemas/Interval' }
+              cadenceChecks:
+                type: array
+                items: { $ref: '#/components/schemas/MovementCheck' }
+              volumeChecks:
+                type: array
+                items: { $ref: '#/components/schemas/MovementCheck' }
+              inferredObservations:
+                type: array
+                items: { $ref: '#/components/schemas/Observation' }
+              activeRevisionId: { type: [string, 'null'] }
+              declaredPurpose: { type: string }
+              activeAgreement:
+                oneOf:
+                  - { $ref: '#/components/schemas/AgreementReference' }
+                  - { type: 'null' }
+              observations:
+                type: array
+                items: { $ref: '#/components/schemas/ObservationAssessment' }
+              activityOutsideWindow:
+                type: array
+                items: { $ref: '#/components/schemas/ObservationAssessment' }
+              findingDetails:
+                type: array
+                items:
+                  type: object
+                  required: [code, reason, evidenceReceipts]
+                  properties:
+                    id: { type: string, format: uuid }
+                    code: { $ref: '#/components/schemas/FindingCode' }
+                    reason: { type: string }
+                    reasonCode: { type: string }
+                    evidenceReceipts:
+                      type: array
+                      items: { type: string, format: uuid }
+              evidenceReceipts:
+                type: array
+                items: { type: string, format: uuid }
+              reason: { type: string }
+        inferredCandidates:
+          type: array
+          items: { $ref: '#/components/schemas/Observation' }
+        unmatchedSelectors:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/AgreementReference' }
+              - required: [providerId, consumerId, selector]
+                properties:
+                  providerId: { type: string }
+                  consumerId: { type: string }
+                  selector: { $ref: '#/components/schemas/Dataset' }

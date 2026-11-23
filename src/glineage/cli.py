@@ -1,0 +1,266 @@
+"""Command-line client for the GLineage HTTP API."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+
+_REGISTRY = "/api/v1/registry/commands"
+_REPORTS = "/api/v1/reports"
+_OPERATOR = "/api/v1/operator"
+_COVERAGE = "/api/v1/coverage/commands"
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _command_file(args):
+    raw = args.file.read_bytes()
+    document = json.loads(raw.decode("utf-8"))
+    if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 1:
+        raise ValueError("Expected a version 1 registry command file")
+    if document.get("kind") != args.kind:
+        raise ValueError(f"This command expects a file with kind {args.kind}")
+    if not isinstance(document.get("commandId"), str) or not document["commandId"].strip():
+        raise ValueError("A registry command file requires a stable commandId")
+    return "POST", _REGISTRY, raw
+
+
+def _report_request(args):
+    payload = {
+        key: value for key, value in {
+            "reportEnd": args.at, "environment": args.environment,
+            "lookbackSeconds": args.lookback_seconds, "minCheckpoint": args.min_checkpoint,
+        }.items() if value is not None
+    }
+    path = _REPORTS if args.action == "issue" else f"{_REPORTS}/preview"
+    if args.finding:
+        path += "?" + urlencode({"finding": args.finding})
+    return "POST", path, json.dumps(payload).encode("utf-8")
+
+
+def _coverage_file(args):
+    raw = args.file.read_bytes()
+    document = json.loads(raw.decode("utf-8"))
+    if not isinstance(document, dict) or document.get("kind") != args.action:
+        raise ValueError(f"This command expects a file with kind {args.action}")
+    if not isinstance(document.get("commandId"), str) or not document["commandId"].strip():
+        raise ValueError("A coverage command file requires a stable commandId")
+    return "POST", _COVERAGE, raw
+
+
+def _graph_request(args):
+    params = {
+        key: value for key, value in {
+            "environment": args.environment, "minCheckpoint": args.min_checkpoint, "cursor": args.cursor,
+        }.items() if value is not None
+    }
+    return "GET", args.path + ("?" + urlencode(params) if params else ""), None
+
+
+def _get_request(args):
+    path = args.prefix + quote(args.id, safe="")
+    query = {
+        key: value for key, value in {
+            "minCheckpoint": getattr(args, "min_checkpoint", None), "finding": getattr(args, "finding", None),
+        }.items() if value is not None
+    }
+    if query:
+        path += "?" + urlencode(query)
+    return "GET", path, None
+
+
+def _parser():
+    parser = argparse.ArgumentParser(prog="glineage", description=__doc__)
+    parser.add_argument("--url", default=os.environ.get("GLINEAGE_URL", "http://127.0.0.1:8000"))
+    parser.add_argument("--auth-file", type=Path, help="Read a token from a local development auth file")
+    parser.add_argument("--principal", help="Select a principal from the development auth file")
+    parser.add_argument("--json", action="store_true", help="Write machine-readable JSON")
+    parser.add_argument("--wait", type=float, default=10, help="Seconds to wait for a pending checkpoint")
+    groups = parser.add_subparsers(dest="group", required=True)
+    endpoint = groups.add_parser("endpoint").add_subparsers(dest="action", required=True)
+    agreement = groups.add_parser("agreement").add_subparsers(dest="action", required=True)
+    report = groups.add_parser("report").add_subparsers(dest="action", required=True)
+    finding = groups.add_parser("finding").add_subparsers(dest="action", required=True)
+    evidence = groups.add_parser("evidence").add_subparsers(dest="action", required=True)
+    graph = groups.add_parser("graph").add_subparsers(dest="action", required=True)
+    operator = groups.add_parser("operator").add_subparsers(dest="action", required=True)
+    coverage = groups.add_parser("coverage").add_subparsers(dest="action", required=True)
+
+    for group, action, kind in (
+        (endpoint, "register", "register_endpoint"), (endpoint, "alias", "set_alias"),
+        (coverage, "register", "register_scope"),
+        (agreement, "propose", "propose_agreement"), (agreement, "activate", "activate_agreement"),
+        (agreement, "amend", "amend_agreement"), (agreement, "suspend", "suspend_agreement"),
+        (agreement, "terminate", "terminate_agreement"), (agreement, "supersede", "supersede_contract_version"),
+    ):
+        command = group.add_parser(action)
+        command.add_argument("file", type=Path)
+        command.set_defaults(kind=kind, prepare=_command_file)
+
+    for action in ("heartbeat", "checkpoint", "gap", "repair"):
+        command = coverage.add_parser(action)
+        command.add_argument("file", type=Path)
+        command.set_defaults(prepare=_coverage_file)
+
+    correction = evidence.add_parser("correct")
+    correction.add_argument("file", type=Path)
+    correction.set_defaults(prepare=lambda args: ("POST", f"{_OPERATOR}/event-corrections", args.file.read_bytes()))
+    operator.add_parser("rebuild").set_defaults(prepare=lambda args: ("POST", f"{_OPERATOR}/projection/rebuild", None))
+    reduce_raw = operator.add_parser("reduce-raw")
+    reduce_raw.add_argument("--before", required=True, help="Remove raw bytes received strictly before this RFC 3339 instant")
+    reduce_raw.set_defaults(
+        prepare=lambda args: ("POST", f"{_OPERATOR}/evidence/reduce-raw?" + urlencode({"before": args.before}), None)
+    )
+
+    for action in ("endpoints", "edges", "observations", "diagnostics"):
+        command = graph.add_parser(action)
+        command.add_argument("--environment")
+        command.add_argument("--min-checkpoint", type=int)
+        command.add_argument("--cursor")
+        name = "projection-diagnostics" if action == "diagnostics" else action
+        command.set_defaults(path=f"/api/v1/{name}", prepare=_graph_request)
+
+    for action in ("preview", "issue"):
+        command = report.add_parser(action)
+        command.add_argument("--at", help="RFC 3339 report end")
+        command.add_argument("--environment")
+        command.add_argument("--lookback-seconds", type=int)
+        command.add_argument("--min-checkpoint", type=int)
+        command.set_defaults(prepare=_report_request, finding=None)
+        if action == "preview":
+            command.add_argument("--finding")
+
+    for group, prefix in ((agreement, "/api/v1/agreements/"), (report, _REPORTS + "/"),
+                          (finding, "/api/v1/findings/"), (evidence, "/api/v1/evidence/"), (coverage, "/api/v1/evidence/")):
+        command = group.add_parser("show")
+        command.add_argument("id")
+        command.set_defaults(prefix=prefix, prepare=_get_request)
+        if group is agreement:
+            command.add_argument("--min-checkpoint", type=int)
+        if group is report:
+            command.add_argument("--finding")
+    return parser
+
+
+def _token(args, url):
+    if args.auth_file is None and args.principal is None:
+        token = os.environ.get("GLINEAGE_TOKEN")
+    else:
+        if args.auth_file is None or not args.principal:
+            raise ValueError("Use --auth-file and --principal together")
+        if url.hostname not in ("127.0.0.1", "::1"):
+            raise ValueError("Development auth files require a loopback URL such as http://127.0.0.1:8000")
+        config = json.loads(args.auth_file.read_text(encoding="utf-8"))
+        if not isinstance(config, dict) or config.get("mode") != "development":
+            raise ValueError("Expected a development auth file")
+        principals = config.get("principals")
+        tokens = config.get("tokens")
+        if not isinstance(principals, dict) or args.principal not in principals or not isinstance(tokens, dict):
+            raise ValueError("The principal is absent from the development auth file")
+        matches = [value for value, subject in tokens.items() if subject == args.principal]
+        if len(matches) != 1:
+            raise ValueError("Choose a principal with exactly one token, or set GLINEAGE_TOKEN explicitly")
+        token = matches[0]
+    if not token or not token.isascii() or any(char.isspace() for char in token):
+        raise ValueError("Set GLINEAGE_TOKEN, or select a local credential with --auth-file and --principal")
+    return token
+
+
+def _call(base_url, token, method, path, raw, wait, *, local_auth=False):
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    if raw is not None:
+        headers["Content-Type"] = "application/json"
+    request = Request(base_url.rstrip("/") + path, data=raw, headers=headers, method=method)
+    opener = build_opener(ProxyHandler({}), _NoRedirect()) if local_auth else build_opener(_NoRedirect())
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            with opener.open(request, timeout=15) as response:
+                result = json.load(response)
+                status = response.status
+                retry_after = response.headers.get("Retry-After", "1")
+        except HTTPError as error:
+            with error:
+                try:
+                    result = json.load(error)
+                except (ValueError, UnicodeDecodeError):
+                    result = {"code": "http_error", "message": f"HTTP {error.code}"}
+            return error.code, result
+        if status != 202 or time.monotonic() >= deadline:
+            return status, result
+        delay = int(retry_after) if retry_after.isascii() and retry_after.isdecimal() and len(retry_after) < 5 else 1
+        time.sleep(min(max(delay, 0.05), max(0, deadline - time.monotonic())))
+
+
+def _show(result):
+    if isinstance(result, dict) and "rows" in result:
+        print(f"Report through {result['reportEnd']} at checkpoint {result['checkpoint']}")
+        if coverage := result.get("coverage"):
+            for label in ("endpoints", "edges"):
+                counts = coverage[label]
+                total = counts["total"]
+                if total:
+                    suffix = " · low coverage" if label == "edges" and coverage["lowEdgeCoverage"] else ""
+                    print(f"{label.title()}  {counts['instrumented']}/{total} instrumented · "
+                          f"{counts['silent']} silent · {counts['unobserved']} unobserved{suffix}")
+                else:
+                    print(f"{label.title()}  coverage unavailable")
+        for row in result["rows"]:
+            edge = row["edge"]
+            dataset = edge["dataset"]
+            print(f"{edge['providerId']} → {edge['consumerId']}  {dataset['namespace']} / {dataset['name']}  {row['primary'] or 'no finding'}")
+            detail = next((item for item in row.get("findingDetails", []) if item["code"] == row["primary"]), None)
+            if detail or row.get("reason"):
+                print(f"  {detail['reason'] if detail else row['reason']}")
+            edge_coverage = row.get("coverage", {})
+            if through := edge_coverage.get("through"):
+                print(f"  Coverage complete through {through}")
+            if pending := edge_coverage.get("pending"):
+                print(f"  Coverage pending from {pending['start']} to {pending['end']}")
+        return
+    if isinstance(result, dict) and "receiptId" in result:
+        revision = f" revision {result['revisionId']}" if "revisionId" in result else ""
+        print(f"Receipt {result['receiptId']}{revision} at checkpoint {result['checkpoint']}")
+        return
+    if isinstance(result, dict) and "reportId" in result:
+        print(f"Report {result['reportId']} at checkpoint {result['checkpoint']}")
+        return
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+def main(argv=None):
+    parser = _parser()
+    args = parser.parse_args(argv)
+    try:
+        url = urlsplit(args.url)
+        if url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.query or url.fragment:
+            raise ValueError("Expected an HTTP or HTTPS base URL")
+        if not 0 <= args.wait < float("inf"):
+            raise ValueError("Wait must be finite and nonnegative")
+        method, path, raw = args.prepare(args)
+        token = _token(args, url)
+        status, result = _call(args.url, token, method, path, raw, args.wait, local_auth=args.auth_file is not None)
+    except (OSError, URLError, ValueError) as error:
+        print(f"glineage: {error}", file=sys.stderr)
+        return 1
+    if status >= 400 or status == 202 or 300 <= status < 400:
+        print(json.dumps(result), file=sys.stderr)
+        return 2 if status == 202 else 1
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False))
+    else:
+        _show(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

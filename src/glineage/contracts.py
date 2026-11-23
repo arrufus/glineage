@@ -1,0 +1,121 @@
+"""Offline validation for the OpenLineage wire contract."""
+
+import json
+from decimal import Decimal
+from importlib.resources import files
+
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+
+SCHEMAS = files("glineage").joinpath("schemas")
+OPENLINEAGE_SCHEMA = json.loads(SCHEMAS.joinpath("vendor", "OpenLineage-2-0-2.json").read_text(encoding="utf-8"))
+FACET_SCHEMA = json.loads(SCHEMAS.joinpath("GLineageFacets-0-1-0.json").read_text(encoding="utf-8"))
+RUN_SCHEMA_URL = f'{OPENLINEAGE_SCHEMA["$id"]}#/$defs/RunEvent'
+
+_REGISTRY = Registry().with_resources(
+    (schema["$id"], Resource.from_contents(schema))
+    for schema in (OPENLINEAGE_SCHEMA, FACET_SCHEMA)
+)
+_FORMAT_CHECKER = Draft202012Validator.FORMAT_CHECKER
+_RUN_VALIDATOR = Draft202012Validator(
+    {"$ref": RUN_SCHEMA_URL, "required": ["eventType"]},
+    registry=_REGISTRY,
+    format_checker=_FORMAT_CHECKER,
+)
+
+_FACET_CLASSES = {
+    ("job", "facets", "glineage_endpoint"): "GlineageEndpointJobFacet",
+    ("inputs", "facets", "glineage_endpoint"): "GlineageEndpointDatasetFacet",
+    ("outputs", "facets", "glineage_endpoint"): "GlineageEndpointDatasetFacet",
+    ("inputs", "inputFacets", "glineage_agreement"): "GlineageAgreementInputDatasetFacet",
+    ("outputs", "outputFacets", "glineage_agreement"): "GlineageAgreementOutputDatasetFacet",
+    ("inputs", "inputFacets", "glineage_share"): "GlineageShareInputDatasetFacet",
+    ("outputs", "outputFacets", "glineage_share"): "GlineageShareOutputDatasetFacet",
+}
+_FACET_VALIDATORS = {
+    name: Draft202012Validator(
+        {"$ref": f'{FACET_SCHEMA["$id"]}#/$defs/{name}'},
+        registry=_REGISTRY,
+        format_checker=_FORMAT_CHECKER,
+    )
+    for name in set(_FACET_CLASSES.values())
+}
+
+
+class ContractError(ValueError):
+    def __init__(self, code: str, message: str, path: tuple = ()):
+        super().__init__(message)
+        self.code = code
+        self.path = path
+
+
+def _unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ContractError("malformed_event", "JSON object contains a duplicate key")
+        result[key] = value
+    return result
+
+
+def _invalid_constant(_value):
+    raise ContractError("malformed_event", "JSON numbers must be finite")
+
+
+def parse_json_document(body: bytes):
+    """Decode strict JSON, preserving numeric precision."""
+    try:
+        return json.loads(
+            body.decode("utf-8"),
+            object_pairs_hook=_unique_keys,
+            parse_constant=_invalid_constant,
+            parse_float=Decimal,
+        )
+    except ContractError:
+        raise
+    except (ValueError, ArithmeticError, RecursionError) as error:
+        raise ContractError("malformed_event", "Expected a UTF-8 JSON document") from error
+
+
+def parse_run_event(body: bytes) -> dict:
+    """Parse a UTF-8 HTTP body and validate it before admission."""
+    event = parse_json_document(body)
+    validate_run_event(event)
+    return event
+
+
+def validate_run_event(event: object) -> None:
+    if not isinstance(event, dict) or not isinstance(event.get("schemaURL"), str):
+        raise ContractError("malformed_event", "A run event requires a schemaURL", ("schemaURL",))
+    core_url = OPENLINEAGE_SCHEMA["$id"]
+    if event["schemaURL"] in (f"{core_url}#/$defs/JobEvent", f"{core_url}#/$defs/DatasetEvent"):
+        raise ContractError("unsupported_event", "Static lineage events are outside the ingest contract")
+    if event["schemaURL"] not in (core_url, RUN_SCHEMA_URL):
+        raise ContractError("unsupported_schema", "Unsupported OpenLineage run schema", ("schemaURL",))
+    if "run" not in event and ("dataset" in event or "job" in event and "eventType" not in event):
+        raise ContractError("unsupported_event", "Static lineage events are outside the ingest contract")
+
+    error = next(_RUN_VALIDATOR.iter_errors(event), None)
+    if error is not None:
+        raise ContractError("malformed_event", error.message, tuple(error.absolute_path))
+
+    locations = [((), event), (("job",), event["job"]), (("run",), event["run"])]
+    for direction in ("inputs", "outputs"):
+        locations.extend(((direction, index), dataset) for index, dataset in enumerate(event.get(direction, [])))
+
+    for path, entity in locations:
+        for container in ("facets", "inputFacets", "outputFacets"):
+            facets = entity.get(container)
+            if not isinstance(facets, dict):
+                continue
+            for key, value in facets.items():
+                if not key.startswith("glineage_"):
+                    continue
+                facet_path = (*path, container, key)
+                facet_class = _FACET_CLASSES.get((path[0] if path else "", container, key))
+                if facet_class is None:
+                    raise ContractError("invalid_facet_placement", "Unsupported GLineage facet placement", facet_path)
+                error = next(_FACET_VALIDATORS[facet_class].iter_errors(value), None)
+                if error is not None:
+                    raise ContractError("invalid_facet", error.message, (*facet_path, *error.absolute_path))

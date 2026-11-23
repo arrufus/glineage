@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "id": "checkpoint-completeness",
+  "schemaVersions": {
+    "openLineage": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
+    "glineageFacets": "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json"
+  },
+  "settings": {
+    "ruleVersion": "mvp-draft-1",
+    "defaultEnvironment": "production",
+    "heartbeatSeconds": 86400,
+    "defaultLookbackSeconds": 604800,
+    "cadenceTolerance": 0.2,
+    "lowCoverageThreshold": 0.8
+  },
+  "steps": [
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-1",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "store://crm",
+          "endpointType": "data_store",
+          "environment": "production",
+          "partyId": "crm-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 1,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-2",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "app://billing",
+          "endpointType": "application",
+          "environment": "production",
+          "partyId": "billing-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 2,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-3",
+        "kind": "register_source",
+        "data": {
+          "sourceId": "crm-monitor",
+          "environment": "production",
+          "jobScopes": []
+        }
+      },
+      "expect": {
+        "checkpoint": 3,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-4",
+        "kind": "register_scope",
+        "data": {
+          "scopeId": "crm-share",
+          "sourceId": "crm-monitor",
+          "endpointId": "store://crm",
+          "direction": "outbound",
+          "dataset": {
+            "namespace": "postgresql://warehouse",
+            "name": "crm.public.customer"
+          },
+          "counterpartyEndpointIds": [
+            "app://billing"
+          ],
+          "effectiveFrom": "2026-11-23T07:00:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 4,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "crm-steward",
+      "payload": {
+        "version": 1,
+        "commandId": "command-5",
+        "kind": "propose_agreement",
+        "data": {
+          "agreementId": "crm-billing",
+          "revisionId": "crm-billing-v1",
+          "providerId": "store://crm",
+          "consumerId": "app://billing",
+          "purpose": "invoicing",
+          "selectors": [
+            {
+              "namespace": "postgresql://warehouse",
+              "name": "crm.public.customer"
+            }
+          ],
+          "validFrom": "2026-11-23T07:00:00Z",
+          "cadenceSeconds": 14400,
+          "cadenceTolerance": 0
+        }
+      },
+      "expect": {
+        "checkpoint": 5,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "crm-steward",
+      "payload": {
+        "version": 1,
+        "commandId": "command-6",
+        "kind": "activate_agreement",
+        "data": {
+          "agreementId": "crm-billing",
+          "revisionId": "crm-billing-v1",
+          "effectiveAt": "2026-11-23T07:00:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 6,
+        "status": 201
+      }
+    },
+    {
+      "op": "coverage",
+      "actor": "crm-monitor",
+      "at": "2026-11-23T11:05:00Z",
+      "payload": {
+        "commandId": "cov-7",
+        "kind": "checkpoint",
+        "scopeId": "crm-share",
+        "interval": {
+          "start": "2026-11-23T07:00:00Z",
+          "end": "2026-11-23T11:00:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 7,
+        "status": 201
+      }
+    },
+    {
+      "op": "coverage",
+      "actor": "crm-monitor",
+      "at": "2026-11-23T11:30:00Z",
+      "payload": {
+        "commandId": "cov-8",
+        "kind": "heartbeat",
+        "scopeId": "crm-share"
+      },
+      "expect": {
+        "checkpoint": 8,
+        "status": 201
+      }
+    },
+    {
+      "op": "preview",
+      "at": "2026-11-23T12:00:00Z",
+      "actor": "reader",
+      "payload": {
+        "reportEnd": "2026-11-23T12:00:00Z",
+        "minCheckpoint": 8,
+        "environment": "production"
+      },
+      "expect": {
+        "checkpoint": 8,
+        "status": 200,
+        "report": {
+          "T": "2026-11-23T12:00:00Z",
+          "K": 8,
+          "observationCount": 0,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "app://billing",
+                "dataset": {
+                  "namespace": "postgresql://warehouse",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "dormant_agreement",
+              "coverageThrough": "2026-11-23T11:00:00Z"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 2,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 1
+            },
+            "edges": {
+              "total": 1,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "coverage",
+      "actor": "crm-monitor",
+      "at": "2026-11-23T12:05:00Z",
+      "payload": {
+        "commandId": "cov-9",
+        "kind": "gap",
+        "scopeId": "crm-share",
+        "interval": {
+          "start": "2026-11-23T08:00:00Z",
+          "end": "2026-11-23T09:00:00Z"
+        },
+        "reason": "Incomplete delivery receipts"
+      },
+      "expect": {
+        "checkpoint": 9,
+        "status": 201
+      }
+    },
+    {
+      "op": "preview",
+      "at": "2026-11-23T12:06:00Z",
+      "actor": "reader",
+      "payload": {
+        "reportEnd": "2026-11-23T12:00:00Z",
+        "minCheckpoint": 9,
+        "environment": "production"
+      },
+      "expect": {
+        "checkpoint": 9,
+        "status": 200,
+        "report": {
+          "T": "2026-11-23T12:00:00Z",
+          "K": 9,
+          "observationCount": 0,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "app://billing",
+                "dataset": {
+                  "namespace": "postgresql://warehouse",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "unverified_agreement"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 2,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 1
+            },
+            "edges": {
+              "total": 1,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 1
+            }
+          }
+        }
+      }
+    }
+  ]
+}
