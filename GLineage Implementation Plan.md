@@ -1,6 +1,6 @@
 # GLineage Implementation Plan
 
-**Status** M0–M4 complete. M5 planned. Updated 23 November 2026.
+**Status** M0–M4 complete. M5 release candidate qualified locally. Pilot and publication gates open. Updated 24 November 2026.
 
 This plan tracks implementation of the [GLineage Product Specification](GLineage%20Product%20Specification.md). GLineage can ingest ordinary OpenLineage runs, evaluate agreement authority and monitoring coverage, and rebuild its graph from retained evidence. The pilot release requires all 15 acceptance scenarios to pass through the supported public interfaces.
 
@@ -39,9 +39,9 @@ Keep write transactions short. Benchmark the serialized append path with represe
 | M2 · Register agreements and issue reports | M1 | Complete | An authorized, backdated activation changes the same report slice from undeclared to governed, with both issuances retrievable. |
 | M3 · Complete projection and replay | M1, plus M2's overlap checks for aliases | Complete | Streaming, transit, alias, correction and retention cases reproduce the expected graph and evidence after replay. |
 | M4 · Qualify findings with coverage | M2 and M3 | Complete | The same active agreement can be dormant or unverified depending on checkpoint evidence. Cadence, volume, version lag, coverage denominators, and report history have verified outcomes. |
-| M5 · Package and qualify the MVP | M1–M4 | Planned | The quickstart works from a clean environment and all 15 acceptance scenarios pass through public interfaces. |
+| M5 · Package and qualify the MVP | M1–M4 | Release candidate qualified locally | The quickstart, local acceptance suite and reference workload pass. Pilot-owner validation and public distribution remain release gates. |
 
-M5 packages and qualifies the combined service. Repeat the Airflow and Marquez transport checks for the release candidate.
+The M5 candidate packages the combined service. The release candidate passes the Airflow and Marquez transport checks.
 
 ### Close each phase in this plan
 
@@ -117,6 +117,12 @@ Before handing off to the next phase, add a dated delivery and verification entr
 2. Build the application image and one-command Compose quickstart. Document migration, config and token setup, sample endpoint registration, ingest, report issuance, checkpoint submission and recovery. Check that local credentials are enabled only in the quickstart configuration.
 3. Run the complete release suite on the packaged service. Post the same captured plain and enriched fixtures to GLineage and the pinned Marquez version. Record version and placement-specific preservation in the compatibility matrix.
 4. Run the agreed pilot workload, measure ingest and query latency, projection lag and lock contention, and test backup/restore, replay and raw retention. Release under Apache 2.0 with the conformance set, schema URLs, supported versions, CLI/helper package and container image after the implementation and pilot gates pass.
+
+**Delivered 24 November 2026.** Packaged the `0.1.0rc1` wheel, source archive and non-root container under Apache 2.0. The one-command Compose quickstart creates scoped local credentials, records ordinary lineage and issues a sample report with governed, dormant, and unverified results. The Python SDK builds all six facet variants and returns a receipt or failure from its bounded asynchronous sender. The service exposes versioned schemas, readiness, and scoped operational status.
+
+**Verified.** All 202 tests passed from a clean wheel against PostgreSQL 16.14. The packaged server accepted live Airflow events. GLineage and Marquez accepted the same plain and enriched fixture bytes and preserved all six facet placements, completing the local AC-01 and AC-10 checks. The sender surfaced a real outage and reused the receipt after recovery. Backup, restoration into a separate database, and rebuild reproduced the issued report, evidence and graph after raw reduction. The reference workload delivered 480 events and produced 240 observations within its local budgets. The release manifest records the inspected image and hashes of the artifacts and verification results. [M5 quickstart and qualification](docs/m5-release.md), [Reference workload](conformance/reference-workload.json)
+
+**Open release gates.** The pilot owner must confirm a representative source, workload, retention policy and acceptance targets before pilot validation. Public distribution requires the canonical facet schema host and publication destination. The locally qualified candidate uses the existing immutable draft schema identity.
 
 ## Acceptance traceability
 

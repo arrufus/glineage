@@ -122,7 +122,8 @@ def demo(auth_path):
                      interval={"start": _utc(start + timedelta(hours=1)), "end": _utc(start + timedelta(hours=2))})
         coverage("checkpoint", dataset, interval={"start": _utc(start), "end": _utc(through)})
         heartbeat = coverage("heartbeat", dataset)
-    report_end = _utc(datetime.fromisoformat(heartbeat["receivedAt"]) + timedelta(microseconds=1))
+    # A fixed business cut keeps the sample reproducible if seeding resumes later.
+    report_end = _utc(anchor)
     issued = write("issuer", "/api/v1/reports", {
         "reportEnd": report_end, "environment": "production", "minCheckpoint": heartbeat["checkpoint"],
     })

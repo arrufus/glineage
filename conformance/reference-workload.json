@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "profile": "local-reference",
+  "runs": 240,
+  "datasets": 12,
+  "writers": 8,
+  "reportReaders": 2,
+  "lockSampleSeconds": 0.05,
+  "budgets": {
+    "ingestP95Milliseconds": 2000,
+    "reportP95Milliseconds": 2000,
+    "projectionCatchupSeconds": 15
+  }
+}

@@ -1,0 +1,219 @@
+"""Measure the packaged service against a configurable reference workload."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from itertools import chain
+import json
+from math import ceil
+import os
+from pathlib import Path
+import platform
+from threading import Event
+from time import monotonic, perf_counter, sleep
+from uuid import uuid4
+
+import httpx
+import psycopg
+
+from check_m5 import EMITTER, LINEAGE, Project, ROOT, headers_by_role, require
+from glineage.quickstart import JOB, SOURCE
+from glineage.sdk import run_event, share_facet
+
+
+def _write(client, path, headers, body):
+    return client.post(path, json=body, headers=headers).raise_for_status().json()
+
+
+def fixture(client, headers, scope_id, start):
+    environment = f"reference-{scope_id}"
+    warehouse = f"warehouse://{environment}"
+    provider, consumer = f"store://{environment}", f"app://{environment}"
+    job_names = ("reference-batch", "reference-stream")
+    jobs = [{"namespace": JOB["namespace"], "name": f"{kind}-{scope_id}"} for kind in job_names]
+
+    def registry(kind, name, data, actor="operator"):
+        return _write(client, "/api/v1/registry/commands", headers[actor], {
+            "kind": kind, "version": 1, "commandId": f"{environment}:{kind}:{name}", "data": data,
+        })
+
+    for endpoint, kind in ((provider, "data_store"), (consumer, "application")):
+        registry("register_endpoint", endpoint, {
+            "endpointId": endpoint, "endpointType": kind, "environment": environment, "partyId": "quickstart-crm",
+        })
+    registry("register_mapping", "data", {
+        "entityKind": "dataset", "namespace": warehouse, "name": "crm.*", "endpointId": provider,
+    })
+    for job, processing in zip(jobs, ("batch", "streaming"), strict=True):
+        registry("register_mapping", processing, {
+            "entityKind": "job", **job, "endpointId": consumer, "processingType": processing,
+        })
+    registry("register_source", "source", {"sourceId": SOURCE, "environment": "production", "jobScopes": [JOB, *jobs]})
+    selection = {"namespace": warehouse, "name": "crm.*"}
+    registry("register_scope", "scope", {"scopeId": environment, "sourceId": SOURCE, "endpointId": provider,
+             "direction": "outbound", "dataset": selection, "counterpartyEndpointIds": [consumer], "effectiveFrom": start.isoformat()})
+    registry("propose_agreement", "proposal", {"agreementId": environment, "revisionId": "v1", "purpose": "Reference workload",
+             "providerId": provider, "consumerId": consumer, "selectors": [selection], "validFrom": start.isoformat(),
+             "cadenceSeconds": 3600, "cadenceTolerance": 0}, "steward")
+    registry("activate_agreement", "activate",
+             {"agreementId": environment, "revisionId": "v1", "effectiveAt": start.isoformat()}, "steward")
+    return environment, warehouse, jobs
+
+
+def updates(index, datasets, event_at, warehouse, jobs):
+    dataset = {"namespace": warehouse, "name": f"crm.dataset-{index % datasets:03}"}
+    streaming = index % 2 == 1
+    job = jobs[int(streaming)]
+    if streaming:
+        dataset["inputFacets"] = {"glineage_share": share_facet(EMITTER, "input", delivery_id=f"delivery-{index}")}
+    run_id = uuid4()
+    pairs = (("RUNNING", [dataset]), ("RUNNING", [dataset])) if streaming else (("START", [dataset]), ("COMPLETE", []))
+    return [run_event(EMITTER, event_type=kind, event_time=(event_at + timedelta(milliseconds=2 * index + offset)).isoformat(),
+                      run_id=run_id, job=job, inputs=inputs) for offset, (kind, inputs) in enumerate(pairs)]
+
+
+def sample(dsn, finished, seconds):
+    points = []
+    with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as connection:
+        while not finished.is_set():
+            points.append(connection.execute("""
+                SELECT l.position - p.position,
+                       (SELECT count(*) FROM pg_stat_activity
+                         WHERE datname = current_database() AND wait_event_type = 'Lock'
+                           AND query LIKE 'SELECT position FROM ledger_head%')
+                FROM ledger_head l CROSS JOIN projection_checkpoint p
+            """).fetchone())
+            finished.wait(seconds)
+    return points
+
+
+def percentile(values, fraction):
+    if not values:
+        raise RuntimeError("The reference workload did not collect latency samples")
+    return round(sorted(values)[ceil(len(values) * fraction) - 1], 3)
+
+
+def measure(project, dsn, profile):
+    runs, datasets, writers, readers = (profile[key] for key in ("runs", "datasets", "writers", "reportReaders"))
+    require(all(type(item) is int and item > 0 for item in (runs, datasets, writers, readers)) and runs >= datasets,
+            "Reference workload needs positive counts and at least one run per dataset")
+    anchor = datetime.now(timezone.utc).replace(microsecond=0)
+    state_start = anchor - timedelta(hours=1)
+    plan = anchor - timedelta(minutes=15)
+    report_at = anchor + timedelta(minutes=2)
+    headers = headers_by_role(project.auth())
+    finished = Event()
+
+    def open_client():
+        return httpx.Client(base_url=project.base, timeout=20, trust_env=False)
+
+    with open_client() as client:
+        environment, warehouse, jobs = fixture(client, headers, uuid4().hex[:10], state_start)
+        scope = {"environment": environment, "reportEnd": report_at.isoformat(), "lookbackSeconds": 3600}
+        baseline = client.get("/api/v1/operator/status", headers=headers["operator"]).raise_for_status().json()
+
+        def ingest(indices):
+            times, receipts = [], []
+            with open_client() as session:
+                for index in indices:
+                    for event in updates(index, datasets, plan, warehouse, jobs):
+                        before = perf_counter()
+                        receipts.append(_write(session, LINEAGE, headers["producer"], event))
+                        times.append((perf_counter() - before) * 1000)
+            return times, receipts
+
+        def read():
+            times = []
+            with open_client() as session:
+                while not finished.is_set():
+                    before = perf_counter()
+                    _write(session, "/api/v1/reports/preview", headers["reader"], scope)
+                    times.append((perf_counter() - before) * 1000)
+                    finished.wait(0.05)
+            return times
+
+        with ThreadPoolExecutor(max_workers=writers + readers + 1) as pool:
+            sampler = pool.submit(sample, dsn, finished, profile["lockSampleSeconds"])
+            query_workers = [pool.submit(read) for _ in range(readers)]
+            started = monotonic()
+            try:
+                work = [pool.submit(ingest, range(shard, runs, writers)) for shard in range(writers)]
+                measured = [worker.result() for worker in work]
+            finally:
+                finished.set()
+            elapsed = monotonic() - started
+            query = list(chain.from_iterable(worker.result() for worker in query_workers))
+            points = sampler.result()
+
+        ingest_times = list(chain.from_iterable(times for times, _ in measured))
+        receipts = list(chain.from_iterable(receipts for _, receipts in measured))
+        require(len({receipt["receiptId"] for receipt in receipts}) == 2 * runs, "An expected ingest receipt was lost or reused")
+        target = max(receipt["checkpoint"] for receipt in receipts)
+        before = monotonic()
+        status = {"checkpoint": -1}
+        catchup_budget = profile["budgets"]["projectionCatchupSeconds"]
+        while monotonic() - before < catchup_budget and status["checkpoint"] < target:
+            response = client.get("/api/v1/observations", params={"environment": environment, "minCheckpoint": target},
+                                  headers=headers["reader"])
+            response.raise_for_status()
+            status = response.json()
+            if status["checkpoint"] < target:
+                sleep(0.05)
+        catchup = monotonic() - before
+        require(status["checkpoint"] >= target, "The projector exceeded the reference catch-up budget")
+        checkpoint = _write(client, "/api/v1/coverage/commands", headers["monitor"], {
+            "commandId": f"{environment}:completed", "kind": "checkpoint", "scopeId": environment,
+            "interval": {"start": state_start.isoformat(), "end": anchor.isoformat()},
+        })
+        require(checkpoint["checkpoint"] > target, "Checkpoint was written before all receipts were durable")
+        elapsed_checkpoint = monotonic()
+        while True:
+            report = _write(client, "/api/v1/reports/preview", headers["reader"], {**scope, "minCheckpoint": checkpoint["checkpoint"]})
+            if report.get("status") != "pending":
+                break
+            require(monotonic() - elapsed_checkpoint < catchup_budget, "Checkpoint did not enter the report")
+            sleep(0.05)
+        final = client.get("/api/v1/operator/status", headers=headers["operator"]).raise_for_status().json()
+        require(final["ingest"]["accepted"] - baseline["ingest"]["accepted"] == 2 * runs, "Ingest counters diverged")
+        observations = sum(len(row["observations"]) for row in report["rows"])
+        require(observations == runs and len(report["rows"]) == datasets, "Delivery counts diverged after projection")
+        require(report["coverage"]["edges"]["instrumented"] == datasets, "The checkpoint did not qualify all selected edges")
+
+    require(points, "The reference workload did not collect projection and lock samples")
+    result = {
+        "profile": profile["profile"], "configuration": profile, "measuredAt": datetime.now(timezone.utc).isoformat(),
+        "host": {"os": platform.system(), "architecture": platform.machine()}, "serviceVersion": final["version"],
+        "ingest": {"accepted": len(receipts), "seconds": round(elapsed, 3), "eventsPerSecond": round(len(receipts) / elapsed, 3),
+                   "p50Milliseconds": percentile(ingest_times, 0.5), "p95Milliseconds": percentile(ingest_times, 0.95)},
+        "reports": {"samples": len(query), "p50Milliseconds": percentile(query, 0.5), "p95Milliseconds": percentile(query, 0.95)},
+        "projection": {"observations": observations, "maxSampledLagEntries": max(lag for lag, _ in points),
+                       "catchupSeconds": round(catchup, 3), "finalLagEntries": final["projectionLag"]},
+        "ledgerLock": {"samples": len(points), "samplesWithWaitingWriters": sum(waiting > 0 for _, waiting in points),
+                       "peakWaitingWriters": max(waiting for _, waiting in points)},
+    }
+    budgets = profile["budgets"]
+    result["withinReferenceBudgets"] = (
+        result["ingest"]["p95Milliseconds"] <= budgets["ingestP95Milliseconds"]
+        and result["reports"]["p95Milliseconds"] <= budgets["reportP95Milliseconds"]
+        and catchup <= catchup_budget and final["projectionLag"] == 0
+    )
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project", required=True, help="Name of the disposable Compose project")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("GLINEAGE_QUICKSTART_PORT", "8088")))
+    parser.add_argument("--profile", type=Path, default=ROOT / "conformance/reference-workload.json")
+    parser.add_argument("--results", type=Path)
+    options = parser.parse_args()
+    dsn = os.environ.get("GLINEAGE_TEST_DSN")
+    if not dsn:
+        parser.error("Set GLINEAGE_TEST_DSN to the disposable quickstart database")
+    result = measure(Project(options.project, options.port), dsn, json.loads(options.profile.read_text()))
+    output = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if options.results:
+        options.results.write_text(output)
+    print(output, end="")
+    if not result["withinReferenceBudgets"]:
+        parser.exit(1, "The reference workload exceeded its budget\n")

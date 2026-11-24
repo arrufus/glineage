@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import httpx
 
-from check_m1 import _container_service
+from check_m1 import _container_service, await_value
 from check_m2 import cli, command_file
 from check_marquez import event_key
 from glineage.contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA, validate_run_event
@@ -49,7 +49,10 @@ class Project:
         self.command = ["docker", "compose", "-f", str(ROOT / "compose.quickstart.yaml"), "-p", name]
 
     def compose(self, *args, input=None, check=True, timeout=45):
-        return subprocess.run([*self.command, *args], input=input, capture_output=True, check=check, timeout=timeout)
+        try:
+            return subprocess.run([*self.command, *args], input=input, capture_output=True, check=check, timeout=timeout)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError(f"Compose {args[0]} failed: {error.stderr.decode(errors='replace').strip()}") from error
 
     def auth(self):
         return self.compose("exec", "-T", "glineage", "cat", AUTH_PATH).stdout
@@ -60,10 +63,11 @@ def headers_by_role(data):
 
 
 def prime_airflow(run_cli, directory):
-    for identity, kind in ((INPUT_ENDPOINT, "data_store"), (JOB_ENDPOINT, "application"), (OUTPUT_ENDPOINT, "data_store")):
+    for name, identity, kind in (("crm", INPUT_ENDPOINT, "data_store"), ("billing", JOB_ENDPOINT, "application"),
+                                 ("export", OUTPUT_ENDPOINT, "data_store")):
         file = command_file(directory, "register_endpoint", {
             "endpointId": identity, "endpointType": kind, "environment": "production", "partyId": "release-fixture",
-        }, f"m5-endpoint-{identity}")
+        }, f"m5-endpoint-{name}")
         run_cli("operator", "endpoint", "register", file)
     for kind, namespace, name, endpoint in (
         ("job", JOB_NS, JOB_NAME, JOB_ENDPOINT), ("dataset", DATA_NS, CUSTOMER, INPUT_ENDPOINT),
@@ -160,11 +164,12 @@ def _schema_bytes(client, path, relative_path):
 def downtime(project, token, run_cli, directory):
     now = datetime.now(timezone.utc)
     name = "crm.sdk-recovery"
+    scope = f"sdk-outage-{uuid4().hex[:12]}"
     dataset = {"namespace": WAREHOUSE, "name": name}
     registered = command_file(directory, "register_scope", {
-        "scopeId": name, "sourceId": SOURCE, "endpointId": CRM, "direction": "outbound", "dataset": dataset,
+        "scopeId": scope, "sourceId": SOURCE, "endpointId": CRM, "direction": "outbound", "dataset": dataset,
         "counterpartyEndpointIds": [BILLING], "effectiveFrom": (now - timedelta(minutes=1)).isoformat(),
-    }, "m5-sender-scope")
+    }, f"m5-sender-{scope}")
     run_cli("operator", "coverage", "register", registered)
     event = run_event(EMITTER, event_type="COMPLETE", event_time=now.isoformat(), run_id=uuid4(), job=JOB,
                       inputs=[dataset])
@@ -174,7 +179,9 @@ def downtime(project, token, run_cli, directory):
             failure = sender.submit(event).result(5)
         require(failure.failure_code == "transport_unavailable", "Sender did not expose the service outage")
     finally:
-        project.compose("up", "-d", "--wait", "glineage")
+        project.compose("start", "glineage")
+        with httpx.Client(base_url=project.base, trust_env=False, timeout=5) as probe:
+            await_value(lambda: probe.get("/readyz").status_code == 200)
     with AsyncSender(project.base, token) as sender:
         first = sender.submit(event).result(8)
         retry = sender.submit(event).result(8)
@@ -182,7 +189,7 @@ def downtime(project, token, run_cli, directory):
             "Sender recovery did not return a stable durable receipt")
     gap_file = directory / "sender-gap.json"
     gap_file.write_text(json.dumps({
-        "commandId": "m5-outage-gap", "kind": "gap", "scopeId": name,
+        "commandId": f"m5-outage-gap-{scope}", "kind": "gap", "scopeId": scope,
         "interval": {"start": now.isoformat(), "end": datetime.now(timezone.utc).isoformat()},
         "reason": f"The controlled sender observed {failure.failure_code}",
     }), encoding="utf-8")

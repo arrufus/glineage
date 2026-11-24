@@ -62,7 +62,7 @@ def _live_client(port):
 @contextmanager
 def _container_service(env, auth_file, logging_path, image, *, network=None):
     name = f"glineage-release-check-{uuid4().hex}"
-    env = {**env, "GLINEAGE_DSN": make_conninfo(
+    env = {**os.environ, **env, "GLINEAGE_DSN": make_conninfo(
         env["GLINEAGE_DSN"], host=os.environ.get("GLINEAGE_TEST_DB_HOST", "postgres"), port=5432,
     ), "GLINEAGE_AUTH_FILE": "/run/glineage-auth.json"}
     names = ("GLINEAGE_DSN", "GLINEAGE_AUTH_FILE", "GLINEAGE_ENABLE_DEV_TOKENS", "GLINEAGE_DEFAULT_ENVIRONMENT",

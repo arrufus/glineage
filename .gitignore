@@ -1,5 +1,6 @@
 .venv/
 .venv-airflow/
+.venv-rc1/
 __pycache__/
 *.py[cod]
 .pytest_cache/

@@ -34,7 +34,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55432/glineage
+      GLINEAGE_QUICKSTART_PROJECT: glineage-release
+      GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55450/glineage
+      GLINEAGE_TEST_IMAGE: glineage:0.1.0rc1
+      GLINEAGE_TEST_NETWORK: glineage-release_default
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -44,10 +47,28 @@ jobs:
       - run: uv venv --python 3.12.12 .venv-airflow
       - run: uv pip sync --python .venv-airflow/bin/python tools/airflow-lock.txt
       - run: .venv-airflow/bin/python tools/capture_airflow.py "$RUNNER_TEMP/airflow-run.json"
-      - run: docker compose --profile compatibility up -d --wait postgres marquez
+      - run: docker compose --profile compatibility up -d --wait marquez
       - run: >-
           uv run --locked python tools/check_marquez.py "$RUNNER_TEMP/airflow-run.json"
           --expect conformance/marquez-0.50.0.expected.json
-      - run: uv run --locked --extra server python tools/check_m1.py --airflow-python .venv-airflow/bin/python
+      - run: ./quickstart
+      - run: .venv/bin/python tools/check_m1.py --airflow-python .venv-airflow/bin/python
+      - run: .venv/bin/python tools/check_m2.py
+      - run: .venv/bin/python tools/check_m3.py
+      - run: .venv/bin/python tools/check_m4.py
+      - run: >-
+          .venv/bin/python tools/check_m5.py --project glineage-release --airflow-python .venv-airflow/bin/python
+          --marquez-url http://127.0.0.1:55000 --results "$RUNNER_TEMP/compatibility.json"
+      - run: >-
+          .venv/bin/python tools/measure_m5.py --project glineage-release
+          --results "$RUNNER_TEMP/reference-results.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glineage-qualification
+          path: |
+            ${{ runner.temp }}/compatibility.json
+            ${{ runner.temp }}/reference-results.json
+      - if: always()
+        run: docker compose -f compose.quickstart.yaml -p glineage-release down -v
       - if: always()
         run: docker compose --profile compatibility down

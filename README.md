@@ -2,6 +2,10 @@
 
 GLineage compares provider–consumer data agreements with observed OpenLineage runs. The [product specification](GLineage%20Product%20Specification.md) defines the MVP and the [implementation plan](GLineage%20Implementation%20Plan.md) defines its release gates.
 
+## Run the packaged quickstart
+
+With Docker Compose available, run `./quickstart`. The local service starts on port 8088 and issues a sample report showing governed, dormant, and unverified flows. [M5 quickstart and release guide](docs/m5-release.md)
+
 ## Development setup
 
 Use Python 3.12.12, uv and Docker Compose. The `server` extra includes the PostgreSQL driver used by migration tests.

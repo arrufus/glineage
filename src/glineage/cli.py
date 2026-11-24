@@ -120,6 +120,9 @@ def _parser():
     correction.set_defaults(prepare=lambda args: ("POST", f"{_OPERATOR}/event-corrections", args.file.read_bytes()))
     operator.add_parser("rebuild").set_defaults(prepare=lambda args: ("POST", f"{_OPERATOR}/projection/rebuild", None))
     operator.add_parser("status").set_defaults(prepare=lambda args: ("GET", f"{_OPERATOR}/status", None))
+    diagnostic = operator.add_parser("diagnostic")
+    diagnostic.add_argument("id")
+    diagnostic.set_defaults(prefix=f"{_OPERATOR}/diagnostics/", prepare=_get_request)
     reduce_raw = operator.add_parser("reduce-raw")
     reduce_raw.add_argument("--before", required=True, help="Remove raw bytes received strictly before this RFC 3339 instant")
     reduce_raw.set_defaults(
