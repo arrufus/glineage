@@ -62,8 +62,8 @@ The [OpenAPI contract](../contracts/openapi.yaml) describes the interface. M1 in
 
 - Registry writes and ingest return a receipt after the ledger transaction commits. Concurrent transactions serialize on the ledger head. Rejected submissions have diagnostic receipts and a separate raw payload when within the size limit. An identical replay returns the original receipt without appending another ledger entry.
 - A source can be scoped by job namespace and exact or prefix name, by registered job endpoint, or both. For a run, the first accepted update anchors the job identity, mapping checkpoint and source environment. Each dataset's identity is anchored on its first accepted appearance in that run. Reads use an exact mapping ahead of a prefix, or the longest matching prefix.
-- The projector commits observation changes and its checkpoint together. Graph queries and report previews honor a requested `minCheckpoint`. If projection is still behind, `202` includes a suggested retry delay. A graph-list cursor belongs to its original environment and checkpoint. Start the list again after a `409 stale_cursor` response.
-- `GET /api/v1/evidence/{receiptId}` exposes accepted normalized evidence to a reader. `GET /api/v1/operator/diagnostics/{receiptId}` exposes raw diagnostic evidence to an authorized operator.
+- The projector commits observation changes and its checkpoint together. Graph queries and report previews honor a requested `minCheckpoint`. If projection is still behind, `202` includes a suggested retry delay. A graph-list cursor belongs to its environment and continues after the last item of the previous page, even when the projection advances between pages. Each page reports the checkpoint it read.
+- `GET /api/v1/evidence/{receiptId}` exposes accepted normalized evidence to a reader. For run events, `normalized` holds the fields the rules read and `original` holds the submitted event until raw retention removes it. `GET /api/v1/operator/diagnostics/{receiptId}` exposes raw diagnostic evidence to an authorized operator.
 
 ## Verification result
 

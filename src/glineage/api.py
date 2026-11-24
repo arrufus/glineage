@@ -24,7 +24,7 @@ from .models import (
     ServiceError,
 )
 from .operations import ready, status
-from .projection import Projector, project_batch, rebuild_projection, verify_projection_settings
+from .projection import Projector, ProjectorHealth, rebuild_projection, verify_projection_settings
 from .query import ProjectionPending, graph_page, read_agreement, read_diagnostic, read_evidence
 from .reconciliation import preview
 from .report_history import finding_history, issue_report, read_report
@@ -32,6 +32,11 @@ from .storage import Store, utc_now
 
 
 _DEFAULT_MAX_BYTES = 2 * 1024 * 1024
+_DEFAULT_POOL_SIZE = 10
+_INGEST_MESSAGES = {
+    "malformed_event": "Malformed OpenLineage run event",
+    "unsupported_value": "Run event exceeds the supported nesting depth or time precision",
+}
 _QUERY_MINIMUM = Annotated[int | None, Query(alias="minCheckpoint", ge=0, le=MAX_CHECKPOINT)]
 _ENVIRONMENT = Annotated[Identifier | None, Query()]
 Finding = Literal[
@@ -67,17 +72,20 @@ def _json(raw: bytes):
     try:
         return parse_json_document(raw)
     except ContractError as error:
+        if error.code == "unsupported_value":
+            raise ServiceError(422, error.code, str(error)) from error
         raise ServiceError(422, "invalid_request", "Expected a UTF-8 JSON document") from error
 
 
 def _ingest(store, actor, raw):
     event = None
     try:
-        event = parse_json_document(raw)
+        # Depth is checked with the rest of the event so that a rejection can still name its run.
+        event = parse_json_document(raw, max_depth=None)
         validate_run_event(event)
     except ContractError as error:
         malformed = error.code == "malformed_event"
-        message = "Malformed OpenLineage run event" if malformed else "OpenLineage schema or facet is unsupported or invalid"
+        message = _INGEST_MESSAGES.get(error.code, "OpenLineage schema or facet is unsupported or invalid")
         diagnostic = ServiceError(400 if malformed else 422, error.code, message, path=_pointer(error.path))
         return store.reject(actor, diagnostic, raw, event)
     return store.ingest(actor, event, raw)
@@ -96,28 +104,36 @@ def create_app(
     low_coverage_threshold=0.8,
     clock=utc_now,
     run_projector=True,
+    pool_size=_DEFAULT_POOL_SIZE,
 ) -> FastAPI:
     environment_default = TypeAdapter(Identifier).validate_python(default_environment)
     if max_event_bytes <= 0:
         raise ValueError("Payload limit must be positive")
+    if pool_size < 2:
+        raise ValueError("The connection pool needs at least two connections")
     store = Store(dsn, clock=clock, transit_window=transit_window, heartbeat_seconds=heartbeat_seconds,
                   cadence_tolerance=cadence_tolerance, volume_tolerance=volume_tolerance,
                   low_coverage_threshold=low_coverage_threshold)
 
+    projector_health = ProjectorHealth(enabled=run_projector)
+
     @asynccontextmanager
     async def lifespan(_app):
         await run_in_threadpool(migrate, dsn)
-        await run_in_threadpool(verify_projection_settings, store)
-        if run_projector:
-            await run_in_threadpool(project_batch, store)
-        projector = Projector(store) if run_projector else None
-        if projector:
-            projector.start()
+        await run_in_threadpool(store.open_pool, pool_size)
+        projector = None
         try:
+            await run_in_threadpool(verify_projection_settings, store)
+            # Projection runs beside the API. Startup never waits for a rebuild or fails on one batch;
+            # readiness reports both.
+            projector = Projector(store, projector_health) if run_projector else None
+            if projector:
+                projector.start()
             yield
         finally:
             if projector:
                 await run_in_threadpool(projector.close)
+            await run_in_threadpool(store.close_pool)
 
     app = FastAPI(title="GLineage", lifespan=lifespan, openapi_url=None, redirect_slashes=False)
 
@@ -155,14 +171,14 @@ def create_app(
 
     @app.get("/readyz")
     def readiness():
-        if not ready(store):
-            return JSONResponse({"status": "starting"}, status_code=503, headers={"Retry-After": "1"})
+        if problem := ready(store, projector_health):
+            return JSONResponse(problem, status_code=503, headers={"Retry-After": "1"})
         return {"status": "ready"}
 
     @app.get("/api/v1/operator/status")
     def service_metrics(request: Request):
         actor_for(request, "operator:read")
-        return status(store)
+        return status(store, projector_health)
 
     def schema(document):
         return Response(document.read_bytes(), media_type="application/schema+json",
@@ -360,4 +376,5 @@ def from_env() -> FastAPI:
         cadence_tolerance=float(os.environ.get("GLINEAGE_CADENCE_TOLERANCE", "0.2")),
         volume_tolerance=int(os.environ.get("GLINEAGE_VOLUME_TOLERANCE", "0")),
         low_coverage_threshold=float(os.environ.get("GLINEAGE_LOW_COVERAGE_THRESHOLD", "0.8")),
+        pool_size=int(os.environ.get("GLINEAGE_DB_POOL_SIZE", str(_DEFAULT_POOL_SIZE))),
     )

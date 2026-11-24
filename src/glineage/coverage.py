@@ -109,12 +109,6 @@ class Scope:
         return (self.endpoint == endpoint and (self.data.get("allCounterparties") or other in self.counterparties)
                 and namespace == selector["namespace"] and selector_matches(selector["name"], name))
 
-    def signal(self, instant, received, receipt):
-        if (self.effective(instant) and received.minus(self.heartbeat) <= instant <= received
-                and (self.latest_signal is None or self.latest_signal < received)):
-            self.latest_signal = received
-            self.latest_signal_receipt = receipt
-
     def clipped(self, end):
         # Use the clipped end of every assertion, including those which a gap will invalidate.
         bounds = Interval(self.start, min(self.end or end, end))
@@ -191,11 +185,29 @@ class Record:
         return canonical(provider, self.aliases), canonical(consumer, self.aliases), namespace, name
 
 
+_SCOPE_ROWS = """
+    SELECT s.scope_id, s.data, closure.effective_to
+      FROM coverage_scope s
+      LEFT JOIN LATERAL (
+          SELECT effective_to FROM coverage_scope_end c
+           WHERE c.scope_id = s.scope_id AND c.position <= %(checkpoint)s
+           ORDER BY c.position DESC LIMIT 1
+      ) closure ON true
+     WHERE s.position <= %(checkpoint)s AND (%(scope)s::text IS NULL OR s.scope_id = %(scope)s)
+     ORDER BY s.scope_id
+"""
+
+
+def scope_rows(cursor, checkpoint, scope_id=None):
+    """Return each scope's registration with its latest operator-amended end applied."""
+    return [
+        (row["scope_id"], {**row["data"], "effectiveTo": row["effective_to"]} if row["effective_to"] else row["data"])
+        for row in cursor.execute(_SCOPE_ROWS, {"checkpoint": checkpoint, "scope": scope_id})
+    ]
+
+
 def load_scopes(cursor, checkpoint, aliases):
-    return {
-        row["scope_id"]: Scope.from_data(row["data"], aliases)
-        for row in cursor.execute("SELECT scope_id, data FROM coverage_scope WHERE position <= %s ORDER BY scope_id", (checkpoint,))
-    }
+    return {scope_id: Scope.from_data(data, aliases) for scope_id, data in scope_rows(cursor, checkpoint)}
 
 
 def load_coverage(cursor, checkpoint, end, aliases):
@@ -206,7 +218,8 @@ def load_coverage(cursor, checkpoint, end, aliases):
         """
         SELECT e.position, e.received_at, r.id, e.payload AS data
           FROM ledger_entry e JOIN receipt r USING (position)
-         WHERE e.kind = 'coverage_command' AND e.position <= %s
+         WHERE e.kind = 'coverage_command' AND e.payload ->> 'kind' <> 'heartbeat'
+           AND e.payload ->> 'scopeId' = ANY(%s) AND e.position <= %s
         UNION ALL
         SELECT g.position, e.received_at, r.id, g.data || '{"kind":"gap"}'::jsonb
           FROM projection_gap g JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
@@ -216,7 +229,7 @@ def load_coverage(cursor, checkpoint, end, aliases):
           FROM projection_coverage_notice n JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
          WHERE n.position <= %s
         ORDER BY position, data
-        """, (checkpoint, checkpoint, checkpoint),
+        """, (list(scopes), checkpoint, checkpoint, checkpoint),
     )
     superseded = set()
     for row in records:
@@ -226,10 +239,7 @@ def load_coverage(cursor, checkpoint, end, aliases):
             continue
         record = Record(row["position"], str(row["id"]), data, Instant.parse(row["received_at"].isoformat()), aliases)
         kind = data["kind"]
-        if kind == "heartbeat":
-            if record.received <= end:
-                scope.signal(Instant.parse(data["observedAt"]), record.received, record.receipt)
-        elif kind == "checkpoint":
+        if kind == "checkpoint":
             if target := data.get("supersedesReceiptId"):
                 superseded.add(target)
             scope.assertions.append(record)
@@ -239,36 +249,27 @@ def load_coverage(cursor, checkpoint, end, aliases):
             scope.invalidations.append(record)
     for scope in scopes.values():
         scope.assertions = [entry for entry in scope.assertions if entry.receipt not in superseded]
-
-    _source_signals(cursor, checkpoint, end, aliases, scopes)
+        _latest_signal(cursor, checkpoint, end, scope)
     return scopes
 
 
-def _source_signals(cursor, checkpoint, end, aliases, scopes):
-    by_source = defaultdict(list)
-    for scope in scopes.values():
-        by_source[scope.source].append(scope)
-    rows = cursor.execute(
+def _latest_signal(cursor, checkpoint, end, scope):
+    # Ties on receipt time keep the earliest heartbeat, then the earliest run update.
+    bound = scope.end
+    row = cursor.execute(
         """
-        SELECT a.run_key, e.received_at, a.event_second, a.event_fraction, r.id, e.payload -> 'admission' AS admission
-          FROM accepted_event a JOIN ledger_entry e USING (position) JOIN receipt r USING (position)
-         WHERE a.position <= %s AND r.source_id = ANY(%s)
-         ORDER BY a.position
-        """, (checkpoint, list(by_source)),
-    )
-    known = defaultdict(set)
-    for row in rows:
-        received = Instant.parse(row["received_at"].isoformat())
-        if received > end:
-            continue
-        admission = row["admission"]
-        edges = set(admitted_edges(admission, aliases))
-        known[row["run_key"]].update(edges)
-        edges = edges or known[row["run_key"]]
-        at = Instant(row["event_second"], row["event_fraction"])
-        for scope in by_source[admission["sourceId"]]:
-            if any(scope.matches(edge) for edge in edges):
-                scope.signal(at, received, str(row["id"]))
+        SELECT received_second, received_fraction, receipt_id FROM projection_scope_signal
+         WHERE scope_id = %s AND position <= %s AND (received_second, received_fraction) <= (%s, %s)
+           AND (%s::bigint IS NULL OR (signal_second, signal_fraction) < (%s::bigint, %s::text))
+         ORDER BY received_second DESC, received_fraction DESC, heartbeat DESC, position
+         LIMIT 1
+        """,
+        (scope.id, checkpoint, end.second, end.fraction, bound and bound.second, bound and bound.second,
+         bound and bound.fraction),
+    ).fetchone()
+    if row:
+        scope.latest_signal = Instant(row["received_second"], row["received_fraction"])
+        scope.latest_signal_receipt = str(row["receipt_id"])
 
 
 def _records(records):

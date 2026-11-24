@@ -5,10 +5,12 @@
   "datasets": 12,
   "writers": 8,
   "reportReaders": 2,
+  "transitHandoffs": 48,
   "lockSampleSeconds": 0.05,
   "budgets": {
     "ingestP95Milliseconds": 2000,
     "reportP95Milliseconds": 2000,
-    "projectionCatchupSeconds": 15
+    "projectionCatchupSeconds": 15,
+    "transitCatchupSeconds": 15
   }
 }

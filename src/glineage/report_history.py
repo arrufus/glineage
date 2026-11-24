@@ -14,18 +14,28 @@ def _canonical(document):
     return json.dumps(document, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
 
 
-def _finding_key(edge, code):
-    return stable_key(edge["providerId"], edge["consumerId"], edge["dataset"]["namespace"], edge["dataset"]["name"], code)
+def _finding_key(subject, code):
+    if "edge" in subject:
+        edge = subject["edge"]
+        return stable_key(edge["providerId"], edge["consumerId"], edge["dataset"]["namespace"], edge["dataset"]["name"], code)
+    # Agreement-level findings keep one history per agreement, across its revisions.
+    return stable_key("agreement", subject["agreement"]["agreementId"], code)
+
+
+def _subjects(report):
+    for row in report["rows"]:
+        yield {"edge": row["edge"]}, row["findingDetails"]
+    for item in report.get("agreementFindings", []):
+        yield {"agreement": item["agreement"]}, item["findingDetails"]
 
 
 def _revisions(report, report_id, prior):
     changes = []
     links = {}
-    for row in report["rows"]:
-        edge = row["edge"]
-        for detail in row["findingDetails"]:
-            key = _finding_key(edge, detail["code"])
-            current = {"edge": edge, **detail}
+    for subject, details in _subjects(report):
+        for detail in details:
+            key = _finding_key(subject, detail["code"])
+            current = {**subject, **detail}
             fingerprint = sha256(_canonical(current).encode("ascii")).hexdigest()
             previous = prior.get(key)
             if previous and previous["status"] == "issued" and previous["fingerprint"] == fingerprint:
@@ -40,8 +50,9 @@ def _revisions(report, report_id, prior):
     for key, previous in prior.items():
         if previous["status"] != "issued" or key in links:
             continue
+        subject = "edge" if "edge" in previous["data"] else "agreement"
         data = {
-            "edge": previous["data"]["edge"], "code": previous["data"]["code"],
+            subject: previous["data"][subject], "code": previous["data"]["code"],
             "reason": "The finding no longer applies at the new checkpoint",
         }
         changes.append((uuid4(), report_id, key, "withdrawn", previous["id"], previous["fingerprint"], Jsonb(data)))
@@ -53,8 +64,9 @@ def issue_report(store, actor, request, default_environment):
     series = stable_key("report-series", scope.rule_version, _canonical(scope.settings), _canonical(scope.request))
     lock_id = int.from_bytes(bytes.fromhex(series)[:8], "big", signed=True)
 
-    # Take the series lock before opening the independent, consistent projection snapshot.
-    with store.connect() as connection, connection.cursor() as cursor:
+    # Take the series lock before opening the independent, consistent projection snapshot. The lock holder
+    # uses a dedicated connection so that concurrent issuances cannot exhaust the request pool.
+    with store.direct_connect() as connection, connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
         report = evaluate(store, scope)
         checkpoint = report["checkpoint"]

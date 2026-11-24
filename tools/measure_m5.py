@@ -48,7 +48,21 @@ def fixture(client, headers, scope_id, start):
         registry("register_mapping", processing, {
             "entityKind": "job", **job, "endpointId": consumer, "processingType": processing,
         })
-    registry("register_source", "source", {"sourceId": SOURCE, "environment": "production", "jobScopes": [JOB, *jobs]})
+    # A transit store between two applications, in its own environment, exercises transit projection beside a scope.
+    transit_environment = f"{environment}-transit"
+    hub, writer, reader = (f"store://{transit_environment}-hub", f"app://{transit_environment}-writer",
+                           f"app://{transit_environment}-reader")
+    for endpoint, kind, transit in ((hub, "data_store", True), (writer, "application", False), (reader, "application", False)):
+        registry("register_endpoint", endpoint, {"endpointId": endpoint, "endpointType": kind, "environment": transit_environment,
+                                                 "partyId": "quickstart-crm", "transit": transit})
+    hub_namespace = f"warehouse://{transit_environment}"
+    registry("register_mapping", "hub", {"entityKind": "dataset", "namespace": hub_namespace, "name": "handoff.*",
+                                         "endpointId": hub})
+    relay_jobs = [{"namespace": JOB["namespace"], "name": f"reference-{role}-{scope_id}"} for role in ("writer", "reader")]
+    for job, endpoint in zip(relay_jobs, (writer, reader), strict=True):
+        registry("register_mapping", job["name"], {"entityKind": "job", **job, "endpointId": endpoint})
+    registry("register_source", "source", {"sourceId": SOURCE, "environment": "production",
+                                           "jobScopes": [JOB, *jobs, *relay_jobs]})
     selection = {"namespace": warehouse, "name": "crm.*"}
     registry("register_scope", "scope", {"scopeId": environment, "sourceId": SOURCE, "endpointId": provider,
              "direction": "outbound", "dataset": selection, "counterpartyEndpointIds": [consumer], "effectiveFrom": start.isoformat()})
@@ -57,7 +71,37 @@ def fixture(client, headers, scope_id, start):
              "cadenceSeconds": 3600, "cadenceTolerance": 0}, "steward")
     registry("activate_agreement", "activate",
              {"agreementId": environment, "revisionId": "v1", "effectiveAt": start.isoformat()}, "steward")
-    return environment, warehouse, jobs
+    transit = {"environment": transit_environment, "namespace": hub_namespace, "jobs": relay_jobs}
+    return environment, warehouse, jobs, transit
+
+
+def handoffs(count, transit, event_at):
+    """Writer and reader runs that hand one delivery each through the transit store."""
+    writer, reader = transit["jobs"]
+    events = []
+    for index in range(count):
+        dataset = {"namespace": transit["namespace"], "name": "handoff.reference"}
+        delivery = f"handoff-{index}"
+        at = event_at + timedelta(seconds=10 * index)
+        written = {**dataset, "outputFacets": {"glineage_share": share_facet(EMITTER, "output", delivery_id=delivery)}}
+        read = {**dataset, "inputFacets": {"glineage_share": share_facet(EMITTER, "input", delivery_id=delivery)}}
+        events.append(run_event(EMITTER, event_type="COMPLETE", event_time=at.isoformat(), run_id=uuid4(), job=writer,
+                                outputs=[written]))
+        events.append(run_event(EMITTER, event_type="COMPLETE", event_time=(at + timedelta(seconds=5)).isoformat(),
+                                run_id=uuid4(), job=reader, inputs=[read]))
+    return events
+
+
+def confirmed_observations(client, headers, environment, checkpoint):
+    total, cursor = 0, None
+    while True:
+        params = {"environment": environment, "minCheckpoint": checkpoint, **({"cursor": cursor} if cursor else {})}
+        page = client.get("/api/v1/observations", params=params, headers=headers).raise_for_status().json()
+        if page.get("status") == "pending":
+            return None
+        total += sum(item["strength"] == "confirmed" for item in page["items"])
+        if not (cursor := page.get("cursor")):
+            return total
 
 
 def updates(index, datasets, event_at, warehouse, jobs):
@@ -95,7 +139,9 @@ def percentile(values, fraction):
 
 def measure(project, dsn, profile):
     runs, datasets, writers, readers = (profile[key] for key in ("runs", "datasets", "writers", "reportReaders"))
-    require(all(type(item) is int and item > 0 for item in (runs, datasets, writers, readers)) and runs >= datasets,
+    transit_count = profile.get("transitHandoffs", 0)
+    require(all(type(item) is int and item > 0 for item in (runs, datasets, writers, readers)) and runs >= datasets
+            and type(transit_count) is int and transit_count >= 0,
             "Reference workload needs positive counts and at least one run per dataset")
     anchor = datetime.now(timezone.utc).replace(microsecond=0)
     state_start = anchor - timedelta(hours=1)
@@ -108,7 +154,7 @@ def measure(project, dsn, profile):
         return httpx.Client(base_url=project.base, timeout=20, trust_env=False)
 
     with open_client() as client:
-        environment, warehouse, jobs = fixture(client, headers, uuid4().hex[:10], state_start)
+        environment, warehouse, jobs, transit = fixture(client, headers, uuid4().hex[:10], state_start)
         scope = {"environment": environment, "reportEnd": report_at.isoformat(), "lookbackSeconds": 3600}
         baseline = client.get("/api/v1/operator/status", headers=headers["operator"]).raise_for_status().json()
 
@@ -179,6 +225,23 @@ def measure(project, dsn, profile):
         require(observations == runs and len(report["rows"]) == datasets, "Delivery counts diverged after projection")
         require(report["coverage"]["edges"]["instrumented"] == datasets, "The checkpoint did not qualify all selected edges")
 
+        # Transit handoffs follow the main workload and must project within their own budget.
+        transit_started = monotonic()
+        transit_receipts = [_write(client, LINEAGE, headers["producer"], event) for event in handoffs(transit_count, transit, plan)]
+        transit_sent = monotonic()
+        transit_target = max((receipt["checkpoint"] for receipt in transit_receipts), default=0)
+        confirmed = None
+        while monotonic() - transit_sent < profile["budgets"].get("transitCatchupSeconds", catchup_budget):
+            confirmed = confirmed_observations(client, headers["reader"], transit["environment"], transit_target)
+            if confirmed is not None:
+                break
+            sleep(0.05)
+        transit_catchup = monotonic() - transit_sent
+        require(confirmed == transit_count, "Transit handoffs did not project as confirmed deliveries within the budget")
+        after = client.get("/api/v1/operator/status", headers=headers["operator"]).raise_for_status().json()
+        require(after["ingest"]["accepted"] - baseline["ingest"]["accepted"] == 2 * runs + 2 * transit_count,
+                "Ingest counters diverged after transit handoffs")
+
     require(points, "The reference workload did not collect projection and lock samples")
     result = {
         "profile": profile["profile"], "configuration": profile, "measuredAt": datetime.now(timezone.utc).isoformat(),
@@ -188,6 +251,9 @@ def measure(project, dsn, profile):
         "reports": {"samples": len(query), "p50Milliseconds": percentile(query, 0.5), "p95Milliseconds": percentile(query, 0.95)},
         "projection": {"observations": observations, "maxSampledLagEntries": max(lag for lag, _ in points),
                        "catchupSeconds": round(catchup, 3), "finalLagEntries": final["projectionLag"]},
+        "transit": {"handoffs": transit_count, "events": len(transit_receipts),
+                    "sendSeconds": round(transit_sent - transit_started, 3), "catchupSeconds": round(transit_catchup, 3),
+                    "confirmedObservations": confirmed},
         "ledgerLock": {"samples": len(points), "samplesWithWaitingWriters": sum(waiting > 0 for _, waiting in points),
                        "peakWaitingWriters": max(waiting for _, waiting in points)},
     }
@@ -196,6 +262,7 @@ def measure(project, dsn, profile):
         result["ingest"]["p95Milliseconds"] <= budgets["ingestP95Milliseconds"]
         and result["reports"]["p95Milliseconds"] <= budgets["reportP95Milliseconds"]
         and catchup <= catchup_budget and final["projectionLag"] == 0
+        and transit_catchup <= budgets.get("transitCatchupSeconds", catchup_budget)
     )
     return result
 

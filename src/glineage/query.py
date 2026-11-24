@@ -6,7 +6,9 @@ from contextlib import contextmanager
 import json
 
 from .agreements import load_revisions
-from .models import Instant, MAX_CHECKPOINT, ServiceError, stable_key
+from .contracts import ContractError, parse_json_document
+from .evidence import encode_json
+from .models import Instant, ServiceError, stable_key
 from .storage import receipt_body
 
 
@@ -36,21 +38,41 @@ def _snapshot(store, minimum):
         yield cursor, checkpoint
 
 
-def _offset(after, collection, environment, checkpoint, generation):
+# Each list continues after the sort key of the previous page's last item. Keys derive from content,
+# so a cursor stays valid while the projection advances. Each page reports the checkpoint it read.
+_KEYS = {
+    "endpoints": (("endpoint_id",), (str,)),
+    "edges": (("o.edge_key",), (str,)),
+    "projection-diagnostics": (("diagnostic_key",), (str,)),
+    "observations": (("o.event_second", "o.event_fraction", "o.edge_key", "o.run_key", "o.delivery_key", "o.strength"),
+                     (int, str, str, str, str, str)),
+}
+
+
+def _after(after, collection, environment):
+    columns, types = _KEYS[collection]
     if after is None:
-        return 0
+        return None
     try:
-        marker, revision, epoch, offset = json.loads(b64decode(after, altchars=b"-_", validate=True))
-        if (marker != stable_key(collection, environment) or type(revision) is not int
-                or type(epoch) is not int or type(offset) is not int):
+        marker, *key = json.loads(b64decode(after, altchars=b"-_", validate=True))
+        if marker != stable_key(collection, environment) or len(key) != len(types):
             raise ValueError
-        if not 0 <= offset <= MAX_CHECKPOINT - _PAGE_SIZE:
+        if any(type(value) is not kind for value, kind in zip(key, types, strict=True)):
             raise ValueError
     except (TypeError, ValueError, binascii.Error) as error:
         raise ServiceError(422, "invalid_cursor", "Cursor does not match this graph query") from error
-    if revision != checkpoint or epoch != generation:
-        raise ServiceError(409, "stale_cursor", "Projection advanced; start the list again")
-    return offset
+    return key
+
+
+def _continuation(collection, columns, after):
+    if after is None:
+        return "", ()
+    names = ", ".join(columns)
+    return f" AND ({names}) > ({', '.join(['%s'] * len(columns))})", tuple(after)
+
+
+def _cursor(collection, environment, key):
+    return urlsafe_b64encode(json.dumps([stable_key(collection, environment), *key]).encode()).decode()
 
 
 def _edge(row):
@@ -64,41 +86,44 @@ def _edge(row):
 
 
 def graph_page(store, collection, environment, minimum=None, after=None):
+    columns, _ = _KEYS[collection]
+    key = _after(after, collection, environment)
+    condition, values = _continuation(collection, columns, key)
+    order = ", ".join(columns)
     with _snapshot(store, minimum) as (cursor, checkpoint):
-        generation = cursor.execute("SELECT generation FROM projection_checkpoint WHERE singleton").fetchone()["generation"]
-        offset = _offset(after, collection, environment, checkpoint, generation)
         limit = _PAGE_SIZE + 1
         if collection == "endpoints":
             rows = cursor.execute(
-                """
-                SELECT data FROM graph_endpoint WHERE environment = %s
-                 ORDER BY endpoint_id LIMIT %s OFFSET %s
-                """,
-                (environment, limit, offset),
+                "SELECT endpoint_id, data FROM graph_endpoint WHERE environment = %s" + condition
+                + f" ORDER BY {order} LIMIT %s",
+                (environment, *values, limit),
             ).fetchall()
             items = [row["data"] for row in rows]
+            keys = [[row["endpoint_id"]] for row in rows]
         elif collection == "edges":
             rows = cursor.execute(
                 """
                 SELECT DISTINCT o.edge_key, o.provider_id, o.consumer_id, o.dataset_namespace, o.dataset_name,
                        p.environment AS provider_environment, c.environment AS consumer_environment
-                """ + _OBSERVATIONS + " AND o.strength = 'confirmed' ORDER BY o.edge_key LIMIT %s OFFSET %s",
-                (environment, environment, limit, offset),
+                """ + _OBSERVATIONS + " AND o.strength = 'confirmed'" + condition + f" ORDER BY {order} LIMIT %s",
+                (environment, environment, *values, limit),
             ).fetchall()
             items = [_edge(row) for row in rows]
+            keys = [[row["edge_key"]] for row in rows]
         elif collection == "projection-diagnostics":
             rows = cursor.execute(
-                """SELECT data FROM projection_diagnostic WHERE %s = ANY(environments)
-                    ORDER BY diagnostic_key LIMIT %s OFFSET %s""",
-                (environment, limit, offset),
+                "SELECT diagnostic_key, data FROM projection_diagnostic WHERE %s = ANY(environments)" + condition
+                + f" ORDER BY {order} LIMIT %s",
+                (environment, *values, limit),
             ).fetchall()
             items = [row["data"] for row in rows]
+            keys = [[row["diagnostic_key"]] for row in rows]
         else:
             rows = cursor.execute(
-                "SELECT o.data, p.environment AS provider_environment, c.environment AS consumer_environment "
-                + _OBSERVATIONS
-                + " ORDER BY o.event_second, o.event_fraction, o.edge_key, o.run_key, o.delivery_key, o.strength LIMIT %s OFFSET %s",
-                (environment, environment, limit, offset),
+                "SELECT o.data, o.event_second, o.event_fraction, o.edge_key, o.run_key, o.delivery_key, o.strength, "
+                "p.environment AS provider_environment, c.environment AS consumer_environment"
+                + _OBSERVATIONS + condition + f" ORDER BY {order} LIMIT %s",
+                (environment, environment, *values, limit),
             ).fetchall()
             items = [
                 {
@@ -111,12 +136,11 @@ def graph_page(store, collection, environment, minimum=None, after=None):
                 }
                 for row in rows
             ]
+            keys = [[row["event_second"], row["event_fraction"], row["edge_key"], row["run_key"], row["delivery_key"],
+                     row["strength"]] for row in rows]
         result = {"checkpoint": checkpoint, "items": items[:_PAGE_SIZE]}
         if len(items) > _PAGE_SIZE:
-            marker = stable_key(collection, environment)
-            result["cursor"] = urlsafe_b64encode(
-                json.dumps([marker, checkpoint, generation, offset + _PAGE_SIZE]).encode()
-            ).decode()
+            result["cursor"] = _cursor(collection, environment, keys[_PAGE_SIZE - 1])
         return result
 
 
@@ -144,15 +168,34 @@ def read_evidence(store, receipt_id):
                          ELSE e.payload -> 'event' END,
                      'admission', e.payload -> 'admission'
                    ) || CASE WHEN e.kind = 'event_correction' THEN jsonb_build_object('correction', e.payload -> 'correction')
-                        ELSE '{}'::jsonb END)::text AS body
+                        ELSE '{}'::jsonb END)::text AS body,
+                   e.kind, raw.body AS raw
               FROM receipt r JOIN ledger_entry e USING (position)
+              LEFT JOIN raw_submission raw ON raw.receipt_id = r.id AND e.kind IN ('run_event', 'event_correction')
              WHERE r.id = %s AND e.kind IN ('run_event', 'event_correction', 'coverage_command', 'coverage_gap', 'register_scope')
             """,
             (receipt_id,),
         ).fetchone()
     if row is None:
         raise ServiceError(404, "evidence_not_found", "Normalized evidence was not found")
-    return row["body"]
+    original = _original(row["kind"], row["raw"])
+    if original is None:
+        return row["body"]
+    # Splice the exact submitted JSON so that numbers keep their precision.
+    return row["body"][:-1] + ',"original":' + original + "}"
+
+
+def _original(kind, raw):
+    """Return the submitted event, with facets the rules do not read, until raw retention removes it."""
+    if raw is None:
+        return None
+    try:
+        document = parse_json_document(raw)
+    except ContractError:
+        return None
+    if kind == "event_correction":
+        document = document.get("replacement") if isinstance(document, dict) else None
+    return None if document is None else encode_json(document)
 
 
 def read_diagnostic(store, receipt_id):

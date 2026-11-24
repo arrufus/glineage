@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from decimal import Decimal
 import json
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ import pytest
 
 from glineage import projection
 from glineage.auth import Actor
-from glineage.contracts import FACET_SCHEMA, RUN_SCHEMA_URL
+from glineage.contracts import FACET_SCHEMA, RUN_SCHEMA_URL, parse_json_document
 from glineage.models import PROVISIONAL_PREFIX
 from glineage.query import _snapshot
 from glineage.storage import _append, _head
@@ -443,7 +444,8 @@ def test_corrected_replay_preserves_original_evidence_diagnostics_gap_and_report
     cutoff = {"before": "2026-11-23T12:00:00Z"}
     assert service.request("POST", REDUCE, "maintainer", params=cutoff).json() == {"removed": 0}
     cutoff = {"before": "2026-11-23T12:00:00.0000001Z"}
-    assert service.request("POST", REDUCE, "maintainer", params=cutoff).json() == {"removed": 5}
+    # Four run updates, the rejected conflict and the correction body.
+    assert service.request("POST", REDUCE, "maintainer", params=cutoff).json() == {"removed": 6}
     assert service.request("POST", REDUCE, "maintainer", params=cutoff).json() == {"removed": 0}
 
     report_before = service.report()
@@ -728,8 +730,10 @@ def test_opaque_large_numbers_survive_replay_without_entering_projection_json(se
     item, = graph(service)["items"]
     assert item["edge"]["dataset"]["name"] == CUSTOMER
     assert rebuild(service)["matchesActive"] is True
-    evidence = service.request("GET", f"/api/v1/evidence/{response.json()['receiptId']}")
-    assert "1" + "0" * 6000 in evidence.text
+    evidence = parse_json_document(service.request("GET", f"/api/v1/evidence/{response.json()['receiptId']}").content)
+    # The unrelated facet stays out of the normalized record and keeps its exact value in the raw original.
+    assert "opaque" not in evidence["normalized"]["inputs"][0]["facets"]
+    assert evidence["original"]["inputs"][0]["facets"]["opaque"]["value"] == Decimal("1e6000")
 
 
 def test_concurrent_alias_and_agreement_activation_cannot_combine_conflicting_scopes(service):

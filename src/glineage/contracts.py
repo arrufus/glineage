@@ -3,6 +3,7 @@
 import json
 from decimal import Decimal
 from importlib.resources import files
+import re
 
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
@@ -13,6 +14,11 @@ OPENLINEAGE_SCHEMA = json.loads(SCHEMAS.joinpath("vendor", "OpenLineage-2-0-2.js
 FACET_SCHEMA = json.loads(SCHEMAS.joinpath("GLineageFacets-0-1-0.json").read_text(encoding="utf-8"))
 RUN_SCHEMA_URL = f'{OPENLINEAGE_SCHEMA["$id"]}#/$defs/RunEvent'
 FACET_SCHEMA_URL = FACET_SCHEMA["$id"]
+# Producers emit at most nanosecond precision. Event times index the graph, so precision is bounded.
+MAX_FRACTION_DIGITS = 9
+# Fixtures and producer payloads nest far less deeply. The bound keeps replay free of recursion limits.
+MAX_JSON_DEPTH = 64
+_EVENT_FRACTION = re.compile(r"[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}\.([0-9]+)")
 
 _REGISTRY = Registry().with_resources(
     (schema["$id"], Resource.from_contents(schema))
@@ -64,10 +70,26 @@ def _invalid_constant(_value):
     raise ContractError("malformed_event", "JSON numbers must be finite")
 
 
-def parse_json_document(body: bytes):
+def check_depth(document, limit=MAX_JSON_DEPTH):
+    """Reject documents whose objects and arrays nest more than `limit` levels."""
+    pending = [(document, 1)]
+    while pending:
+        value, depth = pending.pop()
+        if isinstance(value, dict):
+            children = value.values()
+        elif isinstance(value, list):
+            children = value
+        else:
+            continue
+        if depth > limit:
+            raise ContractError("unsupported_value", f"JSON objects and arrays may nest at most {limit} levels")
+        pending.extend((child, depth + 1) for child in children)
+
+
+def parse_json_document(body: bytes, *, max_depth=MAX_JSON_DEPTH):
     """Decode strict JSON, preserving numeric precision."""
     try:
-        return json.loads(
+        document = json.loads(
             body.decode("utf-8"),
             object_pairs_hook=_unique_keys,
             parse_constant=_invalid_constant,
@@ -77,6 +99,9 @@ def parse_json_document(body: bytes):
         raise
     except (ValueError, ArithmeticError, RecursionError) as error:
         raise ContractError("malformed_event", "Expected a UTF-8 JSON document") from error
+    if max_depth is not None:
+        check_depth(document, max_depth)
+    return document
 
 
 def parse_run_event(body: bytes) -> dict:
@@ -95,6 +120,7 @@ def validate_facet(name, facet, path=()):
 def validate_run_event(event: object) -> None:
     if not isinstance(event, dict) or not isinstance(event.get("schemaURL"), str):
         raise ContractError("malformed_event", "A run event requires a schemaURL", ("schemaURL",))
+    check_depth(event)
     core_url = OPENLINEAGE_SCHEMA["$id"]
     if event["schemaURL"] in (f"{core_url}#/$defs/JobEvent", f"{core_url}#/$defs/DatasetEvent"):
         raise ContractError("unsupported_event", "Static lineage events are outside the ingest contract")
@@ -106,6 +132,9 @@ def validate_run_event(event: object) -> None:
     error = next(_RUN_VALIDATOR.iter_errors(event), None)
     if error is not None:
         raise ContractError("malformed_event", error.message, tuple(error.absolute_path))
+    fraction = _EVENT_FRACTION.search(event["eventTime"])
+    if fraction and len(fraction.group(1).rstrip("0")) > MAX_FRACTION_DIGITS:
+        raise ContractError("unsupported_value", "Event time precision may not exceed nanoseconds", ("eventTime",))
 
     locations = [((), event), (("job",), event["job"]), (("run",), event["run"])]
     for direction in ("inputs", "outputs"):

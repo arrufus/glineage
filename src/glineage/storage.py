@@ -11,8 +11,9 @@ from psycopg.types.json import Jsonb
 from . import agreements
 from .aliases import validate_alias
 from .auth import Actor
-from .coverage import Interval, Scope
-from .models import Instant, ServiceError, provisional_endpoint, selector_matches, stable_key
+from .coverage import Interval, Scope, scope_rows
+from .evidence import canonical_digest, encode_json, retained_event
+from .models import MAX_CHECKPOINT, Instant, ServiceError, provisional_endpoint, selector_matches, stable_key
 
 
 def utc_now():
@@ -37,8 +38,13 @@ def _head(cursor):
 
 
 def _append(cursor, actor, received_at, kind, payload, *, raw=None, resource_id=None, revision_id=None, error=None):
+    # Ingest counters change with the position, under the same head lock.
     position = cursor.execute(
-        "UPDATE ledger_head SET position = position + 1 WHERE singleton RETURNING position"
+        """UPDATE ledger_head SET position = position + 1,
+                  accepted_events = accepted_events + (%s = 'run_event')::int,
+                  rejected_submissions = rejected_submissions + (%s = 'diagnostic')::int
+            WHERE singleton RETURNING position""",
+        (kind, kind),
     ).fetchone()["position"]
     receipt_id = uuid4()
     cursor.execute(
@@ -128,14 +134,16 @@ def _anchor_datasets(cursor, run_key, datasets):
     )
 
 
-def _prior_command(cursor, command_id, raw):
+def _prior_command(cursor, command_id, raw, digest=None):
+    # Corrections keep a digest because their stored command omits facets the rules do not read.
     previous = cursor.execute(
         """
-        SELECT r.*, e.received_at, e.payload -> 'command' = %s::jsonb AS same
+        SELECT r.*, e.received_at,
+               coalesce(e.payload ->> 'commandDigest' = %s, e.payload -> 'command' = %s::jsonb) AS same
           FROM registry_command c JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
          WHERE c.command_id = %s
         """,
-        (raw, command_id),
+        (digest, raw, command_id),
     ).fetchone()
     if previous and not previous["same"]:
         raise ServiceError(409, "command_conflict", "Command ID was already used with a different payload")
@@ -154,6 +162,7 @@ class Store:
             raise ValueError("Transit lookback must be a positive number of seconds")
         self.dsn = dsn
         self.clock = clock
+        self.pool = None
         self.transit_window = transit_window
         if (heartbeat_seconds <= 0 or volume_tolerance < 0 or not isfinite(cadence_tolerance)
                 or cadence_tolerance < 0 or not 0 <= low_coverage_threshold <= 1):
@@ -161,7 +170,29 @@ class Store:
         self.report_settings = {"heartbeatSeconds": heartbeat_seconds, "cadenceTolerance": cadence_tolerance,
                                 "volumeTolerance": volume_tolerance, "lowCoverageThreshold": low_coverage_threshold}
 
+    def open_pool(self, size):
+        """Reuse connections for request handling. Projection and issuance locks use dedicated connections."""
+        from psycopg_pool import ConnectionPool
+
+        def configure(connection):
+            connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED
+
+        self.pool = ConnectionPool(
+            self.dsn, min_size=1, max_size=size, timeout=10, open=False, name="glineage",
+            kwargs={"row_factory": dict_row, "connect_timeout": 5}, configure=configure,
+            check=ConnectionPool.check_connection,
+        )
+        self.pool.open(wait=True, timeout=15)
+
+    def close_pool(self):
+        if self.pool is not None:
+            self.pool.close()
+            self.pool = None
+
     def connect(self):
+        return self.pool.connection() if self.pool is not None else self.direct_connect()
+
+    def direct_connect(self):
         connection = psycopg.connect(self.dsn, row_factory=dict_row, connect_timeout=5)
         connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED
         return connection
@@ -213,6 +244,13 @@ class Store:
                     if _registered_endpoint(cursor, endpoint_id) is None:
                         raise ServiceError(422, "unknown_endpoint", "The monitoring scope refers to an unregistered endpoint")
                 data = {**data, "heartbeatSeconds": data.get("heartbeatSeconds", self.report_settings["heartbeatSeconds"])}
+            elif kind == "close_scope":
+                resource_id = data["scopeId"]
+                registered = scope_rows(cursor, MAX_CHECKPOINT, resource_id)
+                if not registered:
+                    raise ServiceError(404, "scope_not_found", "The monitoring scope is not registered")
+                if Instant.parse(data["effectiveTo"]) <= Instant.parse(registered[0][1]["effectiveFrom"]):
+                    raise ServiceError(422, "invalid_scope_end", "The scope end must follow its start", path="/data/effectiveTo")
             elif kind == "set_alias":
                 source, resource_id = data["fromEndpointId"], data["toEndpointId"]
                 known = _registered_endpoint(cursor, source) or cursor.execute(
@@ -242,6 +280,9 @@ class Store:
                     "INSERT INTO coverage_scope (scope_id, source_id, position, data) VALUES (%s, %s, %s, %s)",
                     (resource_id, data["sourceId"], receipt["checkpoint"], Jsonb(data)),
                 )
+            if kind == "close_scope":
+                cursor.execute("INSERT INTO coverage_scope_end (scope_id, position, effective_to) VALUES (%s, %s, %s)",
+                               (resource_id, receipt["checkpoint"], data["effectiveTo"]))
             if kind == "set_alias":
                 cursor.execute("INSERT INTO endpoint_alias (from_id, to_id, position) VALUES (%s, %s, %s)",
                                (source, resource_id, receipt["checkpoint"]))
@@ -263,15 +304,14 @@ class Store:
         kind = data["kind"]
         with self.connect() as connection, connection.cursor() as cursor:
             _head(cursor)
-            row = cursor.execute("SELECT data FROM coverage_scope WHERE scope_id = %s AND source_id = %s",
-                                 (scope_id, actor.source_id)).fetchone()
-            if row is None:
+            registered = scope_rows(cursor, MAX_CHECKPOINT, scope_id)
+            if not registered or registered[0][1]["sourceId"] != actor.source_id:
                 raise ServiceError(403, "scope_forbidden", "The source is not authorized for this monitoring scope")
             previous = _prior_command(cursor, data["commandId"], raw)
             if previous:
                 return 200, receipt_body(previous)
 
-            scope = Scope.from_data(row["data"], {})
+            scope = Scope.from_data(registered[0][1], {})
             data = {**data, "sourceId": actor.source_id, "subject": actor.subject}
             if kind == "heartbeat":
                 data.setdefault("observedAt", now.isoformat())
@@ -393,14 +433,20 @@ class Store:
         run_key = stable_key(actor.source_id, namespace, name, run_id)
         event_type = event["eventType"]
         event_key = stable_key(run_key, event_type, str(instant.second), instant.fraction)
+        event_time = instant.isoformat()
+        # The ledger keeps what the rules read. The full payload stays in the removable raw record,
+        # and its digest preserves exact replay and conflict detection after raw reduction.
+        retained = encode_json(retained_event(event, event_time))
+        digest = canonical_digest({**event, "eventTime": event_time})
 
         with self.connect() as connection, connection.cursor() as cursor:
             checkpoint = _head(cursor)
             try:
                 with connection.transaction():
+                    # The whole payload must be storable as JSONB, as before raw retention applied.
                     normalized = cursor.execute(
-                        "SELECT jsonb_set(%s::jsonb, '{eventTime}', to_jsonb(%s::text))::text AS event",
-                        (raw.decode("utf-8"), instant.isoformat()),
+                        "SELECT %s::jsonb::text AS event, (%s::jsonb) IS NOT NULL AS storable",
+                        (retained, raw.decode("utf-8")),
                     ).fetchone()["event"]
             except (psycopg.DataError, psycopg.errors.ProgramLimitExceeded):
                 error = ServiceError(400, "malformed_event", "Event contains values outside the storage format")
@@ -414,21 +460,24 @@ class Store:
             except ServiceError as error:
                 return _diagnostic(cursor, actor, received_at, error, raw, job)
 
-            previous = cursor.execute(
+            matches = cursor.execute(
                 """
-                SELECT r.*, e.received_at, e.payload -> 'event' = %s::jsonb AS same
+                SELECT r.*, e.received_at, e.payload ->> 'digest' AS digest
                   FROM (
                         SELECT position FROM accepted_event WHERE event_key = %s
                         UNION ALL
                         SELECT position FROM event_correction WHERE event_key = %s
                   ) matched JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
-                 ORDER BY same DESC, r.position LIMIT 1
+                 ORDER BY r.position
                 """,
-                (normalized, event_key, event_key),
-            ).fetchone()
-            if previous:
-                if previous["same"]:
+                (event_key, event_key),
+            ).fetchall()
+            for previous in matches:
+                same = (previous["digest"] == digest if previous["digest"] is not None
+                        else self._same_legacy_event(cursor, previous["position"], raw, event_time))
+                if same:
                     return 200, receipt_body(previous)
+            if matches:
                 error = ServiceError(409, "event_conflict", "A different payload was accepted for this run update")
                 return _diagnostic(cursor, actor, received_at, error, raw, job, scoped_evidence={
                     "eventTime": instant.isoformat(), "runKey": run_key,
@@ -444,8 +493,8 @@ class Store:
                 "datasets": datasets,
             }
             document = cursor.execute(
-                "SELECT jsonb_build_object('event', %s::jsonb, 'admission', %s::jsonb)::text AS document",
-                (normalized, Jsonb(admission)),
+                "SELECT jsonb_build_object('event', %s::jsonb, 'admission', %s::jsonb, 'digest', %s::text)::text AS document",
+                (normalized, Jsonb(admission), digest),
             ).fetchone()["document"]
             receipt = _append(cursor, actor, received_at, "run_event", document, raw=raw)
             cursor.execute(
@@ -475,10 +524,16 @@ class Store:
             run_id = str(UUID(replacement["run"]["runId"])) if replacement else None
         except (ValueError, OverflowError) as error:
             raise ServiceError(422, "invalid_request", "Correction contains an invalid receipt, timestamp or run ID") from error
+        # As with ingest, the ledger keeps only what the rules read. The command body is raw evidence.
+        command_digest = canonical_digest(command)
+        event_time = instant.isoformat() if instant else None
+        stored_command = {**command, "replacement": retained_event(replacement, replacement["eventTime"])} if replacement else command
+        stored_event = encode_json(retained_event(replacement, event_time)) if replacement else None
+        digest = canonical_digest({**replacement, "eventTime": event_time}) if replacement else None
 
         with self.connect() as connection, connection.cursor() as cursor:
             checkpoint = _head(cursor)
-            previous = _prior_command(cursor, command["commandId"], raw)
+            previous = _prior_command(cursor, command["commandId"], raw, command_digest)
             if previous:
                 return 200, receipt_body(previous)
             target = cursor.execute(
@@ -496,8 +551,19 @@ class Store:
                 raise ServiceError(404, "evidence_not_found", "Correction target is not accepted run evidence")
             stale = cursor.execute("SELECT 1 FROM event_correction WHERE superseded_position = %s",
                                    (target["position"],)).fetchone()
-            if stale or (target["position"] != target["original_position"] and target["correction_key"] is None):
-                raise ServiceError(409, "stale_evidence", "Correction must reference the current accepted event or replacement")
+            if stale:
+                current = cursor.execute(
+                    """SELECT r.id FROM event_correction c JOIN receipt r ON r.position = c.position
+                        WHERE c.original_position = %s ORDER BY c.position DESC LIMIT 1""",
+                    (target["original_position"],),
+                ).fetchone()
+                raise ServiceError(409, "stale_evidence", "Correction must reference the current accepted event or replacement",
+                                   currentReceiptId=str(current["id"]))
+            # A withdrawal is current evidence too. A replacement that targets it reinstates the event.
+            withdrawn = target["position"] != target["original_position"] and target["correction_key"] is None
+            if withdrawn and replacement is None:
+                raise ServiceError(409, "evidence_already_withdrawn",
+                                   "The event is already withdrawn. Supply a replacement to reinstate it")
 
             previous_admission = target["original_admission"]
             source_id, run_key = target["source_id"], target["run_key"]
@@ -527,16 +593,15 @@ class Store:
             correction = {"action": command["action"], "reason": command["reason"], "subject": actor.subject,
                           "sourceId": source_id, "supersedesReceiptId": str(target_id),
                           "originalReceiptId": str(target["original_id"])}
-            # Use PostgreSQL's JSONB parser for the normalized replacement to preserve exact numbers.
+            # The exact JSON text preserves numbers beyond float precision.
             document = cursor.execute(
                 """
-                SELECT jsonb_build_object('command', body, 'correction', %s::jsonb, 'admission', %s::jsonb,
-                    'event', jsonb_set(body -> 'replacement', '{eventTime}', to_jsonb(%s::text)))::text AS document
-                  FROM (SELECT %s::jsonb AS body) command
+                SELECT jsonb_build_object('command', %s::jsonb, 'commandDigest', %s::text, 'correction', %s::jsonb,
+                    'admission', %s::jsonb, 'event', %s::jsonb, 'digest', %s::text)::text AS document
                 """,
-                (Jsonb(correction), Jsonb(admission), instant.isoformat() if instant else None, raw),
+                (encode_json(stored_command), command_digest, Jsonb(correction), Jsonb(admission), stored_event, digest),
             ).fetchone()["document"]
-            receipt = _append(cursor, actor, received_at, "event_correction", document)
+            receipt = _append(cursor, actor, received_at, "event_correction", document, raw=raw.encode("utf-8"))
             cursor.execute(
                 "INSERT INTO event_correction VALUES (%s, %s, %s, %s)",
                 (receipt["checkpoint"], target["original_position"], target["position"], event_key),
@@ -545,6 +610,19 @@ class Store:
                 _anchor_datasets(cursor, run_key, admission["datasets"])
             _record_command(cursor, command["commandId"], receipt)
             return 201, receipt
+
+    @staticmethod
+    def _same_legacy_event(cursor, position, raw, event_time):
+        """Compare with an event recorded before digests, which stored the whole normalized payload."""
+        try:
+            with cursor.connection.transaction():
+                return cursor.execute(
+                    """SELECT payload -> 'event' = jsonb_set(%s::jsonb, '{eventTime}', to_jsonb(%s::text)) AS same
+                         FROM ledger_entry WHERE position = %s""",
+                    (raw.decode("utf-8"), event_time, position),
+                ).fetchone()["same"]
+        except (psycopg.DataError, psycopg.errors.ProgramLimitExceeded):
+            return False
 
     def reduce_raw(self, before):
         with self.connect() as connection:

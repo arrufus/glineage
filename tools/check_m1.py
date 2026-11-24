@@ -201,7 +201,8 @@ def smoke(dsn, airflow_python):
                 raise RuntimeError(f"Report used the wrong edge: {row[0]['edge']}")
 
         with running_service(scratch, auth_file, log) as (client, _):
-            retry = client.post(LINEAGE, json=completed["normalized"], headers=headers["producer"])
+            # Normalized evidence keeps only the fields the rules read. Replay the submitted event.
+            retry = client.post(LINEAGE, json=completed["original"], headers=headers["producer"])
             if retry.status_code != 200 or retry.json()["receiptId"] != completed["receipt"]["receiptId"]:
                 raise RuntimeError("Replay after restart did not return the original receipt")
             replayed_observation = _observation(client, headers["reader"])

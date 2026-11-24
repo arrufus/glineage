@@ -370,7 +370,9 @@ def present(dsn, pause):
             section("6. Evidence survives raw expiration, rebuild and restart")
             gap, gap_data = seed_demo_gap(store)
             graph = demo.graph("observations", gap)
-            evidence = [demo.evidence(receipt) for receipt in (original, corrected)]
+            # Raw expiration removes the submitted originals. The normalized evidence must not change.
+            evidence = [{key: value for key, value in demo.evidence(receipt).items() if key != "original"}
+                        for receipt in (original, corrected)]
             require(all("rawPayload" in demo.quarantine(receipt) for receipt in (conflict, malformed)),
                     "original diagnostic bodies")
             removal = demo.cli("maintainer", "operator", "reduce-raw", "--before", "2099-01-01T00:00:00Z")

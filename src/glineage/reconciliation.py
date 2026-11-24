@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
+from decimal import Decimal
 from uuid import UUID
 
 from .agreements import contract_key, load_revisions, permits_contract, project_revision
@@ -27,7 +28,7 @@ class ReportSlice:
     lookback: int | None
     minimum: int | None
     settings: dict
-    rule_version: str = "mvp-draft-3"
+    rule_version: str = "mvp-draft-4"
 
     @property
     def request(self):
@@ -62,18 +63,49 @@ def _authority(revisions, at):
     return None, previous[1] if previous else None
 
 
-def _observations(cursor, scope):
-    # A cadence predecessor can be earlier than any selected movement or inactivity window.
-    return cursor.execute(
-        """
-        SELECT o.provider_id, o.consumer_id, o.dataset_namespace, o.dataset_name, o.data,
-               o.event_second, o.event_fraction, o.strength
-        """ + _OBSERVATIONS + """
-           AND (o.event_second, o.event_fraction) < (%s, %s)
+_COLUMNS = """
+    o.provider_id, o.consumer_id, o.dataset_namespace, o.dataset_name, o.data, o.event_second, o.event_fraction,
+    o.strength, o.edge_key, o.run_key, o.delivery_key
+"""
+
+
+def _horizon(scope, revisions, monitors):
+    """Return the earliest event time a movement, inactivity or coverage rule reads at this report end."""
+    windows = [cadence_window(None, scope.settings), *(cadence_window(revision, scope.settings) for revision in revisions)]
+    if scope.lookback is not None:
+        windows.append(Decimal(scope.lookback))
+    # A qualifying checkpoint can end up to one heartbeat interval before T.
+    heartbeat = max((monitor.heartbeat for monitor in monitors.values()), default=0)
+    return max(EARLIEST, scope.end.minus(max(windows) + heartbeat))
+
+
+def _observations(cursor, scope, lower):
+    rows = cursor.execute(
+        "SELECT " + _COLUMNS + _OBSERVATIONS + """
+           AND (o.event_second, o.event_fraction) >= (%s, %s) AND (o.event_second, o.event_fraction) < (%s, %s)
          ORDER BY o.event_second, o.event_fraction, o.run_key, o.edge_key, o.delivery_key
         """,
-        (scope.environment, scope.environment, scope.end.second, scope.end.fraction),
+        (scope.environment, scope.environment, lower.second, lower.fraction, scope.end.second, scope.end.fraction),
     ).fetchall()
+    # A cadence check compares a delivery with its predecessor in the same revision, which can precede the
+    # horizon. Revisions never overlap on an edge, so the latest earlier confirmed delivery is that predecessor.
+    edges = sorted({row["edge_key"] for row in rows if row["strength"] == "confirmed"})
+    earlier = cursor.execute(
+        "SELECT " + _COLUMNS + """
+          FROM unnest(%s::text[]) AS edge (key)
+          CROSS JOIN LATERAL (
+              SELECT * FROM graph_observation candidate
+               WHERE candidate.edge_key = edge.key AND candidate.strength = 'confirmed'
+                 AND (candidate.event_second, candidate.event_fraction) < (%s, %s)
+               ORDER BY candidate.event_second DESC, candidate.event_fraction DESC,
+                        candidate.run_key, candidate.edge_key, candidate.delivery_key
+               LIMIT 1
+          ) o
+         ORDER BY o.event_second, o.event_fraction, o.run_key, o.edge_key, o.delivery_key
+        """,
+        (edges, lower.second, lower.fraction),
+    ).fetchall() if edges else []
+    return [*earlier, *rows]
 
 
 def _declared_edges(cursor, active, end, environments, environment):
@@ -239,6 +271,41 @@ def _inactive_finding(current, coverage, possible, end):
                     reasonCode=reason, inactivityWindow=interval.document, evidenceReceipts=receipts)
 
 
+def _version_lag(current, provider, superseded):
+    outdated = {}
+    for reference in current.data.get("contractRefs", []):
+        if "version" in reference:
+            key = contract_key(provider, reference)
+            if key in superseded:
+                outdated[key] = superseded[key]
+    if not outdated:
+        return None
+    records = [outdated[key] for key in sorted(outdated)]
+    return _finding(
+        "version_lag", "The current agreement pins a contract version marked superseded",
+        agreement=current.reference(), supersededContracts=records,
+        evidenceReceipts=[record["receiptId"] for record in records],
+    )
+
+
+def _agreement_findings(active, rows, environments, environment, superseded):
+    """Report agreement-level results for active agreements that no edge row represents."""
+    represented = {(row["activeAgreement"]["agreementId"], row["activeAgreement"]["revisionId"])
+                   for row in rows if row["activeAgreement"]}
+    results = []
+    for revision in sorted(active, key=lambda item: item.identity):
+        provider, consumer = revision.endpoints
+        if revision.identity in represented or environment not in (environments.get(provider), environments.get(consumer)):
+            continue
+        if lag := _version_lag(revision, provider, superseded):
+            results.append({
+                "agreement": revision.reference(), "providerId": provider, "consumerId": consumer,
+                "reason": "No edge in this report matches the agreement's selectors",
+                "primary": "version_lag", "findings": ["version_lag"], "findingDetails": [lag],
+            })
+    return results
+
+
 def _edge_at(edge, environments):
     return {**edge_document(edge), "providerEnvironment": environments[edge[0]], "consumerEnvironment": environments[edge[1]]}
 
@@ -298,20 +365,8 @@ def _row(edge, observed, inferred, revisions, scope, environments, evidence, sup
     if current and not recent:
         result = _inactive_finding(current, coverage, inferred_inactivity, scope.end)
         findings[result["code"]] = result
-    if current:
-        outdated = {}
-        for reference in current.data.get("contractRefs", []):
-            if "version" in reference:
-                key = contract_key(provider, reference)
-                if key in superseded:
-                    outdated[key] = superseded[key]
-        if outdated:
-            records = [outdated[key] for key in sorted(outdated)]
-            findings["version_lag"] = _finding(
-                "version_lag", "The current agreement pins a contract version marked superseded",
-                agreement=current.reference(), supersededContracts=records,
-                evidenceReceipts=[record["receiptId"] for record in records],
-            )
+    if current and (lag := _version_lag(current, provider, superseded)):
+        findings["version_lag"] = lag
     if not findings and assessed:
         findings["governed_flow"] = _finding("governed_flow", "Each observation has effective agreement authority", assessed)
 
@@ -355,10 +410,10 @@ def evaluate(store, scope):
         environments = {key: endpoint["environment"] for key, endpoint in endpoints.items()}
         active = [revision for revision in revisions if revision.active(scope.end)]
         declared, unmatched = _declared_edges(cursor, active, scope.end, environments, scope.environment)
-        observations = _observations(cursor, scope)
+        scopes = load_coverage(cursor, checkpoint, scope.end, aliases)
+        observations = _observations(cursor, scope, _horizon(scope, revisions, scopes))
         evidence = _event_evidence(cursor, {part for row in observations if "deliveredForms" not in row["data"]
                                            for part in row["data"]["receipts"]}, checkpoint)
-        scopes = load_coverage(cursor, checkpoint, scope.end, aliases)
         superseded = {}
         for row in cursor.execute(
             "SELECT data FROM contract_supersession WHERE position <= %s ORDER BY position", (checkpoint,)
@@ -405,13 +460,17 @@ def evaluate(store, scope):
                                                      if edge_counts["total"] else None),
         },
         "rows": rows, "unmatchedSelectors": unmatched, "inferredCandidates": inferred_candidates,
+        "agreementFindings": _agreement_findings(active, rows, environments, scope.environment, superseded),
     }
 
 
 def filter_findings(report, finding):
-    if finding is not None:
-        return {**report, "rows": [row for row in report["rows"] if finding in row["findings"]]}
-    return report
+    if finding is None:
+        return report
+    result = {**report, "rows": [row for row in report["rows"] if finding in row["findings"]]}
+    if "agreementFindings" in report:
+        result["agreementFindings"] = [item for item in report["agreementFindings"] if finding in item["findings"]]
+    return result
 
 
 def preview(store, request, default_environment, finding):

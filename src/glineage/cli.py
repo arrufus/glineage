@@ -101,7 +101,7 @@ def _parser():
     for group, action, kind in (
         (endpoint, "register", "register_endpoint"), (endpoint, "alias", "set_alias"), (endpoint, "map", "register_mapping"),
         (source, "register", "register_source"),
-        (coverage, "register", "register_scope"),
+        (coverage, "register", "register_scope"), (coverage, "close", "close_scope"),
         (agreement, "propose", "propose_agreement"), (agreement, "activate", "activate_agreement"),
         (agreement, "amend", "amend_agreement"), (agreement, "suspend", "suspend_agreement"),
         (agreement, "terminate", "terminate_agreement"), (agreement, "supersede", "supersede_contract_version"),
@@ -234,6 +234,9 @@ def _show(result):
                 print(f"  Coverage complete through {through}")
             if pending := edge_coverage.get("pending"):
                 print(f"  Coverage pending from {pending['start']} to {pending['end']}")
+        for item in result.get("agreementFindings", []):
+            print(f"Agreement {item['agreement']['agreementId']}  {item['providerId']} → {item['consumerId']}  {item['primary']}")
+            print(f"  {item['findingDetails'][0]['reason']}. {item['reason']}.")
         return
     if isinstance(result, dict) and "receiptId" in result:
         revision = f" revision {result['revisionId']}" if "revisionId" in result else ""

@@ -11,7 +11,7 @@ pytestmark = pytest.mark.integration
 
 
 MIGRATIONS = ["0001_ledger.sql", "0002_ingest_projection.sql", "0003_agreements_reports.sql", "0004_projection_replay.sql",
-              "0005_coverage.sql"]
+              "0005_coverage.sql", "0006_review_fixes.sql"]
 
 
 def test_clean_postgres_install_and_idempotent_retry(empty_schema):
@@ -98,7 +98,7 @@ def test_m2_upgrade_replays_preexisting_stream_receipts_and_preserves_issued_rep
     from glineage.projection import project_batch
     from glineage.query import graph_page, read_evidence
     from glineage.report_history import read_report
-    from glineage.storage import Store, _append, _head
+    from glineage.storage import Store, _head
     from test_m3_service import CONSUMER, CUSTOMER, JOBS, NAMESPACE, PROVIDER, data, event
     from test_m1_service import endpoint, mapping
 
@@ -123,9 +123,18 @@ def test_m2_upgrade_replays_preexisting_stream_receipts_and_preserves_issued_rep
                              "jobScopes": [{"namespace": JOBS, "name": "*"}],
                              "jobEndpointIds": [], "delegatedEndpointIds": []}),
     ]
+    # Today's registry writer maintains ingest counters. Give it those columns while it writes the M2 ledger,
+    # then remove them so the upgrade starts from the M2 schema.
+    counters = ("accepted_events", "rejected_submissions")
+    with psycopg.connect(empty_schema) as connection:
+        for column in counters:
+            connection.execute(sql.SQL("ALTER TABLE ledger_head ADD COLUMN {} bigint NOT NULL DEFAULT 0").format(sql.Identifier(column)))
     for index, (kind, document) in enumerate(commands):
         command = {"commandId": f"registry-{index}", "version": 1, "kind": kind, "data": document}
         store.register(operator, command, document, json.dumps(command))
+    with psycopg.connect(empty_schema) as connection:
+        for column in counters:
+            connection.execute(sql.SQL("ALTER TABLE ledger_head DROP COLUMN {}").format(sql.Identifier(column)))
 
     update = event("11:00", kind="RUNNING", processing="STREAMING", inputs=[data(CUSTOMER)])
     run_id = update["run"]["runId"]
@@ -140,8 +149,15 @@ def test_m2_upgrade_replays_preexisting_stream_receipts_and_preserves_issued_rep
                      "sourceEnvironment": "production", "mappingCheckpoint": prior,
                      "datasets": [{"direction": "inputs", "namespace": NAMESPACE, "name": CUSTOMER,
                                    "endpoint": {**provider, "registered": True}}]}
-        original = _append(cursor, producer, at, "run_event", Jsonb({"event": update, "admission": admission}),
-                           raw=json.dumps(update).encode())
+        # The M2 ledger had no ingest counters, so this writes the entry as M2 did.
+        position = cursor.execute("UPDATE ledger_head SET position = position + 1 RETURNING position").fetchone()["position"]
+        receipt_id = uuid4()
+        cursor.execute("INSERT INTO ledger_entry VALUES (%s, 'run_event', %s, %s)",
+                       (position, at, Jsonb({"event": update, "admission": admission})))
+        cursor.execute("INSERT INTO receipt (id, position, subject, source_id, status_code) VALUES (%s, %s, %s, %s, 201)",
+                       (receipt_id, position, producer.subject, producer.source_id))
+        cursor.execute("INSERT INTO raw_submission VALUES (%s, %s)", (receipt_id, json.dumps(update).encode()))
+        original = {"receiptId": str(receipt_id), "checkpoint": position}
         cursor.execute("INSERT INTO run_identity VALUES (%s, %s, 'production', %s)",
                        (run_key, prior, Jsonb(admission["jobEndpoint"])))
         cursor.execute("INSERT INTO dataset_identity VALUES (%s, %s, %s)",

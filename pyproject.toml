@@ -17,7 +17,7 @@ glineage = "glineage.cli:main"
 [project.optional-dependencies]
 server = [
     "fastapi==0.121.3",
-    "psycopg[binary]==3.2.13",
+    "psycopg[binary,pool]==3.2.13",
     "pydantic==2.14.4",
     "PyJWT[crypto]==2.15.1",
     "semver==3.0.4",

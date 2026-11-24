@@ -52,6 +52,7 @@ The service applies migration `0005_coverage.sql` on startup and rebuilds its co
 | Action | CLI | Grant |
 | --- | --- | --- |
 | Register a scope | `glineage coverage register scope.json` | `registry:write` |
+| End or amend a scope's effective period | `glineage coverage close close.json` with `scopeId` and `effectiveTo` | `registry:write` |
 | Attest complete delivery evidence for an interval | `glineage coverage checkpoint checkpoint.json` | `coverage:write` with the scope's source ID |
 | Record source recency | `glineage coverage heartbeat heartbeat.json` | `coverage:write` with the scope's source ID |
 | Report a known gap | `glineage coverage gap gap.json` | `coverage:write` with the scope's source ID |

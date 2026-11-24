@@ -174,6 +174,11 @@ class MonitoringScope(InputModel):
         return self
 
 
+class ScopeClosure(InputModel):
+    scopeId: Identifier
+    effectiveTo: Timestamp
+
+
 class CoverageCommand(InputModel):
     commandId: Identifier
     kind: Literal["heartbeat", "checkpoint", "gap", "repair"]
@@ -250,6 +255,7 @@ REGISTRY_MODELS = {
     "register_mapping": MappingCommand,
     "register_source": SourceCommand,
     "register_scope": MonitoringScope,
+    "close_scope": ScopeClosure,
     "set_alias": AliasCommand,
 }
 

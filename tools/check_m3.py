@@ -82,8 +82,8 @@ def smoke(dsn):
             if "rawPayload" not in raw:
                 raise RuntimeError("The rejected submission should retain raw bytes before reduction")
             reduced = cli(client, auth_file, "maintainer", "operator", "reduce-raw", "--before", "2099-01-01T00:00:00Z")
-            if reduced["removed"] != 3:
-                raise RuntimeError("Raw reduction did not remove the three source submissions")
+            if reduced["removed"] != 4:
+                raise RuntimeError("Raw reduction did not remove the three source submissions and the correction body")
             replayed = cli(client, auth_file, "maintainer", "operator", "rebuild")
             if not replayed["matchesActive"] or replayed["checkpoint"] != graph["checkpoint"]:
                 raise RuntimeError("Replayed graph differed at the same committed checkpoint")
@@ -92,7 +92,10 @@ def smoke(dsn):
             if cli(client, auth_file, "reader", "graph", "observations") != graph:
                 raise RuntimeError("Restart changed the corrected graph")
             for receipt, expected in ((started, original), (replacement, updated)):
-                if cli(client, auth_file, "reader", "evidence", "show", receipt["receiptId"]) != expected:
+                # Reduction removes the submitted original and keeps the normalized evidence unchanged.
+                retained = cli(client, auth_file, "reader", "evidence", "show", receipt["receiptId"])
+                kept = {key: value for key, value in expected.items() if key != "original"}
+                if "original" not in expected or "original" in retained or retained != kept:
                     raise RuntimeError("Raw reduction changed accepted or replacement evidence")
             after = client.get(diagnostic, headers=headers["maintainer"]).raise_for_status().json()
             if after["code"] != "event_conflict" or "rawPayload" in after:

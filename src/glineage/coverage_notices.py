@@ -63,7 +63,7 @@ def _conflict_signature(diagnostic):
     return tuple(diagnostic["terminalReceipts"]), frozenset(_conflict_edges(diagnostic))
 
 
-def _entry_notices(cursor, entry, scopes, aliases, graph_at, transit, *, consider_late=True):
+def _entry_notices(cursor, entry, scopes, aliases, graph_at, *, consider_late=True):
     position = entry["position"]
     diagnostic = entry["kind"] == "diagnostic" and entry["data"]
     if not (entry["run_key"] or diagnostic):
@@ -94,9 +94,9 @@ def _entry_notices(cursor, entry, scopes, aliases, graph_at, transit, *, conside
                  "in_scope_rejection", [])
         return list(pending.values())
 
-    runs = None if transit is not None and transit <= position else [entry["run_key"]]
-    before, diagnostics_before = graph_at(position - 1, runs)
-    after, diagnostics_after = graph_at(position, runs)
+    # graph_at limits derivation to the runs this entry's run can affect, including through transit.
+    before, diagnostics_before = graph_at(position - 1, entry["run_key"])
+    after, diagnostics_after = graph_at(position, entry["run_key"])
     earlier_conflicts = {_conflict_signature(data) for _, _, _, data in diagnostics_before
                          if data["code"] == "terminal_conflict"}
     conflicts = [data for _, run_key, _, data in diagnostics_after
@@ -126,11 +126,6 @@ def project_notices(cursor, entries, graph_at, history, target):
     first = cursor.execute("SELECT min(position) AS position FROM coverage_scope").fetchone()["position"]
     if first is None:
         return
-    # A change upstream of a transit job can introduce a delivery on a different run.
-    transit = cursor.execute(
-        """SELECT min(position) AS position FROM ledger_entry
-            WHERE kind = 'register_endpoint' AND payload #> '{data,transit}' = 'true'::jsonb"""
-    ).fetchone()["position"]
     rows = []
     aliases = None
     scopes = None
@@ -138,7 +133,7 @@ def project_notices(cursor, entries, graph_at, history, target):
         position, kind = entry["position"], entry["kind"]
         if position < first:
             continue
-        if kind in ("set_alias", "register_scope"):
+        if kind in ("set_alias", "register_scope", "close_scope"):
             scopes = None
         if kind == "register_scope":
             aliases = load_aliases(cursor, position)
@@ -147,11 +142,11 @@ def project_notices(cursor, entries, graph_at, history, target):
             # for that source even though it could not yet have submitted a checkpoint.
             for earlier in history(position - 1):
                 if earlier["source_id"] == new.source:
-                    rows.extend(_entry_notices(cursor, earlier, (new,), aliases, graph_at, transit, consider_late=False))
+                    rows.extend(_entry_notices(cursor, earlier, (new,), aliases, graph_at, consider_late=False))
         if not (entry["run_key"] or kind == "diagnostic" and entry["data"]):
             continue
         if scopes is None:
             aliases = load_aliases(cursor, position)
             scopes = load_scopes(cursor, position, aliases).values()
-        rows.extend(_entry_notices(cursor, entry, scopes, aliases, graph_at, transit))
+        rows.extend(_entry_notices(cursor, entry, scopes, aliases, graph_at))
     cursor.executemany(sql.SQL("INSERT INTO {} (position, scope_id, notice_key, data) VALUES (%s, %s, %s, %s)").format(target), rows)

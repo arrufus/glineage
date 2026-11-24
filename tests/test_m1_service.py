@@ -431,7 +431,7 @@ def test_registry_permission_and_idempotent_retry(service):
     assert service.request("POST", REGISTRY, "operator", json=command).json()["code"] == "endpoint_conflict"
 
 
-def test_graph_cursor_keeps_its_checkpoint_and_environment(service):
+def test_graph_cursor_keeps_its_environment_and_continues_while_projection_advances(service):
     for index in range(101):
         service.register("register_endpoint", endpoint(f"store://page-{index:03d}"))
     service.advance()
@@ -442,9 +442,15 @@ def test_graph_cursor_keeps_its_checkpoint_and_environment(service):
     assert next_page["checkpoint"] == page["checkpoint"]
     assert [item["endpointId"] for item in next_page["items"]] == ["store://page-100"]
     assert service.request("GET", ENDPOINTS, params={**next_query, "environment": "test"}).status_code == 422
-    service.register("register_endpoint", endpoint("store://new"))
+    assert service.request("GET", ENDPOINTS, params={"cursor": "not-a-cursor"}).status_code == 422
+    # Writes between pages move the checkpoint. The cursor continues after the last item it returned:
+    # items sorting before it belong to pages already read, and items after it appear.
+    for identity in ("store://new", "store://page-099a", "store://zone"):
+        service.register("register_endpoint", endpoint(identity))
     service.advance()
-    assert service.request("GET", ENDPOINTS, params=next_query).json()["code"] == "stale_cursor"
+    later = service.request("GET", ENDPOINTS, params=next_query).json()
+    assert later["checkpoint"] > page["checkpoint"]
+    assert [item["endpointId"] for item in later["items"]] == ["store://page-099a", "store://page-100", "store://zone"]
 
 
 def test_concurrent_ingest_allocates_one_receipt_per_event(service, airflow_events):

@@ -144,16 +144,27 @@ def _stat_count(statistics, key):
     return None
 
 
+_SCHEMA_DEPTH = 32
+
+
 def _schema_fields(fields):
+    """Project nested schema fields without recursion, marking structures deeper than the projected depth."""
     result = []
-    for field in fields:
-        if not isinstance(field, dict) or not isinstance(field.get("name"), str):
-            continue
-        projected = {key: value for key, value in field.items()
-                     if key in ("name", "type", "description") and isinstance(value, str)}
-        if isinstance(field.get("fields"), list):
-            projected["fields"] = _schema_fields(field["fields"])
-        result.append(projected)
+    pending = [(fields, result, 1)]
+    while pending:
+        items, target, depth = pending.pop()
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                continue
+            projected = {key: value for key, value in item.items()
+                         if key in ("name", "type", "description") and isinstance(value, str)}
+            if isinstance(item.get("fields"), list):
+                if depth < _SCHEMA_DEPTH:
+                    projected["fields"] = []
+                    pending.append((item["fields"], projected["fields"], depth + 1))
+                else:
+                    projected["fieldsTruncated"] = True
+            target.append(projected)
     return result
 
 

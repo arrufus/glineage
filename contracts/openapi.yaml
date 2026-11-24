@@ -19,8 +19,18 @@ paths:
       operationId: serviceReadiness
       security: []
       responses:
-        '200': { description: PostgreSQL is accessible and the projection is initialized. }
-        '503': { description: Startup or storage recovery is in progress. }
+        '200': { description: 'PostgreSQL is accessible, the projection is initialized and the projector is making progress.' }
+        '503':
+          description: Startup is in progress, storage is unavailable, or the projector has failed three consecutive batches.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { enum: [starting, projection_failing] }
+                  lastError: { type: string }
+                  failingSince: { type: string, format: date-time }
   /spec/facets/0-1-0/GLineageFacets.json:
     get:
       operationId: readFacetSchema
@@ -169,7 +179,6 @@ paths:
         '202': { $ref: '#/components/responses/Pending' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /api/v1/edges:
     get:
@@ -190,7 +199,6 @@ paths:
         '202': { $ref: '#/components/responses/Pending' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /api/v1/observations:
     get:
@@ -211,7 +219,6 @@ paths:
         '202': { $ref: '#/components/responses/Pending' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /api/v1/projection-diagnostics:
     get:
@@ -232,7 +239,6 @@ paths:
         '202': { $ref: '#/components/responses/Pending' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
-        '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /api/v1/agreements/{agreementId}:
     get:
@@ -373,7 +379,9 @@ components:
     Cursor:
       in: query
       name: cursor
-      description: Continuation within the same environment and projection checkpoint.
+      description: >-
+        Continuation after the last item of the previous page in the same environment. Sort keys derive from content,
+        so a cursor remains valid while the projection advances. Each page reports the checkpoint it read.
       schema: { type: string, minLength: 1 }
     ReceiptId:
       in: path
@@ -432,6 +440,15 @@ components:
         projectedCheckpoint: { $ref: '#/components/schemas/CheckpointPosition' }
         projectionLag: { type: integer, minimum: 0 }
         projectionGeneration: { type: integer, minimum: 0 }
+        projector:
+          type: object
+          required: [state, consecutiveFailures, lastError, failingSince, lastSuccess]
+          properties:
+            state: { enum: [running, failing, disabled] }
+            consecutiveFailures: { type: integer, minimum: 0 }
+            lastError: { type: [string, 'null'] }
+            failingSince: { type: [string, 'null'], format: date-time }
+            lastSuccess: { type: [string, 'null'], format: date-time }
         ingest:
           type: object
           required: [accepted, rejected]
@@ -472,6 +489,7 @@ components:
         path: { type: string, description: JSON Pointer for input validation failures. }
         conflictingAgreementId: { type: string }
         conflictingRevisionId: { type: string }
+        currentReceiptId: { type: string, format: uuid, description: The current receipt to correct instead of a stale one. }
     Pending:
       type: object
       required: [status, checkpoint, minCheckpoint]
@@ -487,13 +505,24 @@ components:
         version: { const: 1 }
         commandId: { type: string, minLength: 1 }
         kind:
-          enum: [register_endpoint, register_mapping, register_source, register_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version]
+          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version]
         data:
           type: object
           description: Command-specific fields in the M0 contract guide.
       allOf:
         - if: { properties: { kind: { const: register_scope } } }
           then: { properties: { data: { $ref: '#/components/schemas/MonitoringScope' } } }
+        - if: { properties: { kind: { const: close_scope } } }
+          then:
+            properties:
+              data:
+                type: object
+                description: Append a new effective end. A later command can amend it.
+                additionalProperties: false
+                required: [scopeId, effectiveTo]
+                properties:
+                  scopeId: { type: string, minLength: 1 }
+                  effectiveTo: { type: string, format: date-time }
         - if: { properties: { kind: { const: propose_agreement } } }
           then: { properties: { data: { $ref: '#/components/schemas/AgreementProposal' } } }
         - if: { properties: { kind: { enum: [activate_agreement, suspend_agreement, terminate_agreement] } } }
@@ -696,7 +725,10 @@ components:
       type: object
       required: [code, sourceId, runId, jobEndpointId, eventTime, receipts]
       properties:
-        code: { type: string }
+        code:
+          type: string
+          description: run_projection_failed marks a run excluded from the graph until its evidence is corrected.
+        error: { type: string }
         sourceId: { type: string }
         runId: { type: string, format: uuid }
         jobEndpointId: { type: string }
@@ -717,7 +749,14 @@ components:
       properties:
         receipt: { $ref: '#/components/schemas/Receipt' }
         sourceId: { type: string }
-        normalized: { type: [object, 'null'] }
+        normalized:
+          type: [object, 'null']
+          description: >-
+            For run events and corrections, the fields the supported rules read. Facets the rules do not read
+            are kept only in the raw submission.
+        original:
+          type: object
+          description: The submitted run event, including every facet, until raw retention removes it.
         admission: { type: [object, 'null'] }
         correction:
           type: object
@@ -860,11 +899,15 @@ components:
               items: { type: string, format: uuid }
     FindingRevision:
       type: object
-      required: [id, reportId, edge, code, status]
+      required: [id, reportId, code, status]
+      anyOf:
+        - required: [edge]
+        - required: [agreement]
       properties:
         id: { type: string, format: uuid }
         reportId: { type: string, format: uuid }
         edge: { $ref: '#/components/schemas/Edge' }
+        agreement: { $ref: '#/components/schemas/AgreementReference' }
         code: { $ref: '#/components/schemas/FindingCode' }
         status: { enum: [issued, withdrawn] }
         supersedesId: { type: string, format: uuid }
@@ -970,6 +1013,33 @@ components:
         inferredCandidates:
           type: array
           items: { $ref: '#/components/schemas/Observation' }
+        agreementFindings:
+          description: Results for active agreements that no edge row represents, such as version lag.
+          type: array
+          items:
+            type: object
+            required: [agreement, providerId, consumerId, primary, findings, findingDetails]
+            properties:
+              agreement: { $ref: '#/components/schemas/AgreementReference' }
+              providerId: { type: string }
+              consumerId: { type: string }
+              reason: { type: string }
+              primary: { $ref: '#/components/schemas/FindingCode' }
+              findings:
+                type: array
+                items: { $ref: '#/components/schemas/FindingCode' }
+              findingDetails:
+                type: array
+                items:
+                  type: object
+                  required: [code, reason, evidenceReceipts]
+                  properties:
+                    id: { type: string, format: uuid }
+                    code: { $ref: '#/components/schemas/FindingCode' }
+                    reason: { type: string }
+                    evidenceReceipts:
+                      type: array
+                      items: { type: string, format: uuid }
         unmatchedSelectors:
           type: array
           items:

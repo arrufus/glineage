@@ -1,28 +1,34 @@
 """Materialize and rebuild consistent graph generations from committed ledger prefixes."""
 
+from datetime import datetime, timezone
 from decimal import Decimal
 from itertools import groupby
 import json
 import logging
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 from psycopg import sql
 from psycopg.types.json import Jsonb, set_json_loads
 
+from .agreements import AGREEMENT_MODELS
 from .aliases import canonical, load_aliases
+from .contracts import MAX_FRACTION_DIGITS
 from .coverage_notices import project_notices
 from .deliveries import Update, assemble
 from .models import REGISTRY_MODELS, ServiceError, stable_key
-from .agreements import AGREEMENT_MODELS
+from .passages import index_transit_legs, transit_scope
+from .signals import project_signals
 from .storage import _mapping_rule, _registered_endpoint
 from .transit import derive, observations
 
 
 _LOG = logging.getLogger(__name__)
-_TABLES = ("graph_endpoint", "graph_observation", "projection_diagnostic", "projection_gap", "projection_coverage_notice")
+_TABLES = ("graph_endpoint", "graph_observation", "projection_diagnostic", "projection_gap", "projection_coverage_notice",
+           "projection_transit_leg", "projection_scope_signal")
 _KINDS = set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | {
     "run_event", "event_correction", "diagnostic", "coverage_gap", "coverage_command",
 }
+_FAILING_AFTER = 3
 _EFFECTIVE_UPDATES = """
     SELECT a.run_key, e.position, e.received_at, e.payload, r.id, r.resource_id
       FROM accepted_event a
@@ -38,16 +44,59 @@ _EFFECTIVE_UPDATES = """
      ORDER BY a.run_key, a.position
 """
 _ENTRIES = """
-    SELECT e.position, e.kind,
+    SELECT e.position, e.kind, e.received_at,
            CASE WHEN e.kind IN ('run_event', 'event_correction') THEN e.payload -> 'admission'
                 WHEN e.kind IN ('register_endpoint', 'register_scope') THEN e.payload -> 'data'
+                WHEN e.kind = 'coverage_command' THEN e.payload - 'command'
                 WHEN e.kind = 'diagnostic' THEN e.payload -> 'coverageEvidence' END AS data,
-           a.run_key, r.id, coalesce(e.payload #>> '{correction,sourceId}', r.source_id) AS source_id
+           a.run_key, a.event_second, a.event_fraction, r.id,
+           coalesce(e.payload #>> '{correction,sourceId}', r.source_id) AS source_id
       FROM ledger_entry e
       JOIN receipt r ON r.position = e.position
       LEFT JOIN event_correction c ON c.position = e.position
       LEFT JOIN accepted_event a ON a.position = coalesce(c.original_position, e.position)
 """
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _iso(value):
+    return value.isoformat().replace("+00:00", "Z") if value else None
+
+
+class ProjectorHealth:
+    """Record projector progress for readiness and operator status."""
+
+    def __init__(self, enabled=True):
+        self.enabled = enabled
+        self._lock = Lock()
+        self.failures = 0
+        self.failing_since = None
+        self.last_error = None
+        self.last_success = None
+
+    def succeeded(self):
+        with self._lock:
+            self.failures, self.failing_since, self.last_error = 0, None, None
+            self.last_success = _now()
+
+    def failed(self, error):
+        with self._lock:
+            self.failures += 1
+            self.failing_since = self.failing_since or _now()
+            self.last_error = type(error).__name__
+
+    @property
+    def failing(self):
+        return self.enabled and self.failures >= _FAILING_AFTER
+
+    def document(self):
+        with self._lock:
+            state = "disabled" if not self.enabled else "failing" if self.failures >= _FAILING_AFTER else "running"
+            return {"state": state, "consecutiveFailures": self.failures, "lastError": self.last_error,
+                    "failingSince": _iso(self.failing_since), "lastSuccess": _iso(self.last_success)}
 
 
 def _table(name, staged):
@@ -107,37 +156,83 @@ def _store_entries(cursor, entries, resolve, staged):
     return sorted(runs)
 
 
-def _derive(cursor, checkpoint, resolve, window, runs):
-    diagnostics = {}
-    deliveries = []
-
+def _emitter(target):
     def emit(delivery, code, *datasets, **detail):
         data = delivery.diagnostic(code, *datasets, **detail)
         envs = sorted({delivery.job_endpoint["environment"], *(part.endpoint["environment"] for part in datasets)})
         run_key = delivery.update.run_key
         key = stable_key(run_key, json.dumps(data, sort_keys=True))
-        diagnostics[key] = (key, run_key, envs, data)
+        target[key] = (key, run_key, envs, data)
+    return emit
 
+
+def _check_projectable(deliveries):
+    """Materialize every value an observation or diagnostic carries, so failures stay within the run."""
+    for delivery in deliveries:
+        if len(delivery.update.at.fraction) > MAX_FRACTION_DIGITS:
+            raise ValueError("Event time precision exceeds nanoseconds")
+        for dataset in delivery.datasets.values():
+            json.dumps(dataset.provenance())
+            json.dumps(dataset.volume_measurement(delivery.cumulative_statistics))
+
+
+def _failure(run_key, rows, resolve, error):
+    admission = rows[0]["payload"]["admission"]
+    job = admission["jobEndpoint"]
+    environments = set()
+    try:
+        job = resolve(job)
+        for row in rows:
+            environments.update(resolve(item["endpoint"])["environment"] for item in row["payload"]["admission"]["datasets"])
+    except (KeyError, TypeError):
+        pass
+    environments.add(job["environment"])
+    data = {
+        "code": "run_projection_failed", "sourceId": admission["sourceId"], "runId": admission["runId"],
+        "jobEndpointId": job["endpointId"], "eventTime": rows[-1]["payload"]["event"]["eventTime"],
+        "receipts": [str(row["id"]) for row in rows], "error": type(error).__name__,
+        "reason": "The run's evidence exceeds a projection limit or cannot be assembled. Correct or withdraw it.",
+    }
+    key = stable_key(run_key, json.dumps(data, sort_keys=True))
+    return key, run_key, sorted(item for item in environments if isinstance(item, str)), data
+
+
+def _derive(cursor, checkpoint, resolve, window, runs):
+    diagnostics = {}
+    deliveries = []
     records = cursor.execute(_EFFECTIVE_UPDATES, (checkpoint, checkpoint, runs, runs)).fetchall()
     policies = {}
     for run_key, group in groupby(records, key=lambda row: row["run_key"]):
-        updates = [Update.from_row(record) for record in group]
-        first = updates[0]
-        job = first.event["job"]
-        key = (job["namespace"], job["name"], int(first.admission["mappingCheckpoint"]))
+        rows = list(group)
+        job = rows[0]["payload"]["event"]["job"]
+        key = (job["namespace"], job["name"], int(rows[0]["payload"]["admission"]["mappingCheckpoint"]))
         if key not in policies:
             rule = _mapping_rule(cursor, "job", *key)
             policies[key] = rule["data"] if rule else {}
-        deliveries.extend(assemble(updates, resolve, policies[key], emit))
+        local = {}
+        try:
+            # One run's evidence must never stop projection for every other source.
+            assembled = assemble([Update.from_row(record) for record in rows], resolve, policies[key], _emitter(local))
+            _check_projectable(assembled)
+        except Exception as error:  # noqa: BLE001
+            _LOG.info("Run %s is excluded from projection: %s", run_key, type(error).__name__)
+            item = _failure(run_key, rows, resolve, error)
+            diagnostics[item[0]] = item
+            continue
+        diagnostics.update(local)
+        deliveries.extend(assembled)
 
-    rows = list(observations(list(derive(deliveries, window, emit))))
+    rows = list(observations(list(derive(deliveries, window, _emitter(diagnostics)))))
     return rows, list(diagnostics.values())
 
 
-def _materialize(cursor, checkpoint, resolve, window, runs=None, *, staged=False):
+def _materialize(cursor, checkpoint, resolve, window, runs=None, *, keep=None, staged=False):
     if runs == []:
         return
     rows, diagnostics = _derive(cursor, checkpoint, resolve, window, runs)
+    if keep is not None:
+        rows = [row for row in rows if row[0] in keep]
+        diagnostics = [item for item in diagnostics if item[1] in keep]
     cursor.executemany(
         sql.SQL("""
             INSERT INTO {} (run_key, edge_key, delivery_key, provider_id, consumer_id, dataset_namespace,
@@ -165,13 +260,23 @@ def _stage(cursor, checkpoint, window, *, create):
     resolve = _resolve_endpoints(cursor, checkpoint)
     entries = _read_entries(cursor, 0, checkpoint)
     _store_entries(cursor, entries, resolve, True)
+    index_transit_legs(cursor, checkpoint, resolve, None, _table("projection_transit_leg", True))
     _materialize(cursor, checkpoint, resolve, window, staged=True)
     _notices(cursor, entries, window, staged=True)
+    project_signals(cursor, entries, lambda through: (entry for entry in entries if entry["position"] <= through),
+                    _table("projection_scope_signal", True), checkpoint)
 
 
 def _notices(cursor, entries, window, *, staged):
-    def state(checkpoint, run_keys):
-        return _derive(cursor, checkpoint, _resolve_endpoints(cursor, checkpoint), window, run_keys)
+    legs = _table("projection_transit_leg", staged)
+    scopes = {}
+
+    def state(checkpoint, run_key):
+        if run_key not in scopes:
+            scopes[run_key] = transit_scope(cursor, legs, [run_key], window)
+        affected, inputs = scopes[run_key]
+        rows, diagnostics = _derive(cursor, checkpoint, _resolve_endpoints(cursor, checkpoint), window, sorted(inputs))
+        return [row for row in rows if row[0] in affected], [item for item in diagnostics if item[1] in affected]
 
     def history(through):
         if staged:
@@ -224,8 +329,9 @@ def verify_projection_settings(store):
 
 
 def _projection_connection(store):
-    # Normalized evidence can contain opaque numeric facets well beyond Python float precision.
-    connection = store.connect()
+    # Normalized evidence can contain opaque numeric facets well beyond Python float precision. The JSON loader
+    # is connection state, so projection never borrows a pooled request connection.
+    connection = store.direct_connect()
     set_json_loads(lambda value: json.loads(value, parse_float=Decimal, parse_int=Decimal), connection)
     return connection
 
@@ -266,26 +372,25 @@ def project_batch(store, batch_size=64):
         resolve = _resolve_endpoints(cursor, checkpoint)
         dirty = _store_entries(cursor, pending, resolve, False)
         if dirty:
-            transits = cursor.execute(
-                "SELECT 1 FROM graph_endpoint WHERE data -> 'transit' = 'true'::jsonb LIMIT 1"
-            ).fetchone()
-            if transits:
-                # A new or corrected delivery can change the strength of a different run's handoff.
-                cursor.execute("DELETE FROM graph_observation")
-                cursor.execute("DELETE FROM projection_diagnostic")
-                dirty = None
-            else:
-                cursor.execute("DELETE FROM graph_observation WHERE run_key = ANY(%s)", (dirty,))
-                cursor.execute("DELETE FROM projection_diagnostic WHERE run_key = ANY(%s)", (dirty,))
-            _materialize(cursor, checkpoint, resolve, window, dirty)
+            legs = _table("projection_transit_leg", False)
+            index_transit_legs(cursor, checkpoint, resolve, dirty, legs)
+            # Re-derive the batch's runs and only the runs their transit deliveries can reach.
+            affected, inputs = transit_scope(cursor, legs, dirty, window)
+            changed = sorted(affected)
+            cursor.execute("DELETE FROM graph_observation WHERE run_key = ANY(%s)", (changed,))
+            cursor.execute("DELETE FROM projection_diagnostic WHERE run_key = ANY(%s)", (changed,))
+            _materialize(cursor, checkpoint, resolve, window, sorted(inputs), keep=affected)
         _notices(cursor, pending, window, staged=False)
+        project_signals(cursor, pending, lambda through: _read_entries(cursor, 0, through),
+                        _table("projection_scope_signal", False), checkpoint)
         cursor.execute("UPDATE projection_checkpoint SET position = %s WHERE singleton", (checkpoint,))
         return len(pending)
 
 
 class Projector:
-    def __init__(self, store, poll_seconds=0.15):
+    def __init__(self, store, health=None, poll_seconds=0.15):
         self.store = store
+        self.health = health or ProjectorHealth()
         self.poll_seconds = poll_seconds
         self.stopped = Event()
         self.thread = Thread(target=self._run, name="glineage-projector", daemon=True)
@@ -300,9 +405,12 @@ class Projector:
     def _run(self):
         while not self.stopped.is_set():
             try:
-                if project_batch(self.store):
-                    continue
-            except Exception:
+                progressed = project_batch(self.store)
+            except Exception as error:  # noqa: BLE001
                 _LOG.exception("Projection batch failed and will be retried")
+                self.health.failed(error)
                 self.stopped.wait(1)
-            self.stopped.wait(self.poll_seconds)
+                continue
+            self.health.succeeded()
+            if not progressed:
+                self.stopped.wait(self.poll_seconds)
