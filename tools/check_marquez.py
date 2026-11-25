@@ -3,8 +3,11 @@
 import argparse
 from copy import deepcopy
 from datetime import datetime
+from http.client import HTTPException
 import json
 from pathlib import Path
+from time import monotonic, sleep
+from urllib.error import URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -26,10 +29,26 @@ def event_key(event):
     return event["run"]["runId"], event["eventType"], datetime.fromisoformat(event["eventTime"])
 
 
-def smoke(base_url: str, plain: list[dict]) -> dict:
+def wait_until_ready(base_url, timeout):
+    """Wait for the Marquez API to answer. Compose reports the container started before its server listens."""
+    deadline = monotonic() + timeout
+    while True:
+        try:
+            with urlopen(f"{base_url}/api/v1/namespaces", timeout=5) as response:
+                if response.status == 200:
+                    return
+        except (URLError, HTTPException, OSError):
+            pass
+        if monotonic() >= deadline:
+            raise TimeoutError(f"Marquez did not answer at {base_url} within {timeout} s")
+        sleep(1)
+
+
+def smoke(base_url: str, plain: list[dict], ready_timeout: float = 180) -> dict:
     if urlparse(base_url).hostname not in ("localhost", "127.0.0.1", "::1"):
         raise ValueError("Use the isolated local Marquez compatibility service")
     base_url = base_url.rstrip("/")
+    wait_until_ready(base_url, ready_timeout)
     examples = json.loads(EXAMPLES.read_text(encoding="utf-8"))
     enriched = deepcopy(plain)
     enriched_run_id = str(uuid4())
@@ -79,8 +98,9 @@ if __name__ == "__main__":
     parser.add_argument("events", type=Path)
     parser.add_argument("--base-url", default="http://127.0.0.1:55000")
     parser.add_argument("--expect", type=Path, help="Fail if outcomes differ from the recorded compatibility baseline")
+    parser.add_argument("--ready-timeout", type=float, default=180, help="Seconds to wait for the Marquez API to answer")
     args = parser.parse_args()
-    outcomes = smoke(args.base_url, json.loads(args.events.read_text(encoding="utf-8")))
+    outcomes = smoke(args.base_url, json.loads(args.events.read_text(encoding="utf-8")), args.ready_timeout)
     print(json.dumps(outcomes, indent=2))
     if args.expect and outcomes != json.loads(args.expect.read_text(encoding="utf-8")):
         parser.exit(1, "Marquez outcomes differ from the recorded compatibility baseline\n")
