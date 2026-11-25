@@ -6,9 +6,8 @@
     "producer": {"permissions": ["ingest:write"], "sourceId": "airflow-fixture"}
   },
   "tokens": {
-    "replace-with-generated-operator-token": "operator",
-    "replace-with-generated-reader-token": "reader",
-    "replace-with-generated-producer-token": "producer"
+    "REPLACE WITH A GENERATED OPERATOR TOKEN": "operator",
+    "REPLACE WITH A GENERATED READER TOKEN": "reader",
+    "REPLACE WITH A GENERATED PRODUCER TOKEN": "producer"
   }
 }
-

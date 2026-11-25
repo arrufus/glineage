@@ -18,7 +18,7 @@ import httpx
 from check_m1 import _container_service, await_value
 from check_m2 import cli, command_file
 from check_marquez import event_key
-from glineage.contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA, validate_run_event
+from glineage.contracts import FACET_SCHEMA_URL, FACET_VERSIONS, OPENLINEAGE_SCHEMA, validate_run_event
 from glineage.quickstart import AIRFLOW_SOURCE, BILLING, CRM, JOB, SOURCE, WAREHOUSE
 from glineage.sdk import AsyncSender, agreement_facet, endpoint_facet, run_event, share_facet
 
@@ -238,8 +238,9 @@ def qualify(project, image, airflow, marquee_url, directory):
         require(client.get("/readyz").raise_for_status().json() == {"status": "ready"}, "Packaged readiness check failed")
         require(client.get("/api/v1/operator/status").status_code == 401, "Operational data requires a grant")
         require(client.get("/api/v1/operator/status", headers=headers["reader"]).status_code == 403, "Reader cannot see operational data")
-        require(_schema_bytes(client, "/spec/facets/0-1-0/GLineageFacets.json",
-                              "src/glineage/schemas/GLineageFacets-0-1-0.json"), "Published GLineage schema differs")
+        for version in FACET_VERSIONS:
+            require(_schema_bytes(client, f"/spec/facets/{version}/GLineageFacets.json",
+                                  f"src/glineage/schemas/GLineageFacets-{version}.json"), f"Served GLineage schema {version} differs")
         require(_schema_bytes(client, "/spec/2-0-2/OpenLineage.json",
                               "src/glineage/schemas/vendor/OpenLineage-2-0-2.json"), "Published OpenLineage schema differs")
         report_output = project.compose("exec", "-T", "glineage", "python", "-m", "glineage.quickstart", "demo").stdout.decode()

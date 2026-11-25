@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 import pytest
 
-from glineage.contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA, SCHEMAS
+from glineage.contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS
 from test_api_and_conformance import _component_validator
 from test_m1_service import Harness, authentication, configure, register_source
 from test_m4_service import record
@@ -18,10 +18,11 @@ def test_readiness_and_packaged_schemas(empty_schema):
         assert client.get("/readyz").status_code == 503
         bed.advance()
         assert client.get("/readyz").json() == {"status": "ready"}
-        for path, resource, schema_url in (
-            ("/spec/facets/0-1-0/GLineageFacets.json", SCHEMAS.joinpath("GLineageFacets-0-1-0.json"), FACET_SCHEMA_URL),
-            ("/spec/2-0-2/OpenLineage.json", SCHEMAS.joinpath("vendor", "OpenLineage-2-0-2.json"), OPENLINEAGE_SCHEMA["$id"]),
-        ):
+        served = [(f"/spec/facets/{version}/GLineageFacets.json", SCHEMAS.joinpath(f"GLineageFacets-{version}.json"),
+                   document["$id"]) for version, document in FACET_SCHEMAS.items()]
+        served.append(("/spec/2-0-2/OpenLineage.json", SCHEMAS.joinpath("vendor", "OpenLineage-2-0-2.json"),
+                       OPENLINEAGE_SCHEMA["$id"]))
+        for path, resource, schema_url in served:
             response = client.get(path)
             assert response.content == resource.read_bytes()
             assert response.json()["$id"] == schema_url

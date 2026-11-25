@@ -7,7 +7,7 @@ The M0 build freezes a local MVP contract and provides a reproducible test envir
 - Use one Python 3.12.12 project, with the HTTP server and PostgreSQL driver in the `server` extra. `uv.lock` pins the project environment. Airflow runs in a separate environment with Python 3.12 and its own `tools/airflow-lock.txt`.
 - The first PostgreSQL migration creates the ledger and its single head row. The M1 writer locks the head row, appends normalized evidence and advances the head in the same transaction. A commit becomes the unit of durability for both the receipt and its checkpoint position. One projector will advance its checkpoint in the transaction that updates the read model.
 - The schema catalogue vendors the [OpenLineage 2-0-2 schema](https://openlineage.io/spec/2-0-2/OpenLineage.json), with its bytes checked in tests. GLineage accepts that core schema URL and its `RunEvent` pointer on the ingest route. It validates its own custom facet keys offline and preserves unrelated custom facets as opaque metadata. A scope can confirm a cross-run transit delivery using `glineage_share.deliveryId` on both sides.
-- The six local facet definitions use `schemas.glineage.example` for their draft schema URLs. Select an owned host and issue the public schema version there for distribution. A released URL permanently identifies one schema definition.
+- The six local facet definitions use `schemas.glineage.example` for their draft schema URLs. Select an owned host and issue the public schema version there for distribution. A released URL permanently identifies one schema definition. M6 issued version `0-2-0` under `arrufus.github.io/glineage`, as the [M6 guide](m6-pilot-readiness.md#facet-schema-identity) describes.
 
 ## HTTP and CLI contract
 

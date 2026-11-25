@@ -8,7 +8,7 @@ import pytest
 from referencing import Registry, Resource
 
 from conftest import CONFORMANCE, OPENAPI_PATH, ROOT
-from glineage.contracts import FACET_SCHEMA, OPENLINEAGE_SCHEMA, validate_run_event
+from glineage.contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, validate_run_event
 
 
 CASE_SCHEMA = json.loads(CONFORMANCE.joinpath("case-v1.schema.json").read_text(encoding="utf-8"))
@@ -113,10 +113,9 @@ def test_ordered_conformance_examples_match_contracts(path, openapi_contract):
     document = json.loads(path.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(CASE_SCHEMA)
     CASE_VALIDATOR.validate(document)
-    assert document["schemaVersions"] == {
-        "openLineage": OPENLINEAGE_SCHEMA["$id"],
-        "glineageFacets": FACET_SCHEMA["$id"],
-    }
+    # A case pins the schema versions it was written against. Each must still be accepted.
+    assert document["schemaVersions"]["openLineage"] == OPENLINEAGE_SCHEMA["$id"]
+    assert document["schemaVersions"]["glineageFacets"] in {schema["$id"] for schema in FACET_SCHEMAS.values()}
 
     components = {
         "registry": "RegistryCommand",

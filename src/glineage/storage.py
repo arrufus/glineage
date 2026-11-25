@@ -198,11 +198,12 @@ class Store:
         return connection
 
     def register(self, actor: Actor, command: dict, data: dict, original_json: str):
-        received_at = self.clock()
         kind = command["kind"]
         is_agreement = kind in agreements.AGREEMENT_MODELS
         with self.connect() as connection, connection.cursor() as cursor:
             checkpoint = _head(cursor)
+            # Receipt times are taken under the ledger lock, so they never run backwards against positions.
+            received_at = self.clock()
             if is_agreement:
                 revisions, parties = agreements.authorize_command(cursor, checkpoint, actor, kind, data)
             previous = _prior_command(cursor, command["commandId"], original_json)
@@ -298,12 +299,12 @@ class Store:
             return 201, receipt
 
     def record_coverage(self, actor, data, raw):
-        received_at = self.clock()
-        now = Instant.parse(received_at.isoformat())
         scope_id = data["scopeId"]
         kind = data["kind"]
         with self.connect() as connection, connection.cursor() as cursor:
             _head(cursor)
+            received_at = self.clock()
+            now = Instant.parse(received_at.isoformat())
             registered = scope_rows(cursor, MAX_CHECKPOINT, scope_id)
             if not registered or registered[0][1]["sourceId"] != actor.source_id:
                 raise ServiceError(403, "scope_forbidden", "The source is not authorized for this monitoring scope")
@@ -370,9 +371,9 @@ class Store:
             raise ServiceError(409, "coverage_already_resolved", "This coverage evidence has already been replaced or repaired")
 
     def reject(self, actor: Actor, error: ServiceError, raw: bytes | None, event=None):
-        received_at = self.clock()
         with self.connect() as connection, connection.cursor() as cursor:
             checkpoint = _head(cursor)
+            received_at = self.clock()
             evidence = self._rejected_event_evidence(cursor, actor, event, checkpoint)
             return _diagnostic(cursor, actor, received_at, error, raw, scoped_evidence=evidence)
 
@@ -422,7 +423,6 @@ class Store:
         return result
 
     def ingest(self, actor: Actor, event: dict, raw: bytes):
-        received_at = self.clock()
         try:
             instant = Instant.parse(event["eventTime"])
             run_id = str(UUID(event["run"]["runId"]))
@@ -440,7 +440,7 @@ class Store:
         digest = canonical_digest({**event, "eventTime": event_time})
 
         with self.connect() as connection, connection.cursor() as cursor:
-            checkpoint = _head(cursor)
+            # Normalizing up to the payload limit is the expensive step, so it runs before the ledger lock.
             try:
                 with connection.transaction():
                     # The whole payload must be storable as JSONB, as before raw retention applied.
@@ -449,6 +449,10 @@ class Store:
                         (retained, raw.decode("utf-8")),
                     ).fetchone()["event"]
             except (psycopg.DataError, psycopg.errors.ProgramLimitExceeded):
+                normalized = None
+            checkpoint = _head(cursor)
+            received_at = self.clock()
+            if normalized is None:
                 error = ServiceError(400, "malformed_event", "Event contains values outside the storage format")
                 evidence = self._rejected_event_evidence(cursor, actor, event, checkpoint)
                 return _diagnostic(cursor, actor, received_at, error, raw, scoped_evidence=evidence)
@@ -516,7 +520,6 @@ class Store:
             return 201, receipt
 
     def correct(self, actor, command, raw):
-        received_at = self.clock()
         replacement = command.get("replacement")
         try:
             target_id = UUID(command["supersedesReceiptId"])
@@ -533,6 +536,7 @@ class Store:
 
         with self.connect() as connection, connection.cursor() as cursor:
             checkpoint = _head(cursor)
+            received_at = self.clock()
             previous = _prior_command(cursor, command["commandId"], raw, command_digest)
             if previous:
                 return 200, receipt_body(previous)

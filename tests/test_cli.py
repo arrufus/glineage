@@ -31,6 +31,17 @@ def test_cli_selects_explicit_local_principal(auth_file, monkeypatch, capsys):
     assert "test-provider-token" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("base", ["http://localhost:8088", "http://[::1]:8088"])
+def test_cli_accepts_named_loopback_hosts_for_local_credentials(base, auth_file, monkeypatch):
+    def request(url, token, method, path, raw, wait, *, local_auth):
+        assert url == base and token == "test-reader-token-for-cli-only" and local_auth is True
+        return 200, {"agreementId": "example"}
+
+    monkeypatch.setattr(cli, "_call", request)
+    assert cli.main(["--url", base, "--auth-file", str(auth_file), "--principal", "reader",
+                     "agreement", "show", "example"]) == 0
+
+
 def test_cli_preserves_environment_token_for_other_services(monkeypatch):
     monkeypatch.setenv("GLINEAGE_TOKEN", "test-environment-token")
 
@@ -47,7 +58,7 @@ def test_cli_preserves_environment_token_for_other_services(monkeypatch):
 @pytest.mark.parametrize("flags,message", [
     ([], "Set GLINEAGE_TOKEN"),
     (["--principal", "provider"], "Use --auth-file and --principal together"),
-    (["--auth-file", "missing.json", "--principal", "provider"], "require a loopback URL"),
+    (["--auth-file", "missing.json", "--principal", "provider"], "only to a loopback URL"),
 ])
 def test_cli_rejects_missing_or_remote_development_credentials(flags, message, monkeypatch, capsys):
     monkeypatch.delenv("GLINEAGE_TOKEN", raising=False)

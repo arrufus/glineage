@@ -1,16 +1,55 @@
 {
-  "version": 1,
-  "profile": "local-reference",
-  "runs": 240,
-  "datasets": 12,
-  "writers": 8,
-  "reportReaders": 2,
-  "transitHandoffs": 48,
-  "lockSampleSeconds": 0.05,
-  "budgets": {
-    "ingestP95Milliseconds": 2000,
-    "reportP95Milliseconds": 2000,
-    "projectionCatchupSeconds": 15,
-    "transitCatchupSeconds": 15
+  "version": 2,
+  "profiles": {
+    "local-reference": {
+      "status": "reference",
+      "purpose": "Local and CI qualification of the packaged service.",
+      "runs": 240,
+      "datasets": 12,
+      "writers": 8,
+      "reportReaders": 2,
+      "transitHandoffs": 48,
+      "lockSampleSeconds": 0.05,
+      "budgets": {
+        "ingestP95Milliseconds": 2000,
+        "reportP95Milliseconds": 2000,
+        "projectionCatchupSeconds": 15,
+        "transitCatchupSeconds": 15
+      }
+    },
+    "pilot": {
+      "status": "proposed",
+      "purpose": "A peak hour of the pilot source, about ten times the local reference. Proposed for the pilot owner to confirm or replace.",
+      "decision": {
+        "owner": "Pilot owner",
+        "agreedAt": null,
+        "record": "docs/m6-pilot-readiness.md#pilot-decisions"
+      },
+      "source": {
+        "producer": null,
+        "monitor": null,
+        "requiresColumnLineage": true
+      },
+      "periodDays": 28,
+      "runs": 2400,
+      "datasets": 60,
+      "writers": 16,
+      "reportReaders": 4,
+      "transitHandoffs": 240,
+      "lockSampleSeconds": 0.05,
+      "limits": {
+        "maxEventBytes": 2097152
+      },
+      "retention": {
+        "rawSubmissionDays": 30,
+        "normalizedEvidenceDays": 395
+      },
+      "budgets": {
+        "ingestP95Milliseconds": 1000,
+        "reportP95Milliseconds": 2000,
+        "projectionCatchupSeconds": 60,
+        "transitCatchupSeconds": 60
+      }
+    }
   }
 }

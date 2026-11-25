@@ -60,7 +60,7 @@ def _revisions(report, report_id, prior):
 
 
 def issue_report(store, actor, request, default_environment):
-    scope = report_slice(store, request, default_environment)
+    scope = report_slice(store, request, default_environment, issuing=True)
     series = stable_key("report-series", scope.rule_version, _canonical(scope.settings), _canonical(scope.request))
     lock_id = int.from_bytes(bytes.fromhex(series)[:8], "big", signed=True)
 

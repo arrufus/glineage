@@ -126,7 +126,7 @@ Before handing off to the next phase, add a dated delivery and verification entr
 
 **Verified.** All 214 tests passed against PostgreSQL 16.14 with 90% line coverage. The service checks passed, and the compatibility checks passed on the rebuilt image, including live Airflow, Marquez 0.50.0, backup and restore, and the reference workload with 48 transit handoffs.
 
-**Open release gates.** The pilot owner must confirm a representative source, workload, retention policy and acceptance targets before pilot validation. Public distribution requires the canonical facet schema host and publication destination. The locally qualified candidate uses the existing immutable draft schema identity.
+**Open release gates.** The pilot owner must confirm a representative source, workload, retention policy and acceptance targets before pilot validation. Public distribution requires the canonical facet schema host and publication destination. The locally qualified candidate uses the existing immutable draft schema identity. The [Phase 2 plan](GLineage%20Phase%202%20Plan.md) carries these gates forward: M6 settled the schema host and proposed pilot targets, and M11 validates the pilot.
 
 ## Acceptance traceability
 

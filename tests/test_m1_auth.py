@@ -63,7 +63,7 @@ def test_issuer_token_enforces_signing_key_and_algorithm(issuer, failure):
 
 
 def test_local_credentials_require_an_explicit_opt_in(tmp_path, monkeypatch):
-    from glineage.api import from_env
+    from glineage.api import ConfigurationError, from_env
 
     auth_file = tmp_path / "auth.json"
     auth_file.write_text('{"mode":"development","principals":{"reader":{"permissions":["graph:read"]}},'
@@ -71,7 +71,7 @@ def test_local_credentials_require_an_explicit_opt_in(tmp_path, monkeypatch):
     monkeypatch.setenv("GLINEAGE_DSN", "postgresql://example.invalid/test")
     monkeypatch.setenv("GLINEAGE_AUTH_FILE", str(auth_file))
     monkeypatch.delenv("GLINEAGE_ENABLE_DEV_TOKENS", raising=False)
-    with pytest.raises(RuntimeError, match="GLINEAGE_ENABLE_DEV_TOKENS"):
+    with pytest.raises(ConfigurationError, match="GLINEAGE_ENABLE_DEV_TOKENS"):
         from_env()
 
 

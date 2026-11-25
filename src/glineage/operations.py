@@ -28,6 +28,14 @@ def status(store, health=None):
         ).fetchone()
         scopes = load_coverage(cursor, checkpoint, now, load_aliases(cursor, checkpoint))
         generation = cursor.execute("SELECT generation FROM projection_checkpoint WHERE singleton").fetchone()["generation"]
+        # A late_delivery invalidation names the checkpoint it contradicts: the monitor attested before every
+        # eligible delivery had a durable receipt.
+        invalidations = {}
+        for row in cursor.execute(
+            """SELECT scope_id, data ->> 'code' AS code, count(*) AS total FROM projection_coverage_notice
+                WHERE position <= %s GROUP BY scope_id, data ->> 'code' ORDER BY scope_id, code""", (checkpoint,),
+        ):
+            invalidations.setdefault(row["scope_id"], {})[row["code"]] = row["total"]
     result = {
         "service": "GLineage", "version": version("glineage"), "observedAt": now.isoformat(),
         "ledgerCheckpoint": head["position"], "projectedCheckpoint": checkpoint,
@@ -36,7 +44,8 @@ def status(store, health=None):
         "monitoring": [
             {"scopeId": scope.id, "sourceId": scope.source, "endpointId": scope.endpoint,
              "status": "live" if scope.active(now) else "silent" if scope.effective(now) else "inactive",
-             "latestSignal": scope.latest_signal.isoformat() if scope.latest_signal else None}
+             "latestSignal": scope.latest_signal.isoformat() if scope.latest_signal else None,
+             "invalidations": invalidations.get(scope.id, {})}
             for scope in scopes.values()
         ],
     }

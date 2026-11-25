@@ -19,7 +19,7 @@ For manual commands, start Uvicorn with the development auth file you intend to 
 
 Give the principal `agreement:write` and set `partyIds` in the auth file. A principal belonging to either endpoint's party can propose terms. The provider's party controls activation, amendment, suspension, termination and contract supersession. Grant `registry:write` for endpoint and source setup, `report:issue` for publication, and `graph:read` for agreement history and report contents. Grants can be assigned independently.
 
-Save the proposal as `proposal.json`.
+Save the proposal as `proposal.json`. The same file is in [examples/proposal.json](../examples/proposal.json).
 
 ```json
 {
@@ -39,7 +39,7 @@ Save the proposal as `proposal.json`.
 }
 ```
 
-Save the corresponding activation as `activation.json`.
+Save the corresponding activation as `activation.json`, as in [examples/activation.json](../examples/activation.json).
 
 ```json
 {
@@ -50,9 +50,9 @@ Save the corresponding activation as `activation.json`.
 }
 ```
 
-If you omit `effectiveAt`, activation uses the server's receipt time. Subsequent amendments activate a proposed successor and name `expectedPredecessorRevisionId`. An authorized retry with identical content reuses the original receipt and revision ID. Use the same command ID for CI retries.
+If you omit `effectiveAt`, activation uses the server's receipt time. An activation may be backdated but never take effect after its receipt; schedule a later start with `validFrom`, and the revision shows as `scheduled` until then. Subsequent amendments activate a proposed successor and name `expectedPredecessorRevisionId`. An authorized retry with identical content reuses the original receipt and revision ID. Use the same command ID for CI retries.
 
-On loopback, pass the same development auth file that Uvicorn loaded and select a principal. This example assumes `crm-provider` belongs to `crm-team` and has `agreement:write`. A separate `reader` has `graph:read`.
+On loopback (`127.0.0.1`, `::1` or `localhost`), pass the same development auth file that Uvicorn loaded and select a principal. [examples/local-auth.json](../examples/local-auth.json) shows the layout; its placeholder tokens are rejected until you replace them with generated values. This example assumes `crm-provider` belongs to `crm-team` and has `agreement:write`. A separate `reader` has `graph:read`.
 
 ```sh
 uv run --locked glineage --auth-file local-auth.json --principal crm-provider agreement propose proposal.json

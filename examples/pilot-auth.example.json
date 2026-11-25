@@ -1,0 +1,16 @@
+{
+  "mode": "jwt",
+  "issuer": "REPLACE with the enterprise issuer URL, exactly as tokens carry it in iss",
+  "audience": "REPLACE with the audience registered for GLineage",
+  "jwks": {"keys": []},
+  "principals": {
+    "REPLACE with the producer client subject": {"permissions": ["ingest:write"], "sourceId": "pilot-source"},
+    "REPLACE with the monitor client subject": {"permissions": ["coverage:write"], "sourceId": "pilot-source"},
+    "REPLACE with the operator subject": {
+      "permissions": ["registry:write", "diagnostics:read", "operator:read", "evidence:correct", "evidence:retain", "projection:rebuild"]
+    },
+    "REPLACE with the provider steward subject": {"permissions": ["agreement:write", "graph:read"], "partyIds": ["REPLACE with the provider party"]},
+    "REPLACE with the report issuer subject": {"permissions": ["report:issue", "graph:read"]},
+    "REPLACE with the reader subject": {"permissions": ["graph:read"]}
+  }
+}

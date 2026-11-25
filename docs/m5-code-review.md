@@ -14,6 +14,8 @@ The core design holds up. The ledger head lock gives a contiguous committed pref
 
 C1, H1 and M1 to M6 are fixed, with regression tests in [test_review_fixes.py](../tests/test_review_fixes.py). The low findings L1 to L9 remain open, as does the transit path-enumeration risk noted under H1.
 
+**Update · 25 November 2026.** Phase 2 M6 closed L1 to L9 and bounded transit path enumeration, with regression tests in [test_m6_readiness.py](../tests/test_m6_readiness.py). The [M6 guide](m6-pilot-readiness.md#review-findings-closed) lists each fix and its behaviour change.
+
 | ID | Fix | Main changes |
 | --- | --- | --- |
 | C1 | Admission rejects JSON nested more than 64 levels and event times finer than nanoseconds with `422 unsupported_value`. Schema projection is iterative and stops at 32 levels. A run that still cannot be projected becomes a `run_projection_failed` diagnostic while projection continues. Startup no longer waits for projection; `/readyz` returns `503 projection_failing` after three failed batches, and `operator status` reports the projector. | `contracts.py`, `deliveries.py`, `projection.py`, `api.py`, `operations.py` |

@@ -7,6 +7,11 @@ from .deliveries import Dataset, Delivery
 from .models import stable_key
 
 
+# Uncorrelated handoffs link every candidate in the transit window, so inferred paths multiply at each hop.
+# Each final delivery explores at most this many inferred path steps. Confirmed steps are never limited.
+INFERRED_STEP_LIMIT = 1024
+
+
 @dataclass
 class Leg:
     delivery: Delivery
@@ -193,17 +198,24 @@ def derive(deliveries, window, emit):
         leg = transit[index]
         emit(leg.delivery, "transit_cycle", leg.origin, leg.form)
 
-    for index, leg in enumerate(transit):
-        if leg.consumer.get("transit"):
+    for index, final in enumerate(transit):
+        if final.consumer.get("transit"):
             if index not in linked:
-                emit(leg.delivery, "transit_output_unmatched", leg.form)
+                emit(final.delivery, "transit_output_unmatched", final.form)
             continue
         stack = [(index, (), frozenset(), frozenset())]
+        inferred_steps, truncated = 0, False
         while stack:
             step, suffix, passages, reasons = stack.pop()
             leg = transit[step]
             if not leg.typed:
                 reasons = reasons | {"transit_pair_untyped"}
+            if reasons:
+                # A path with any inferred step stays inferred, so the limit never drops confirmed movement.
+                if inferred_steps >= INFERRED_STEP_LIMIT:
+                    truncated = True
+                    continue
+                inferred_steps += 1
             path = (leg, *suffix)
             if not leg.provider.get("transit"):
                 if leg.provider["endpointId"] != path[-1].consumer["endpointId"]:
@@ -216,6 +228,9 @@ def derive(deliveries, window, emit):
             if reason:
                 reasons = reasons | {reason}
             stack.extend((item, path, passages | {leg.input_passage}, reasons) for item in reversed(earlier))
+        if truncated:
+            datasets = (final.origin,) if final.origin is final.form else (final.origin, final.form)
+            emit(final.delivery, "transit_path_limit", *datasets, inferredStepLimit=INFERRED_STEP_LIMIT)
 
 
 def _attributable_counts(movements):

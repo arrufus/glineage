@@ -14,8 +14,8 @@ jobs:
     env:
       GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55432/glineage
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: '0.9.27'
       - run: uv sync --locked --extra server
@@ -23,6 +23,7 @@ jobs:
       - run: uv pip install --python .venv/bin/python --no-deps --reinstall dist/glineage-*.whl
       - run: docker compose up -d --wait postgres
       - run: .venv/bin/python -m pytest -ra
+      - run: .venv/bin/python tools/publish_schemas.py build --out "$RUNNER_TEMP/schema-site"
       - run: .venv/bin/python tools/check_m1.py
       - run: .venv/bin/python tools/check_m2.py
       - run: .venv/bin/python tools/check_m3.py
@@ -39,8 +40,8 @@ jobs:
       GLINEAGE_TEST_IMAGE: glineage:0.1.0rc1
       GLINEAGE_TEST_NETWORK: glineage-release_default
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           version: '0.9.27'
       - run: uv sync --locked --extra server
@@ -62,7 +63,7 @@ jobs:
       - run: >-
           .venv/bin/python tools/measure_m5.py --project glineage-release
           --results "$RUNNER_TEMP/reference-results.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: glineage-qualification
           path: |

@@ -165,8 +165,9 @@ def _token(args, url):
     else:
         if args.auth_file is None or not args.principal:
             raise ValueError("Use --auth-file and --principal together")
-        if url.hostname not in ("127.0.0.1", "::1"):
-            raise ValueError("Development auth files require a loopback URL such as http://127.0.0.1:8000")
+        if url.hostname not in ("127.0.0.1", "::1", "localhost"):
+            raise ValueError("Development auth files hold local credentials, so they are sent only to a loopback URL "
+                             "such as http://127.0.0.1:8000 or http://localhost:8000")
         config = json.loads(args.auth_file.read_text(encoding="utf-8"))
         if not isinstance(config, dict) or config.get("mode") != "development":
             raise ValueError("Expected a development auth file")

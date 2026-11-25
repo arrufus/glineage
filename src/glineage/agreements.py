@@ -161,7 +161,8 @@ class Revision:
         if start is not None:
             result["effectiveFrom"] = start.isoformat()
         if end is not None:
-            result["effectiveTo"] = end.isoformat()
+            # A revision closed before its validity started was never in effect: its interval is empty.
+            result["effectiveTo"] = max(start, end).isoformat() if start is not None else end.isoformat()
         if self.active(at):
             result["status"] = "active"
         elif end is not None and end <= at:
@@ -171,6 +172,8 @@ class Revision:
                 result["status"] = latest["status"]
             else:
                 result["status"] = "expired"
+        elif start is not None and at < start:
+            result["status"] = "scheduled"
         return result
 
 
@@ -299,11 +302,21 @@ def persist_command(cursor, checkpoint, receipt, actor, parties, kind, data, rev
         activated = [item for item in revisions if "activation" in item.data]
         predecessor = max(activated, key=lambda item: item.data["activation"]["checkpoint"], default=None)
         event = {**provenance, "effectiveAt": data.get("effectiveAt", receipt["receivedAt"])}
+        effective_at = Instant.parse(event["effectiveAt"])
         if kind in ("activate_agreement", "amend_agreement"):
+            # Activation takes effect at receipt or earlier. A later start belongs in the revision's validFrom.
+            if effective_at > Instant.parse(receipt["receivedAt"]):
+                raise ServiceError(422, "future_effective_time",
+                                   "Activation cannot take effect after its receipt time. Use validFrom to schedule a revision",
+                                   path="/data/effectiveAt")
             changes = _activate(cursor, checkpoint, kind, data, revision, predecessor, event)
         else:
             if "activation" not in revision.data:
                 raise ServiceError(409, "agreement_not_activated", "Transition requires an activated revision")
+            if effective_at < Instant.parse(revision.data["activation"]["effectiveAt"]):
+                raise ServiceError(422, "invalid_closure_time",
+                                   "A suspension or termination cannot take effect before the revision's activation",
+                                   path="/data/effectiveAt")
             status = "suspended" if kind == "suspend_agreement" else "terminated"
             closure = {**event, "status": status}
             closures = revision.data.get("closures", [])

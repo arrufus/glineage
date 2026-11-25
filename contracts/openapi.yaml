@@ -31,12 +31,24 @@ paths:
                   status: { enum: [starting, projection_failing] }
                   lastError: { type: string }
                   failingSince: { type: string, format: date-time }
-  /spec/facets/0-1-0/GLineageFacets.json:
+  /spec/facets/0-2-0/GLineageFacets.json:
     get:
       operationId: readFacetSchema
       security: []
       responses:
-        '200': { description: The immutable packaged GLineage facet schema. }
+        '200':
+          description: >-
+            The current GLineage facet schema. Its canonical identity is
+            https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json and its content is immutable.
+  /spec/facets/0-1-0/GLineageFacets.json:
+    get:
+      operationId: readDraftFacetSchema
+      security: []
+      responses:
+        '200':
+          description: >-
+            The immutable draft facet schema, under the placeholder identity schemas.glineage.example. Ingest accepts
+            it through the 0.2.x releases because events already in ledgers carry it.
   /spec/2-0-2/OpenLineage.json:
     get:
       operationId: readOpenLineageSchema
@@ -400,7 +412,9 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Receipt' }
     Error:
-      description: Machine-readable error, with a receipt ID when durably recorded.
+      description: >-
+        Machine-readable error, with a receipt ID when durably recorded. An unexpected failure returns 500 with the
+        code internal_error, on any route.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -459,13 +473,20 @@ components:
           type: array
           items:
             type: object
-            required: [scopeId, sourceId, endpointId, status, latestSignal]
+            required: [scopeId, sourceId, endpointId, status, latestSignal, invalidations]
             properties:
               scopeId: { type: string }
               sourceId: { type: string }
               endpointId: { type: string }
               status: { enum: [live, silent, inactive] }
               latestSignal: { type: [string, 'null'], format: date-time }
+              invalidations:
+                description: >-
+                  Projected coverage invalidations for the scope, counted by code. A late_delivery names the
+                  checkpoint it contradicts, so a monitor that attests only after durable receipts has none.
+                type: object
+                additionalProperties: { type: integer, minimum: 1 }
+                propertyNames: { enum: [late_delivery, in_scope_rejection, run_conflict] }
     CheckpointPosition:
       type: integer
       minimum: 0
@@ -784,7 +805,11 @@ components:
         revisionId: { type: string }
         providerId: { type: string }
         consumerId: { type: string }
-        status: { enum: [proposed, active, suspended, expired, terminated, superseded] }
+        status:
+          description: >-
+            Status at the request time. A scheduled revision is activated but its validity starts later. A revision
+            closed before its validity started reports an empty interval, with effectiveTo equal to effectiveFrom.
+          enum: [proposed, scheduled, active, suspended, expired, terminated, superseded]
         receivedAt: { type: string, format: date-time }
         effectiveFrom: { type: string, format: date-time }
         effectiveTo: { type: string, format: date-time }
@@ -941,6 +966,11 @@ components:
       type: object
       required: [reportEnd, checkpoint, ruleVersion, request, settings, coverage, rows]
       properties:
+        provisional:
+          const: true
+          description: >-
+            Present on a preview whose report end is later than the request time. Evidence for that interval can
+            still arrive, so such a report cannot be issued.
         reportId: { type: string, format: uuid }
         issuedAt: { type: string, format: date-time }
         reportEnd: { type: string, format: date-time }

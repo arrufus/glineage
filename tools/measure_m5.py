@@ -1,4 +1,9 @@
-"""Measure the packaged service against a configurable reference workload."""
+"""Measure the packaged service against a named workload profile.
+
+`conformance/reference-workload.json` holds the profiles. `local-reference` qualifies the package locally and in CI.
+`pilot` encodes the pilot owner's targets: until its status is `agreed`, a run reports its measurements but never
+qualifies the pilot.
+"""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +24,26 @@ import psycopg
 from check_m5 import EMITTER, LINEAGE, Project, ROOT, headers_by_role, require
 from glineage.quickstart import JOB, SOURCE
 from glineage.sdk import run_event, share_facet
+
+
+QUALIFYING_STATUSES = ("reference", "agreed")
+
+
+def load_profile(path, name):
+    """Return one workload profile with its name, from a version 2 profile set or a version 1 single profile."""
+    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    if document.get("version") == 1:
+        if name not in (None, document["profile"]):
+            raise ValueError(f"{path} holds only the {document['profile']} profile")
+        return {"status": "reference", **document}
+    if document.get("version") != 2 or name not in document.get("profiles", {}):
+        raise ValueError(f"{path} has no workload profile named {name}")
+    profile = document["profiles"][name]
+    if profile.get("status") not in ("reference", "proposed", "agreed"):
+        raise ValueError(f"Profile {name} needs a status of reference, proposed or agreed")
+    if profile["status"] == "agreed" and not (profile.get("decision") or {}).get("agreedAt"):
+        raise ValueError(f"Agreed profile {name} must record when the pilot owner agreed it")
+    return {"profile": name, **profile}
 
 
 def _write(client, path, headers, body):
@@ -264,6 +289,8 @@ def measure(project, dsn, profile):
         and catchup <= catchup_budget and final["projectionLag"] == 0
         and transit_catchup <= budgets.get("transitCatchupSeconds", catchup_budget)
     )
+    result["targetStatus"] = profile["status"]
+    result["qualifies"] = result["withinReferenceBudgets"] and profile["status"] in QUALIFYING_STATUSES
     return result
 
 
@@ -271,16 +298,24 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, help="Name of the disposable Compose project")
     parser.add_argument("--port", type=int, default=int(os.environ.get("GLINEAGE_QUICKSTART_PORT", "8088")))
-    parser.add_argument("--profile", type=Path, default=ROOT / "conformance/reference-workload.json")
+    parser.add_argument("--profile", type=Path, default=ROOT / "conformance/reference-workload.json",
+                        help="Workload profile file")
+    parser.add_argument("--profile-name", default="local-reference", help="Profile to run from the file")
     parser.add_argument("--results", type=Path)
     options = parser.parse_args()
     dsn = os.environ.get("GLINEAGE_TEST_DSN")
     if not dsn:
         parser.error("Set GLINEAGE_TEST_DSN to the disposable quickstart database")
-    result = measure(Project(options.project, options.port), dsn, json.loads(options.profile.read_text()))
+    try:
+        selected = load_profile(options.profile, options.profile_name)
+    except (OSError, ValueError, KeyError) as error:
+        parser.error(str(error))
+    result = measure(Project(options.project, options.port), dsn, selected)
     output = json.dumps(result, indent=2, sort_keys=True) + "\n"
     if options.results:
         options.results.write_text(output)
     print(output, end="")
     if not result["withinReferenceBudgets"]:
-        parser.exit(1, "The reference workload exceeded its budget\n")
+        parser.exit(1, f"The {selected['profile']} workload exceeded its budget\n")
+    if not result["qualifies"]:
+        parser.exit(1, f"The {selected['profile']} targets are {selected['status']}, not agreed, so this run cannot qualify the pilot\n")

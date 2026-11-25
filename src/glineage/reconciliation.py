@@ -3,7 +3,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
-from uuid import UUID
 
 from .agreements import contract_key, load_revisions, permits_contract, project_revision
 from .aliases import canonical, load_aliases
@@ -18,7 +17,6 @@ FINDING_ORDER = (
     "dormant_agreement", "unverified_agreement", "governed_flow",
 )
 _DEFAULT_LOOKBACK = 604_800
-_UPDATE_ORDER = {"START": 0, "OTHER": 1, "RUNNING": 2, "COMPLETE": 3}
 
 
 @dataclass(frozen=True)
@@ -28,6 +26,7 @@ class ReportSlice:
     lookback: int | None
     minimum: int | None
     settings: dict
+    provisional: bool = False
     rule_version: str = "mvp-draft-4"
 
     @property
@@ -38,20 +37,25 @@ class ReportSlice:
         return values
 
 
-def report_slice(store, request, default_environment):
-    requested_end = request.reportEnd if request.reportEnd is not None else store.clock().isoformat()
+def report_slice(store, request, default_environment, *, issuing=False):
+    now = Instant.parse(store.clock().isoformat())
     try:
-        end = Instant.parse(requested_end)
+        end = Instant.parse(request.reportEnd) if request.reportEnd is not None else now
         if request.lookbackSeconds is not None:
             if end.minus(request.lookbackSeconds) < EARLIEST:
                 raise ValueError("Window starts before the earliest representable UTC date")
     except (ValueError, OverflowError, OSError) as error:
         raise ServiceError(422, "invalid_report_window", "The requested report window is outside the supported UTC date range") from error
+    # Evidence for a time that has not happened yet can still arrive, so such a report is never immutable.
+    if end > now and issuing:
+        raise ServiceError(422, "future_report_end", "A report can be issued only for a report end at or before the request time",
+                           path="/reportEnd")
     settings = {
         "defaultEnvironment": default_environment, "defaultLookbackSeconds": _DEFAULT_LOOKBACK,
         **store.report_settings,
     }
-    return ReportSlice(end, request.environment or default_environment, request.lookbackSeconds, request.minCheckpoint, settings)
+    return ReportSlice(end, request.environment or default_environment, request.lookbackSeconds, request.minCheckpoint, settings,
+                       provisional=end > now)
 
 
 def _authority(revisions, at):
@@ -139,45 +143,6 @@ def _declared_edges(cursor, active, end, environments, environment):
     return edges, unmatched
 
 
-def _event_evidence(cursor, receipt_ids, checkpoint):
-    if not receipt_ids:
-        return {}
-    documents = cursor.execute(
-        """
-        SELECT r.id, a.event_type, a.event_second, a.event_fraction, e.position, e.payload
-          FROM receipt r JOIN accepted_event a USING (position) JOIN ledger_entry e USING (position)
-         WHERE r.id = ANY(%s) AND e.position <= %s
-        """,
-        ([UUID(receipt_id) for receipt_id in receipt_ids], checkpoint),
-    ).fetchall()
-    return {str(item["id"]): item for item in documents}
-
-
-def _reported_facets(observation, edge, evidence):
-    provider, consumer, namespace, name = edge
-    records = [evidence[key] for key in observation["receipts"] if key in evidence]
-    records.sort(key=lambda record: (record["event_second"], record["event_fraction"],
-                                     _UPDATE_ORDER.get(record["event_type"], 3), record["position"]))
-    claim = None
-    purpose = None
-    for record in records:
-        payload = record["payload"]
-        direction = "inputs" if payload["admission"]["jobEndpoint"]["endpointId"] == consumer else "outputs"
-        container = "inputFacets" if direction == "inputs" else "outputFacets"
-        for dataset in payload["event"].get(direction, []):
-            if (dataset["namespace"], dataset["name"]) != (namespace, name):
-                continue
-            facets = dataset.get(container) or {}
-            if "glineage_agreement" in facets:
-                declared = facets["glineage_agreement"]
-                claim = {"agreementId": declared["agreementId"], "receiptId": str(record["id"])}
-                if "contract" in declared:
-                    claim["contract"] = declared["contract"]
-            if "glineage_share" in facets:
-                purpose = facets["glineage_share"].get("purpose")
-    return claim, purpose
-
-
 def _authority_changes(periods, revisions):
     changes = []
     effective = [revision for revision in revisions
@@ -197,16 +162,12 @@ def _authority_changes(periods, revisions):
     return changes
 
 
-def _assessed_observation(row, edge, revisions, evidence):
+def _assessed_observation(row, revisions):
     data = row["data"]
     instant = Instant(row["event_second"], row["event_fraction"])
     covering, previous = _authority(revisions, instant)
-    if "deliveredForms" in data:
-        claims = data.get("claims", [])
-        purposes = data.get("reportedPurposes", [])
-    else:
-        claim, purpose = _reported_facets(data, edge, evidence)
-        claims, purposes = [claim] if claim else [], [purpose] if purpose else []
+    claims = data.get("claims", [])
+    purposes = data.get("reportedPurposes", [])
     result = {
         "eventTime": data["eventTime"], "receivedAt": data["receivedAt"], "runId": data["runId"],
         "sourceId": data["sourceId"], "evidenceReceipts": data["receipts"],
@@ -310,7 +271,7 @@ def _edge_at(edge, environments):
     return {**edge_document(edge), "providerEnvironment": environments[edge[0]], "consumerEnvironment": environments[edge[1]]}
 
 
-def _row(edge, observed, inferred, revisions, scope, environments, evidence, superseded, scopes, declared):
+def _row(edge, observed, inferred, revisions, scope, environments, superseded, scopes, declared):
     provider, _, namespace, name = edge
     current, previous = _authority(revisions, scope.end)
     duration = cadence_window(current or previous, scope.settings)
@@ -321,7 +282,7 @@ def _row(edge, observed, inferred, revisions, scope, environments, evidence, sup
     context = [monitor for monitor in scopes.values() if monitor.matches(edge)]
     coverage = edge_completeness(context, edge, scope.end, duration)
     inactive_since = max(coverage.window_start, current.interval[0]) if current else scope.end
-    assessed = [_assessed_observation(raw, edge, revisions, evidence) for raw in in_window]
+    assessed = [_assessed_observation(raw, revisions) for raw in in_window]
     findings = {}
     for code, field, value, reason in (
         ("claim_mismatch", "claimStatus", "mismatch", "The emitter claim does not match effective agreement authority"),
@@ -343,7 +304,7 @@ def _row(edge, observed, inferred, revisions, scope, environments, evidence, sup
             if current and revision.identity == current.identity and at >= inactive_since:
                 recent = True
                 if at < start:
-                    recent_outside.append(_assessed_observation(raw, edge, revisions, evidence))
+                    recent_outside.append(_assessed_observation(raw, revisions))
     cadence, volume = evaluate_checks(qualified, start, current, edge, context, scope.settings)
     drifts = [(check, observation) for check, observation in cadence + volume if check["status"] == "drift"]
     if drifts:
@@ -412,8 +373,6 @@ def evaluate(store, scope):
         declared, unmatched = _declared_edges(cursor, active, scope.end, environments, scope.environment)
         scopes = load_coverage(cursor, checkpoint, scope.end, aliases)
         observations = _observations(cursor, scope, _horizon(scope, revisions, scopes))
-        evidence = _event_evidence(cursor, {part for row in observations if "deliveredForms" not in row["data"]
-                                           for part in row["data"]["receipts"]}, checkpoint)
         superseded = {}
         for row in cursor.execute(
             "SELECT data FROM contract_supersession WHERE position <= %s ORDER BY position", (checkpoint,)
@@ -432,7 +391,7 @@ def evaluate(store, scope):
     rows, inferred_candidates, used_endpoints = [], [], set()
     for edge in sorted(declared | confirmed.keys() | inferred.keys()):
         matching = [revision for revision in by_endpoints[edge[:2]] if revision.matches(*edge[2:])]
-        row = _row(edge, confirmed.get(edge, []), inferred.get(edge, []), matching, scope, environments, evidence,
+        row = _row(edge, confirmed.get(edge, []), inferred.get(edge, []), matching, scope, environments,
                    superseded, scopes, edge in declared)
         if row:
             rows.append(row)
@@ -450,7 +409,9 @@ def evaluate(store, scope):
         return "silent" if monitors else "unobserved"
 
     edge_counts = coverage_counts(row["coverage"]["level"] for row in rows)
+    provisional = {"provisional": True} if scope.provisional else {}
     return {
+        **provisional,
         "reportEnd": scope.end.isoformat(), "checkpoint": checkpoint, "ruleVersion": scope.rule_version,
         "request": scope.request, "settings": {**scope.settings, "transitWindowSeconds": transit_window},
         "coverage": {

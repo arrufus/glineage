@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from math import isfinite
 import os
 from pathlib import Path
 from typing import Annotated, Literal
@@ -17,7 +18,7 @@ from starlette.responses import JSONResponse, Response
 
 from .agreements import AGREEMENT_MODELS
 from .auth import AuthConfig, Authenticator
-from .contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
+from .contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
 from .db import migrate
 from .models import (
     CoverageCommand, EventCorrection, Identifier, Instant, MAX_CHECKPOINT, REGISTRY_MODELS, RegistryCommand, ReportRequest,
@@ -165,6 +166,12 @@ def create_app(
             headers={"Retry-After": "1"},
         )
 
+    @app.exception_handler(Exception)
+    async def internal_error(_request, _error):
+        # Keep unexpected failures inside the error contract. The server still logs the exception.
+        return JSONResponse({"code": "internal_error", "message": "The service could not complete the request"},
+                            status_code=500)
+
     @app.get("/healthz")
     def health():
         return {"status": "ok"}
@@ -184,9 +191,12 @@ def create_app(
         return Response(document.read_bytes(), media_type="application/schema+json",
                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
-    @app.get(urlsplit(FACET_SCHEMA_URL).path)
-    def facet_schema():
-        return schema(SCHEMAS.joinpath("GLineageFacets-0-1-0.json"))
+    def facet_schema(resource):
+        return lambda: schema(resource)
+
+    # Every accepted facet schema version stays readable from the service, whatever host publishes its identity.
+    for version in FACET_SCHEMAS:
+        app.get(f"/spec/facets/{version}/GLineageFacets.json")(facet_schema(SCHEMAS.joinpath(f"GLineageFacets-{version}.json")))
 
     @app.get(urlsplit(OPENLINEAGE_SCHEMA["$id"]).path)
     def event_schema():
@@ -354,27 +364,55 @@ def create_app(
     return app
 
 
+class ConfigurationError(SystemExit):
+    """Stop startup with a one-line message instead of a traceback."""
+
+    def __init__(self, message):
+        super().__init__(f"glineage: {message}")
+
+
+def _setting(name, default, parse, valid, expected):
+    raw = os.environ.get(name, default)
+    try:
+        value = parse(raw.strip())
+    except ValueError:
+        value = None
+    if value is None or not valid(value):
+        raise ConfigurationError(f"{name} must be {expected}, not {raw!r}")
+    return value
+
+
 def from_env() -> FastAPI:
     dsn = os.environ.get("GLINEAGE_DSN")
     auth_file = os.environ.get("GLINEAGE_AUTH_FILE")
     if not dsn or not auth_file:
-        raise RuntimeError("Set GLINEAGE_DSN and GLINEAGE_AUTH_FILE before starting the service")
+        raise ConfigurationError("Set GLINEAGE_DSN and GLINEAGE_AUTH_FILE before starting the service")
     try:
         config = AuthConfig.model_validate_json(Path(auth_file).read_bytes())
         auth = Authenticator(config)
-    except (ValidationError, ValueError):
-        raise RuntimeError("Invalid GLineage authentication configuration") from None
+    except OSError as error:
+        raise ConfigurationError(f"Cannot read GLINEAGE_AUTH_FILE: {error.strerror or error}") from None
+    except ValidationError as error:
+        issue = error.errors(include_input=False)[0]
+        location = ".".join(str(part) for part in issue["loc"])
+        raise ConfigurationError(f"Invalid authentication configuration at {location or 'the top level'}: {issue['msg']}") from None
+    except ValueError as error:
+        raise ConfigurationError(f"Invalid authentication configuration: {error}") from None
     if config.mode == "development" and os.environ.get("GLINEAGE_ENABLE_DEV_TOKENS") != "1":
-        raise RuntimeError("Local development tokens require GLINEAGE_ENABLE_DEV_TOKENS=1")
-    return create_app(
-        dsn,
-        auth,
-        default_environment=os.environ.get("GLINEAGE_DEFAULT_ENVIRONMENT", "production"),
-        max_event_bytes=int(os.environ.get("GLINEAGE_MAX_EVENT_BYTES", str(_DEFAULT_MAX_BYTES))),
-        transit_window=int(os.environ.get("GLINEAGE_TRANSIT_WINDOW_SECONDS", "86400")),
-        heartbeat_seconds=int(os.environ.get("GLINEAGE_HEARTBEAT_SECONDS", "86400")),
-        cadence_tolerance=float(os.environ.get("GLINEAGE_CADENCE_TOLERANCE", "0.2")),
-        volume_tolerance=int(os.environ.get("GLINEAGE_VOLUME_TOLERANCE", "0")),
-        low_coverage_threshold=float(os.environ.get("GLINEAGE_LOW_COVERAGE_THRESHOLD", "0.8")),
-        pool_size=int(os.environ.get("GLINEAGE_DB_POOL_SIZE", str(_DEFAULT_POOL_SIZE))),
-    )
+        raise ConfigurationError("Local development tokens require GLINEAGE_ENABLE_DEV_TOKENS=1")
+    positive, ratio = "a positive integer", "a number from 0 to 1"
+    settings = {
+        "max_event_bytes": _setting("GLINEAGE_MAX_EVENT_BYTES", str(_DEFAULT_MAX_BYTES), int, lambda v: v > 0, positive),
+        "transit_window": _setting("GLINEAGE_TRANSIT_WINDOW_SECONDS", "86400", int, lambda v: 0 < v < 2**63, positive),
+        "heartbeat_seconds": _setting("GLINEAGE_HEARTBEAT_SECONDS", "86400", int, lambda v: v > 0, positive),
+        "cadence_tolerance": _setting("GLINEAGE_CADENCE_TOLERANCE", "0.2", float, lambda v: isfinite(v) and v >= 0,
+                                      "a finite, nonnegative number"),
+        "volume_tolerance": _setting("GLINEAGE_VOLUME_TOLERANCE", "0", int, lambda v: v >= 0, "a nonnegative integer"),
+        "low_coverage_threshold": _setting("GLINEAGE_LOW_COVERAGE_THRESHOLD", "0.8", float, lambda v: 0 <= v <= 1, ratio),
+        "pool_size": _setting("GLINEAGE_DB_POOL_SIZE", str(_DEFAULT_POOL_SIZE), int, lambda v: v >= 2, "an integer of at least 2"),
+    }
+    try:
+        environment = TypeAdapter(Identifier).validate_python(os.environ.get("GLINEAGE_DEFAULT_ENVIRONMENT", "production"))
+    except ValidationError:
+        raise ConfigurationError("GLINEAGE_DEFAULT_ENVIRONMENT must be a nonempty identifier") from None
+    return create_app(dsn, auth, default_environment=environment, **settings)

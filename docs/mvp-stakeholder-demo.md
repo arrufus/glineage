@@ -403,7 +403,7 @@ These are deliberate MVP boundaries:
 - Reader access covers the whole enterprise graph. Field-level read controls, SSO and read auditing follow the MVP.
 - Access enforcement, approval workflows, catalogues, contract parsing and cross-enterprise federation are out of scope. An ODCS contract adapter is the first post-MVP item.
 
-Some work remains open from the code review: nine low-severity findings, and a performance risk in transit paths whose deliveries lack delivery IDs.
+Some work remained open from the code review: nine low-severity findings, and a performance risk in transit paths whose deliveries lack delivery IDs. Phase 2 M6 closed both, as the [M6 guide](m6-pilot-readiness.md) records.
 
 The pilot needs these decisions:
 
@@ -411,5 +411,5 @@ The pilot needs these decisions:
 | --- | --- | --- |
 | A representative source, workload, retention policy and acceptance targets | Pilot owner | Pilot validation |
 | The pilot source and monitor that will attest completeness | Pilot owner and platform team | Pilot validation |
-| The canonical facet schema host, which replaces the placeholder `schemas.glineage.example`, and package names | Product owner | Public release |
+| The canonical facet schema host, which replaces the placeholder `schemas.glineage.example`, and package names. M6 chose `arrufus.github.io/glineage`; package names remain open. | Product owner | Public release |
 | Maintenance ownership and timing of the OpenLineage community review | Product owner | Public release |

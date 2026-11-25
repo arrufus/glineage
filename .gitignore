@@ -9,3 +9,6 @@ build/
 dist/
 .env
 .glineage-local/
+.DS_Store
+# Database archives contain raw submissions and must stay out of the repository.
+*.dump

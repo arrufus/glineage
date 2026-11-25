@@ -71,15 +71,16 @@ For another deployment, set `GLINEAGE_URL` to the service base URL and `GLINEAGE
 
 The sender limits queued and in-flight events together. A ticket reports queue pressure, validation failures, delivery failures, or the durable receipt. Retries send the same wire bytes. A failed or unresolved ticket is evidence for the monitor to investigate or register a gap. Set a bounded wait with `flush(timeout=...)` or `close(timeout=...)`. Post a checkpoint after the eligible deliveries have acknowledged receipts. Use the [M4 guide](m4-coverage.md) for the gap and repair commands.
 
-The GLineage facet schema is served at `/spec/facets/0-1-0/GLineageFacets.json`. The vendored OpenLineage 2.0.2 schema is served at `/spec/2-0-2/OpenLineage.json`. Both documents are included in the wheel and source archive. The candidate retains the draft facet identity `https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json`. Public distribution depends on a confirmed canonical schema host and versioned publication decision.
+The GLineage facet schema is served at `/spec/facets/0-1-0/GLineageFacets.json`. The vendored OpenLineage 2.0.2 schema is served at `/spec/2-0-2/OpenLineage.json`. Both documents are included in the wheel and source archive. The candidate retains the draft facet identity `https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json`. Public distribution depends on a confirmed canonical schema host and versioned publication decision. M6 added version `0-2-0` under the canonical host and keeps accepting this draft identity, as the [M6 guide](m6-pilot-readiness.md#facet-schema-identity) describes.
 
 ## Verify a backup and restore
 
-Create a custom-format archive from the local example.
+Create a custom-format archive from the local example. The archive holds raw submissions, so write it outside the project folder. The repository ignores `*.dump` files as a safeguard.
 
 ```sh
+BACKUP="$(mktemp -d)/glineage.dump"
 docker compose -f compose.quickstart.yaml -p glineage-quickstart exec -T postgres \
-  pg_dump -U glineage --no-owner --format=custom glineage > glineage.dump
+  pg_dump -U glineage --no-owner --format=custom glineage > "$BACKUP"
 ```
 
 Restore to a separate empty database. The following uses a separate database name within the example's PostgreSQL service.
@@ -89,7 +90,7 @@ docker compose -f compose.quickstart.yaml -p glineage-quickstart exec -T postgre
   createdb -U glineage glineage_restored
 
 docker compose -f compose.quickstart.yaml -p glineage-quickstart exec -T postgres \
-  pg_restore -U glineage --exit-on-error --no-owner --dbname=glineage_restored < glineage.dump
+  pg_restore -U glineage --exit-on-error --no-owner --dbname=glineage_restored < "$BACKUP"
 ```
 
 Start a separate GLineage instance against the restored database with the corresponding authentication and runtime settings. Retrieve a known report and its evidence by ID. Run `glineage operator rebuild` and check that `matchesActive` is true. The release check runs this sequence after raw reduction. Keep authentication configuration and credentials in the deployment's protected backup process. [PostgreSQL custom-format backup and restore](https://www.postgresql.org/docs/16/app-pgdump.html)
