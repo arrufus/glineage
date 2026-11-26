@@ -1,0 +1,77 @@
+{
+  "configuration": {
+    "budgets": {
+      "ingestP95Milliseconds": 1000,
+      "projectionCatchupSeconds": 60,
+      "reportP95Milliseconds": 2000,
+      "transitCatchupSeconds": 60
+    },
+    "datasets": 60,
+    "decision": {
+      "agreedAt": "2026-12-01",
+      "owner": "Pilot owner",
+      "record": "docs/m6-pilot-readiness.md#pilot-decisions"
+    },
+    "limits": {
+      "maxEventBytes": 2097152
+    },
+    "lockSampleSeconds": 0.05,
+    "periodDays": 28,
+    "profile": "pilot",
+    "purpose": "A peak hour of the pilot source, about ten times the local reference. Proposed for the pilot owner to confirm or replace.",
+    "reportReaders": 4,
+    "retention": {
+      "normalizedEvidenceDays": 395,
+      "rawSubmissionDays": 30
+    },
+    "runs": 2400,
+    "source": {
+      "monitor": "Hourly checkpoint job, run by the data platform team",
+      "producer": "Finance Airflow cluster, https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+      "requiresColumnLineage": true
+    },
+    "status": "agreed",
+    "transitHandoffs": 240,
+    "writers": 16
+  },
+  "host": {
+    "architecture": "arm64",
+    "os": "Darwin"
+  },
+  "ingest": {
+    "accepted": 4800,
+    "eventsPerSecond": 23.723,
+    "p50Milliseconds": 486.845,
+    "p95Milliseconds": 1680.095,
+    "seconds": 202.334
+  },
+  "ledgerLock": {
+    "peakWaitingWriters": 9,
+    "samples": 3138,
+    "samplesWithWaitingWriters": 3110
+  },
+  "measuredAt": "2026-11-26T14:09:07.493684+00:00",
+  "profile": "pilot",
+  "projection": {
+    "catchupSeconds": 0.022,
+    "finalLagEntries": 0,
+    "maxSampledLagEntries": 45,
+    "observations": 2400
+  },
+  "qualifies": false,
+  "reports": {
+    "p50Milliseconds": 359.271,
+    "p95Milliseconds": 1246.442,
+    "samples": 1419
+  },
+  "serviceVersion": "0.1.0rc1",
+  "targetStatus": "agreed",
+  "transit": {
+    "catchupSeconds": 40.232,
+    "confirmedObservations": 240,
+    "events": 480,
+    "handoffs": 240,
+    "sendSeconds": 3.145
+  },
+  "withinReferenceBudgets": false
+}

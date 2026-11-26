@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "pilot-endpoint-reporting",
+  "kind": "register_endpoint",
+  "data": {
+    "endpointId": "app://pilot-reporting",
+    "endpointType": "application",
+    "environment": "production",
+    "partyId": "pilot-consumer"
+  }
+}

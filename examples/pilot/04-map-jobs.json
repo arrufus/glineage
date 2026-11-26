@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "pilot-map-airflow-jobs",
+  "kind": "register_mapping",
+  "data": {
+    "entityKind": "job",
+    "namespace": "pilot-airflow",
+    "name": "*",
+    "endpointId": "app://pilot-reporting"
+  }
+}

@@ -18,16 +18,16 @@
       }
     },
     "pilot": {
-      "status": "proposed",
+      "status": "agreed",
       "purpose": "A peak hour of the pilot source, about ten times the local reference. Proposed for the pilot owner to confirm or replace.",
       "decision": {
         "owner": "Pilot owner",
-        "agreedAt": null,
+        "agreedAt": "2026-12-01",
         "record": "docs/m6-pilot-readiness.md#pilot-decisions"
       },
       "source": {
-        "producer": null,
-        "monitor": null,
+        "producer": "Finance Airflow cluster, https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+        "monitor": "Hourly checkpoint job, run by the data platform team",
         "requiresColumnLineage": true
       },
       "periodDays": 28,

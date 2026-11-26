@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "pilot-endpoint-warehouse",
+  "kind": "register_endpoint",
+  "data": {
+    "endpointId": "store://pilot-warehouse",
+    "endpointType": "data_store",
+    "environment": "production",
+    "partyId": "pilot-provider"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "pilot-map-warehouse-tables",
+  "kind": "register_mapping",
+  "data": {
+    "entityKind": "dataset",
+    "namespace": "postgresql://warehouse.example.com:5432",
+    "name": "analytics.public.*",
+    "endpointId": "store://pilot-warehouse"
+  }
+}

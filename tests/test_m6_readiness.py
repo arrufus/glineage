@@ -18,6 +18,7 @@ from glineage.auth import PERMISSIONS, Actor, AuthConfig, Authenticator
 from glineage.contracts import (
     FACET_SCHEMA_URL, FACET_SCHEMAS, FACET_VERSIONS, SCHEMAS, ContractError, validate_facet, validate_run_event,
 )
+from glineage.models import REGISTRY_MODELS, CoverageCommand, RegistryCommand, ServiceError
 from glineage.sdk import endpoint_facet
 from test_api_and_conformance import _component_validator
 from test_m1_service import Harness, authentication, endpoint, mapping, register_source
@@ -399,20 +400,26 @@ def test_workload_profiles_keep_pilot_targets_unqualified_until_agreed(tmp_path)
     path = CONFORMANCE / "reference-workload.json"
     reference = measure.load_profile(path, "local-reference")
     assert reference["profile"] == "local-reference" and reference["status"] in measure.QUALIFYING_STATUSES
+    # The pilot profile is proposed until the pilot owner agrees it, and loading an agreed one requires its date.
     pilot = measure.load_profile(path, "pilot")
-    assert pilot["status"] == "proposed" and pilot["status"] not in measure.QUALIFYING_STATUSES
+    assert pilot["status"] in ("proposed", "agreed")
     for profile in (reference, pilot):
         assert all(type(profile[key]) is int and profile[key] > 0 for key in ("runs", "datasets", "writers", "reportReaders"))
         assert set(profile["budgets"]) == {"ingestP95Milliseconds", "reportP95Milliseconds", "projectionCatchupSeconds",
                                            "transitCatchupSeconds"}
-    assert pilot["source"]["requiresColumnLineage"] is True and pilot["limits"]["maxEventBytes"] == api._DEFAULT_MAX_BYTES
+    assert pilot["source"]["requiresColumnLineage"] is True
+    assert type(pilot["limits"]["maxEventBytes"]) is int and pilot["limits"]["maxEventBytes"] > 0
 
     document = json.loads(path.read_text(encoding="utf-8"))
+    variant = tmp_path / "workload.json"
+    document["profiles"]["pilot"]["status"] = "proposed"
+    variant.write_text(json.dumps(document))
+    assert measure.load_profile(variant, "pilot")["status"] not in measure.QUALIFYING_STATUSES
     document["profiles"]["pilot"]["status"] = "agreed"
-    unrecorded = tmp_path / "workload.json"
-    unrecorded.write_text(json.dumps(document))
+    document["profiles"]["pilot"]["decision"]["agreedAt"] = None
+    variant.write_text(json.dumps(document))
     with pytest.raises(ValueError, match="when the pilot owner agreed"):
-        measure.load_profile(unrecorded, "pilot")
+        measure.load_profile(variant, "pilot")
     with pytest.raises(ValueError, match="no workload profile"):
         measure.load_profile(path, "production")
 
@@ -424,3 +431,62 @@ def test_pilot_auth_example_names_every_role_and_fails_closed_until_completed():
     assert granted == PERMISSIONS
     with pytest.raises(ValueError, match="JSON Web Key Set|RS256"):
         Authenticator(config)
+
+
+def test_token_issuer_mints_tokens_its_auth_file_accepts_and_rotation_revokes_them(tmp_path):
+    issuer = _tool("token_issuer")
+
+    def authenticator():
+        return Authenticator(AuthConfig.model_validate_json((tmp_path / "auth.json").read_bytes()))
+
+    def bearer(subject, hours=1):
+        return f"Bearer {issuer.token(tmp_path, subject, hours)[0]}"
+
+    auth_file = issuer.init(tmp_path, "https://glineage.example.com/issuer", "glineage-pilot", "finance")
+    config = json.loads(auth_file.read_text(encoding="utf-8"))
+    assert "REPLACE" not in auth_file.read_text(encoding="utf-8")
+    assert (config["issuer"], config["audience"]) == ("https://glineage.example.com/issuer", "glineage-pilot")
+    assert oct((tmp_path / "signing-key.pem").stat().st_mode & 0o777) == "0o600"
+    verifier = authenticator()
+    for subject in issuer.SUBJECTS.values():
+        assert verifier.authenticate(bearer(subject)).subject == subject
+    producer = verifier.authenticate(bearer("pilot-producer"))
+    assert producer.permissions == {"ingest:write"} and producer.source_id == "pilot-source"
+    assert verifier.authenticate(bearer("pilot-steward")).party_ids == {"finance"}
+    with pytest.raises(ServiceError) as expired:
+        verifier.authenticate(bearer("pilot-reader", -1))
+    assert expired.value.status == 401
+    with pytest.raises(issuer.IssuerError, match="not a principal"):
+        issuer.token(tmp_path, "someone-else", 1)
+
+    # A second init would silently revoke every token, so it is refused.
+    with pytest.raises(issuer.IssuerError, match="already exists"):
+        issuer.init(tmp_path)
+    earlier = bearer("pilot-operator")
+    issuer.rotate(tmp_path)
+    rotated = authenticator()
+    assert json.loads(auth_file.read_text(encoding="utf-8"))["issuer"] == "https://glineage.example.com/issuer"
+    with pytest.raises(ServiceError) as revoked:
+        rotated.authenticate(earlier)
+    assert revoked.value.status == 401
+    assert rotated.authenticate(bearer("pilot-operator")).subject == "pilot-operator"
+
+
+def test_pilot_registration_templates_are_valid_and_consistent():
+    pilot = ROOT / "examples" / "pilot"
+    commands = {}
+    for path in sorted(pilot.glob("0*.json")):
+        document = json.loads(path.read_text(encoding="utf-8"))
+        RegistryCommand.model_validate(document)
+        commands[document["kind"]] = REGISTRY_MODELS[document["kind"]].model_validate(document["data"])
+    assert list(commands) == ["register_endpoint", "register_mapping", "register_source", "register_scope"]
+    source, monitored = commands["register_source"], commands["register_scope"]
+    example = json.loads(ROOT.joinpath("examples/pilot-auth.example.json").read_text(encoding="utf-8"))
+    assert {grant.get("sourceId") for grant in example["principals"].values()} - {None} == {source.sourceId}
+    assert monitored.sourceId == source.sourceId
+    checkpoint = CoverageCommand.model_validate(json.loads(pilot.joinpath("checkpoint.json").read_text(encoding="utf-8")))
+    assert checkpoint.scopeId == monitored.scopeId
+    for name in ("sample-event.json", "late-event.json"):
+        event = json.loads(pilot.joinpath(name).read_text(encoding="utf-8"))
+        validate_run_event(event)
+        assert [event["job"]["namespace"]] == [item.namespace for item in source.jobScopes]

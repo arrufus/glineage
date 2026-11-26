@@ -73,7 +73,9 @@ M6, M7 and M10 can start together. M10's first increment works on the MVP's find
 
 **Progress, 25 November 2026.** Low-severity findings L1 to L9 are closed. Activation can no longer take effect after its receipt, and scheduled revisions show as `scheduled`. A report end in the future can be previewed, marked provisional, but not issued. Receipt times follow ledger order. Unexpected errors stay in the error contract, and startup validates settings and permission names. Transit derivation now bounds inferred path steps for each delivery and reports when the bound applies, and confirmed paths are never truncated. The product owner chose `https://arrufus.github.io/glineage/` as the canonical schema host. Facet schema `0-2-0` is current there, and ingest accepts the `0-1-0` draft identity throughout 0.2.x. Operator status counts the checkpoint contradictions behind each monitoring scope. A read-only readiness check and an issuer configuration template prepare the pilot deployment. The workload file holds a `pilot` profile with proposed targets, which cannot qualify the pilot until agreed.
 
-**Verified.** All 244 tests passed against PostgreSQL 16.14, 30 of them new, and `check_m1` to `check_m4` passed. [M6 pilot readiness guide](docs/m6-pilot-readiness.md)
+**Decision, 26 November 2026.** No enterprise token issuer is available while GLineage is experimental, so the pilot runs its own issuer, `tools/token_issuer.py`, in place of step 2's enterprise issuer. The service verifies its RS256 tokens as it would an enterprise issuer's, so moving to one later changes only the auth file.
+
+**Verified.** All 246 tests passed against PostgreSQL 16.14, 32 of them new, and `check_m1` to `check_m4` passed. The runbook's local deployment rehearsal ran as written. [M6 pilot readiness runbook](docs/m6-pilot-readiness.md)
 
 **Open.** The pilot owner has not yet confirmed the source, workload, retention and targets, so the pilot deployment has not started. Publishing the schema site needs GitHub Pages enabled for the private repository. Package names, the OpenLineage community review timing and the sustainability route remain open.
 

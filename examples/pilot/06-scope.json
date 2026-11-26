@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "commandId": "pilot-scope-warehouse-reads",
+  "kind": "register_scope",
+  "data": {
+    "scopeId": "pilot-warehouse-reads",
+    "sourceId": "pilot-source",
+    "endpointId": "store://pilot-warehouse",
+    "direction": "outbound",
+    "dataset": {"namespace": "postgresql://warehouse.example.com:5432", "name": "analytics.public.*"},
+    "allCounterparties": true,
+    "effectiveFrom": "2026-11-01T00:00:00Z"
+  }
+}

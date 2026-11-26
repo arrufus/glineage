@@ -1,0 +1,10 @@
+{
+  "eventTime": "2026-11-20T10:00:00Z",
+  "eventType": "COMPLETE",
+  "producer": "https://example.com/glineage-pilot-rehearsal",
+  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+  "run": {"runId": "019ab8a0-0000-7000-8000-000000000001"},
+  "job": {"namespace": "pilot-airflow", "name": "daily_orders.load_orders"},
+  "inputs": [{"namespace": "postgresql://warehouse.example.com:5432", "name": "analytics.public.orders"}],
+  "outputs": []
+}

@@ -1,98 +1,698 @@
-# M6 · Pilot readiness and release gates
+# M6 · Pilot readiness runbook
 
-**Status** Engineering complete, pilot decisions and publication open · 25 November 2026
+**Status** Engineering complete. Pilot decisions, deployment and schema publication are open · 26 November 2026
 
-M6 prepares GLineage for a pilot source. It closes the nine low-severity findings from the [M5 code review](m5-code-review.md), bounds transit path enumeration and moves the facet schemas to a canonical identity. It also adds the deployment material and checks an operator needs to connect a pilot. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m6--pilot-readiness-and-release-gates) defines the milestone.
+This runbook takes GLineage from the M6 build to a connected pilot source. Work through the parts in order. Each part says who does it, what must be in place first, the exact commands, and what you should see. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m6--pilot-readiness-and-release-gates) defines the milestone. [What M6 changed](#what-m6-changed) lists the code changes.
 
-| M6 step | State |
+| Part | Who | Can it run now? |
+| --- | --- | --- |
+| [1 · Agree the pilot targets](#part-1--agree-the-pilot-targets) | Pilot owner | No. The targets are proposals until the pilot owner agrees them. |
+| [2 · Rehearse the pilot workload](#part-2--rehearse-the-pilot-workload) | You | Yes. The pilot profile currently fails its budgets. |
+| [3 · Rehearse the deployment](#part-3--rehearse-the-deployment) | You | Yes, with a throwaway issuer |
+| [4 · Set up the token issuer](#part-4--set-up-the-token-issuer) | You | Yes |
+| [5 · Deploy the service](#part-5--deploy-the-service) | You | After part 4. On this machine it needs only Docker. |
+| [6 · Register the pilot](#part-6--register-the-pilot) | You | After part 5 |
+| [7 · Connect the producer and the monitor](#part-7--connect-the-producer-and-the-monitor) | Pilot source team | After part 6. It needs a monitor that the pilot source team provides. |
+| [8 · Confirm readiness](#part-8--confirm-readiness) | You | After part 7, then daily through the pilot |
+| [9 · Remove expired raw submissions](#part-9--remove-expired-raw-submissions) | You | Daily through the pilot |
+| [10 · Publish the facet schemas](#part-10--publish-the-facet-schemas) | Repository owner | No. It needs GitHub Pages enabled. |
+| [11 · Record the open decisions](#part-11--record-the-open-decisions) | Product owner | Open |
+
+## Before you start
+
+Run every command from the root of a GLineage checkout, on the commit you deploy. The readiness check compares the schemas the service serves with the files in your checkout, so a different commit fails it.
+
+| Tool | Needed for | Check |
+| --- | --- | --- |
+| Git checkout of this repository | All parts | `git log -1 --oneline` shows the commit you deploy |
+| uv 0.9 or later | All parts | `uv --version` |
+| Docker with Compose | Parts 2, 3 and 5 | `docker compose version` |
+| curl | Parts 3, 4 and 5 | `curl --version` |
+| GitHub CLI, signed in to the repository | Part 10 | `gh auth status` |
+
+If uv warns that `VIRTUAL_ENV` does not match the project environment, another virtual environment is active in your shell. The warning is harmless. Run `deactivate` to remove it.
+
+Every command block runs as written, except in two places that need details only you have: the [server route](#on-a-server) in part 5 and [Use an enterprise issuer instead](#use-an-enterprise-issuer-instead), which you skip unless an identity team gives you an issuer. There, text in angle brackets, such as `<db host>`, goes in a file you edit, not in a command. Replace the whole placeholder, brackets included. A check after each edit prints any placeholder you missed.
+
+Commands use these shell variables. Each part that needs them sets them.
+
+| Variable | Meaning |
 | --- | --- |
-| 1 · Record the pilot owner's decisions | Proposed. A `pilot` profile in the [reference workload](../conformance/reference-workload.json) holds proposed targets until the pilot owner agrees them. |
-| 2 · Deploy with the enterprise token issuer | Ready to deploy. [The example configuration](../examples/pilot-auth.example.json) and [the readiness check](../tools/check_pilot.py) are in place. Deployment waits on the pilot source. |
-| 3 · Publish the facet schemas as `0-2-0` | Schema defined, served and packaged. Publication on GitHub Pages needs Pages enabled for the repository. Package names are not yet reserved. |
-| 4 · Close L1 to L9 and bound transit paths | Done. |
-| 5 · OpenLineage community review and sustainability route | Open, with a recommendation below. |
+| `PILOT_DIR` | `~/glineage-pilot`, the folder for the pilot's signing key, auth file, tokens and command files. It is outside the repository. Part 3 uses a separate rehearsal folder. |
+| `GLINEAGE_URL` | The service's base URL. Part 5 writes it to `$PILOT_DIR/pilot.env`. The CLI and the readiness check read it. |
+| `GLINEAGE_OPERATOR_TOKEN` | A token for the operator subject |
+| `GLINEAGE_READER_TOKEN` | A token for the reader subject |
+| `GLINEAGE_PRODUCER_TOKEN` | A token for the producer subject |
+| `GLINEAGE_MONITOR_TOKEN` | A token for the monitor subject |
 
-## Pilot decisions
+The `glineage` CLI reads its token from `GLINEAGE_TOKEN`. Commands set it for the one call that needs it, as in `GLINEAGE_TOKEN="$GLINEAGE_OPERATOR_TOKEN" uv run --locked glineage operator status`.
 
-The pilot owner has not yet set the pilot's source, workload, retention or targets. The values below are proposals for the owner to confirm or replace. The pilot profile sits beside the local reference profile in [conformance/reference-workload.json](../conformance/reference-workload.json).
+## Part 1 · Agree the pilot targets
+
+**Who** The pilot owner decides. You record the decision.
+
+The pilot owner has not yet set the pilot's source, workload, retention or targets. Each value below is a proposal for the owner to confirm or replace. The same values are in the `pilot` profile of [conformance/reference-workload.json](../conformance/reference-workload.json), which part 2 measures.
+
+### Pilot decisions
 
 | Decision | Proposal | Basis |
 | --- | --- | --- |
 | Representative source | An Airflow or Spark deployment that already emits OpenLineage with the `columnLineage` facet | M8 needs column evidence. Without it, attribute checks stay unknown on most edges. |
-| Monitor | The source's own delegated monitor, attesting after durable receipts | The protocol in the [M4 guide](m4-coverage.md). Confirm it with the readiness check below. |
-| Pilot period | 28 days | Long enough to cover monthly cadences and one retention cycle. |
-| Peak workload | 2,400 runs over 60 datasets, 16 writers and 4 report readers, plus 240 transit handoffs | About ten times the local reference, which ingested 52 events per second on a laptop. |
-| Payload limit | 2 MiB per event (`GLINEAGE_MAX_EVENT_BYTES`) | The current default. |
-| Raw retention | 30 days | Raw bodies exist for diagnosis. Normalized evidence keeps every field the rules read. |
-| Normalized retention | 395 days | One audit year plus a month. |
-| Ingest latency | 95th percentile at or below 1 s | The local reference measured 358 ms. |
-| Report latency | 95th percentile at or below 2 s | The local reference measured 89 ms. Phase 2 adds browser page loads in M11. |
-| Projection and transit catch-up | Within 60 s of the end of a peak burst, with no lag left | The local reference caught up in under 1 s. |
+| Monitor | A monitor run by the pilot source team. It posts a checkpoint only after every delivery in the interval has a durable receipt. | The protocol in the [M4 guide](m4-coverage.md). Part 8 checks that it holds. |
+| Pilot period | 28 days | Long enough to cover monthly cadences and one raw retention cycle |
+| Peak workload | 2,400 runs over 60 datasets, 16 writers and 4 report readers, plus 240 transit handoffs | About ten times the local reference |
+| Payload limit | 2 MiB per event | The current default of `GLINEAGE_MAX_EVENT_BYTES` |
+| Raw retention | 30 days | Raw bodies exist for diagnosis. Normalized evidence keeps every field the rules read. Part 9 applies it. |
+| Normalized retention | 395 days | One audit year plus a month. GLineage has no command that removes normalized evidence, so nothing enforces this yet. |
+| Ingest latency | 95th percentile at or below 1 s | The local reference measured 86 ms on a laptop |
+| Report latency | 95th percentile at or below 2 s | The local reference measured 40 ms. Phase 2 adds browser page loads in M11. |
+| Projection and transit catch-up | Within 60 s of the end of a peak burst, with no lag left | The local reference's transit handoffs confirmed in 1.3 s |
 
-To record agreement, set the pilot profile's `status` to `agreed` and its `decision.agreedAt` to the date, and record any changed values in this table. Until then, `tools/measure_m5.py --profile-name pilot` reports its measurements but exits nonzero, so proposed targets can never pass as agreed ones.
+### Record the decision
 
-## Deploy with the enterprise token issuer
+1. Send the table above to the pilot owner. Ask them to confirm or replace each value. Also ask them to identify the producer, meaning the deployment whose events GLineage will receive, and the monitor, meaning the process that will post checkpoints and the team that runs it.
+2. When they agree, edit the `pilot` profile in `conformance/reference-workload.json`.
+   - Set `status` to `"agreed"`.
+   - Set `decision.agreedAt` to the date they agreed, such as `"2026-12-01"`.
+   - Set `source.producer` to the producer's deployment and the `producer` URI its OpenLineage events carry, such as `"Finance Airflow cluster, https://github.com/apache/airflow/tree/providers-openlineage/2.21.0"`.
+   - Set `source.monitor` to the monitor process and the team that runs it, such as `"Hourly checkpoint job, run by the data platform team"`.
+   - No tool reads these two fields. They record which source the targets were agreed for.
+   - Change any of `periodDays`, `runs`, `datasets`, `writers`, `reportReaders`, `transitHandoffs`, `limits`, `retention` or `budgets` that they changed.
+3. Update the table above to match, and commit both files together.
+4. Run part 2 again. It now exits 0 only when the measurements meet the agreed budgets.
 
-Start from [examples/pilot-auth.example.json](../examples/pilot-auth.example.json). It names one principal for each pilot role and fails validation until every placeholder is replaced, so it cannot start a service by accident.
+A profile with `status` set to `"agreed"` and no `decision.agreedAt` stops the measurement with `Agreed profile pilot must record when the pilot owner agreed it`.
 
-| Field | Value |
-| --- | --- |
-| `issuer` and `audience` | The exact `iss` and `aud` values in tokens the issuer mints for GLineage |
-| `jwks` | The issuer's public JSON Web Key Set. RS256 keys with unique key IDs are used. |
-| `principals` | One entry per token subject (`sub`), with its permissions, a `sourceId` for producers and monitors, and `partyIds` for stewards |
+## Part 2 · Rehearse the pilot workload
 
-The JWKS is read at startup. When the issuer rotates its signing keys, update the file and restart the service. Unknown permission names now stop startup rather than granting nothing. The permissions are `agreement:write`, `coverage:write`, `diagnostics:read`, `evidence:correct`, `evidence:retain`, `graph:read`, `ingest:write`, `operator:read`, `projection:rebuild`, `registry:write` and `report:issue`.
+**Who** You. **Needs** Docker, and nothing else listening on ports 8088 and 55450.
 
-Run the published image with these settings. Never set `GLINEAGE_ENABLE_DEV_TOKENS` in a pilot deployment.
+This measures the packaged service on your machine under the pilot profile's workload. It runs against a disposable quickstart stack, not the pilot database, so it shows whether the build can carry the load and not how the pilot's database will perform.
 
-| Variable | Pilot value |
-| --- | --- |
-| `GLINEAGE_DSN` | The pilot PostgreSQL 16 database |
-| `GLINEAGE_AUTH_FILE` | The mounted issuer configuration |
-| `GLINEAGE_DEFAULT_ENVIRONMENT` | The pilot source's environment, for example `production` |
-| `GLINEAGE_MAX_EVENT_BYTES` | `2097152`, or the agreed payload limit |
-| `GLINEAGE_TRANSIT_WINDOW_SECONDS` | `86400`. The first startup records it, and later startups refuse a different value. |
-| `GLINEAGE_DB_POOL_SIZE` | At least `reportReaders + writers`, for example `20` |
+1. Start a disposable quickstart stack.
 
-An invalid value stops startup with one line naming the variable, for example `glineage: GLINEAGE_DB_POOL_SIZE must be an integer of at least 2, not '1'`. `/healthz` reports the process and `/readyz` reports the database and projector. Schedule raw retention with `glineage operator reduce-raw --before <30 days ago>` under a principal holding `evidence:retain`.
+   ```sh
+   GLINEAGE_QUICKSTART_PROJECT=glineage-pilot-rehearsal ./quickstart
+   ```
 
-## Register the pilot and connect its transport
+   It ends with `GLineage is ready on http://127.0.0.1:8088/`.
 
-Register endpoints, mapping rules, the source binding and monitoring scopes with versioned command files, as in the [M2 guide](m2-agreements-reports.md) and [M4 guide](m4-coverage.md). Against the deployed service, set `GLINEAGE_URL` and `GLINEAGE_TOKEN` to a token for the operator subject. Keep the files in version control with stable command IDs, so that CI can reapply them and retries return the original receipts.
+2. Run the pilot profile.
 
-Point the pilot's existing OpenLineage HTTP transport at the service with the producer's token. For Airflow's provider, set the transport to:
+   ```sh
+   GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55450/glineage \
+     uv run --locked --extra server python tools/measure_m5.py --project glineage-pilot-rehearsal \
+     --profile-name pilot --results pilot-rehearsal.json
+   ```
 
-```json
-{"type": "http", "url": "https://GLINEAGE_HOST", "endpoint": "api/v1/lineage", "auth": {"type": "api_key", "apiKey": "PRODUCER_TOKEN"}}
-```
+3. Remove the stack and its data.
 
-The provider sends the key as a bearer token. Use the job namespace registered in the source's `jobScopes`.
+   ```sh
+   docker compose -f compose.quickstart.yaml -p glineage-pilot-rehearsal down --volumes
+   ```
 
-The monitor posts a checkpoint for an interval only after every eligible delivery in it has a durable receipt. A delivery that arrives later contradicts the checkpoint. GLineage records it as a `late_delivery` invalidation that names the checkpoint, and operator status now counts invalidations for each scope under `monitoring[].invalidations`. The count includes contradictions that have since been repaired.
+The measurement prints its results as JSON, writes them to `pilot-rehearsal.json` and sets its exit status as follows.
 
-## Confirm readiness
+| Last line | Exit status | Meaning |
+| --- | --- | --- |
+| `}`, the end of the JSON | 0 | Within the budgets, and the targets are agreed |
+| `The pilot targets are proposed, not agreed, so this run cannot qualify the pilot` | 1 | Within the budgets, but part 1 is not done |
+| `The pilot workload exceeded its budget` | 1 | A latency or catch-up budget was missed. Compare `p95Milliseconds` in `ingest` and `reports`, and `catchupSeconds` in `projection` and `transit`, with `profile.budgets`. |
+| A Python traceback | 1 | The run did not finish. See below. |
 
-Run the read-only readiness check against the deployed service.
+**Current result: the pilot profile does not pass.** These four runs were made on 25 November 2026 on an Apple silicon laptop with Docker Desktop.
+
+| Run | Stack | Result |
+| --- | --- | --- |
+| 1 | Fresh | Stopped after 37 s. The server closed a connection without a response. |
+| 2 | Same stack, after run 1 | Stopped. A request took longer than the 20 s client timeout. |
+| 3 | Same stack, after run 2 | Stopped. Transit handoffs took longer than 60 s to confirm. |
+| 4 | Fresh | Finished, over budget. Ingest p95 was 1,054 ms against 1,000 ms. Report p95 was 737 ms, projection caught up in 0.1 s and transit in 46 s. |
+
+The local reference profile passed on a fresh stack, with an ingest p95 of 86 ms. Run straight after run 4 on the same stack, it failed its 15 s projection catch-up budget. Projection appears to slow as the ledger grows, and a pilot ledger grows for 28 days. Investigate this before the pilot starts. The quickstart stack also uses the default pool of 10 connections, half the 20 proposed for the pilot.
+
+To check that the stack itself works, run the same command with `--profile-name local-reference` on a fresh stack. It exits 0.
+
+## Part 3 · Rehearse the deployment
+
+**Who** You. **Needs** Docker, and nothing else listening on port 8000.
+
+This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools/token_issuer.py), the issuer that part 4 sets up for the pilot, with a throwaway key and rehearsal settings. The tool creates a signing key, an auth file that trusts it, and tokens for the six pilot subjects. The registration files in [examples/pilot/](../examples/pilot/) describe a fictional Airflow source that reads warehouse tables. Use a new terminal, so that no variable from a real pilot is set.
+
+1. Create a throwaway issuer and its auth file.
+
+   ```sh
+   export PILOT_DIR=~/glineage-pilot-rehearsal
+   uv run --locked --extra server python tools/token_issuer.py init "$PILOT_DIR"
+   ```
+
+   It prints the path of `auth.json`.
+
+2. Build the image, then start PostgreSQL and the service on a private Docker network.
+
+   ```sh
+   docker build -t glineage:0.1.0rc1 .
+   docker network create glineage-rehearsal
+   docker run -d --name glineage-rehearsal-db --network glineage-rehearsal \
+     -e POSTGRES_DB=glineage -e POSTGRES_USER=glineage -e POSTGRES_PASSWORD=glineage \
+     postgres:16.14-alpine
+   until docker exec glineage-rehearsal-db pg_isready -h 127.0.0.1 -U glineage -d glineage >/dev/null 2>&1; do sleep 1; done
+   docker run -d --name glineage-rehearsal --network glineage-rehearsal -p 127.0.0.1:8000:8000 \
+     -e GLINEAGE_DSN=postgresql://glineage:glineage@glineage-rehearsal-db:5432/glineage \
+     -e GLINEAGE_AUTH_FILE=/etc/glineage/auth.json \
+     -e GLINEAGE_DB_POOL_SIZE=20 \
+     -v "$PILOT_DIR/auth.json:/etc/glineage/auth.json:ro" \
+     glineage:0.1.0rc1
+   until curl -fs http://127.0.0.1:8000/readyz; do sleep 1; done; echo
+   ```
+
+   The last command prints `{"status":"ready"}`. If it keeps waiting for more than a minute, press Ctrl-C and read `docker logs glineage-rehearsal`.
+
+3. Mint a token for each role.
+
+   ```sh
+   export GLINEAGE_URL=http://127.0.0.1:8000
+   issue() { uv run --locked --extra server python tools/token_issuer.py token "$PILOT_DIR" "$@"; }
+   export GLINEAGE_OPERATOR_TOKEN="$(issue pilot-operator)"
+   export GLINEAGE_READER_TOKEN="$(issue pilot-reader)"
+   export GLINEAGE_PRODUCER_TOKEN="$(issue pilot-producer)"
+   export GLINEAGE_MONITOR_TOKEN="$(issue pilot-monitor)"
+   ```
+
+   Each command also prints its token's expiry, 12 hours away.
+
+4. Register the endpoints, mapping rules, source and monitoring scope.
+
+   ```sh
+   export GLINEAGE_TOKEN="$GLINEAGE_OPERATOR_TOKEN"
+   uv run --locked glineage endpoint register examples/pilot/01-endpoint-provider.json
+   uv run --locked glineage endpoint register examples/pilot/02-endpoint-consumer.json
+   uv run --locked glineage endpoint map examples/pilot/03-map-datasets.json
+   uv run --locked glineage endpoint map examples/pilot/04-map-jobs.json
+   uv run --locked glineage source register examples/pilot/05-source.json
+   uv run --locked glineage coverage register examples/pilot/06-scope.json
+   unset GLINEAGE_TOKEN
+   ```
+
+   Each command prints a line such as `Receipt 544869be-9bcb-48ad-9e3a-acc206e70862 at checkpoint 1`. The ID differs every time, and the checkpoint rises from 1 to 6.
+
+5. Send one run event as the producer, the way Airflow's HTTP transport does.
+
+   ```sh
+   curl -sS --fail-with-body -H "Authorization: Bearer $GLINEAGE_PRODUCER_TOKEN" -H "Content-Type: application/json" \
+     --data-binary @examples/pilot/sample-event.json "$GLINEAGE_URL/api/v1/lineage"; echo
+   ```
+
+   It prints a JSON receipt with `"checkpoint":7`.
+
+6. Attest a complete interval as the monitor.
+
+   ```sh
+   GLINEAGE_TOKEN="$GLINEAGE_MONITOR_TOKEN" uv run --locked glineage coverage checkpoint examples/pilot/checkpoint.json
+   ```
+
+   It prints a receipt line ending in `at checkpoint 8`.
+
+7. Run the readiness check.
+
+   ```sh
+   uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads
+   ```
+
+   Every line starts with `pass` and the exit status is 0.
+
+8. See the check catch a monitor that attested too early. This event happened inside the interval the monitor has already attested, so its arrival contradicts the checkpoint.
+
+   ```sh
+   curl -sS --fail-with-body -H "Authorization: Bearer $GLINEAGE_PRODUCER_TOKEN" -H "Content-Type: application/json" \
+     --data-binary @examples/pilot/late-event.json "$GLINEAGE_URL/api/v1/lineage"; echo
+   uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads
+   ```
+
+   The last line is now `FAIL  scope pilot-warehouse-reads attests after durable receipts` with `"late_delivery": 1`, and the exit status is 1. Projection runs in the background, so if the line still says `pass`, run the check again a few seconds later.
+
+9. Remove the rehearsal.
+
+   ```sh
+   docker rm -f glineage-rehearsal glineage-rehearsal-db
+   docker network rm glineage-rehearsal
+   rm -rf "$PILOT_DIR"
+   ```
+
+## Part 4 · Set up the token issuer
+
+**Who** You. **Needs** The same tools as part 3.
+
+GLineage trusts one token issuer. It checks each token's signature against the public keys in its auth file, which it reads at startup. GLineage is experimental and has no enterprise issuer, so you run the issuer yourself with [tools/token_issuer.py](../tools/token_issuer.py), the tool part 3 used. It keeps a private signing key, writes the auth file that trusts the key, and mints a token for a role when you ask. The service verifies these tokens exactly as it would an enterprise issuer's. If an enterprise issuer becomes available later, [Use an enterprise issuer instead](#use-an-enterprise-issuer-instead), near the end of this runbook, replaces this part. Do not run it as well as this part.
+
+1. Create the issuer.
+
+   ```sh
+   export PILOT_DIR=~/glineage-pilot
+   uv run --locked --extra server python tools/token_issuer.py init "$PILOT_DIR" \
+     --issuer glineage-pilot-issuer --audience glineage-pilot
+   ```
+
+   It prints the path of `$PILOT_DIR/auth.json`, and also writes `$PILOT_DIR/signing-key.pem`, which only you can read. Every token carries the issuer and audience names, and the service compares them with the auth file. They are labels, not addresses, so they need no host name. The registration templates in part 6 give the provider's endpoints the party `pilot-provider`, which `init` lets the provider steward act for. If you change that party in part 6, pass the same name to `init` with `--provider-party`.
+
+   If the folder already holds a key or an auth file, `init` stops rather than replace it. If they are left from an earlier attempt and you have not handed out any of their tokens, remove both with `rm "$PILOT_DIR/signing-key.pem" "$PILOT_DIR/auth.json"`, then run `init` again.
+
+2. Protect the signing key. Anyone who can read `signing-key.pem` can mint a token for any role.
+   - Keep `$PILOT_DIR` on the machine where you mint tokens. Copy only `auth.json` to the service host.
+   - Keep the folder out of the repository and out of synced folders such as Dropbox.
+   - Back up `signing-key.pem` somewhere private. Without it you cannot mint tokens, and a new key means minting every token again.
+
+3. Check the auth file. The command must print `auth file OK`.
+
+   ```sh
+   GLINEAGE_DSN=postgresql://unused GLINEAGE_AUTH_FILE="$PILOT_DIR/auth.json" \
+     uv run --locked --extra server python -c 'from glineage.api import from_env; from_env(); print("auth file OK")'
+   ```
+
+### Mint tokens
+
+Define this shell function in each terminal where you need tokens. It mints a token for the subject you name.
 
 ```sh
-GLINEAGE_OPERATOR_TOKEN=... GLINEAGE_READER_TOKEN=... GLINEAGE_PRODUCER_TOKEN=... \
-  uv run --locked python tools/check_pilot.py --url https://GLINEAGE_HOST --scope PILOT_SCOPE_ID --results pilot-check.json
+issue() { uv run --locked --extra server python tools/token_issuer.py token "$PILOT_DIR" "$@"; }
 ```
 
-It checks readiness, the served schemas, that anonymous reads are refused, that each role sees only its grants, and the projector's state. For every monitoring scope it fails when a late delivery has contradicted a checkpoint. A pass across the pilot period confirms that the monitor attests only after durable receipts.
+`issue pilot-operator` prints a token, and a second line, on standard error, gives its expiry. Tokens last 12 hours unless you add `--hours`, up to one year.
 
-To rehearse the pilot workload before connecting the source, run the pilot profile on a disposable deployment of the same image and database class.
+| Subject | Role | Lifetime | Used in |
+| --- | --- | --- | --- |
+| `pilot-operator` | Registers the pilot, reads status and diagnostics, removes raw submissions | 12 hours. Mint a new one each day. | Parts 6, 8 and 9 |
+| `pilot-reader` | Reads the graph | 12 hours | Parts 6 and 8 |
+| `pilot-producer` | Sends run events | 35 days (`--hours 840`) for Airflow. 12 hours for part 8. | Parts 7 and 8 |
+| `pilot-monitor` | Posts checkpoints | 35 days (`--hours 840`) for the monitor | Part 7 |
+| `pilot-steward` | Proposes and activates agreements for the provider party | 12 hours | Part 6, for agreements |
+| `pilot-report-issuer` | Issues reports | 12 hours | When you issue reports |
+
+Airflow and the monitor each hold one fixed token, so theirs last the whole pilot. Mint them once, give them to the pilot source team over a private channel, and note when they expire. Mint replacements a few days before then.
+
+### Rotate the key
+
+Rotate the key if it may have been exposed, or to revoke every token at once.
 
 ```sh
-GLINEAGE_QUICKSTART_PROJECT=glineage-pilot-rehearsal ./quickstart
-GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55450/glineage \
-  uv run --locked --extra server python tools/measure_m5.py --project glineage-pilot-rehearsal \
-  --profile-name pilot --results pilot-rehearsal.json
+uv run --locked --extra server python tools/token_issuer.py rotate "$PILOT_DIR"
+```
+
+Then restart the service with `docker restart glineage`. On the server route, first copy the new `auth.json` to `/etc/glineage/auth.json` on the host. Every earlier token is refused with `401` from then on, so mint new tokens for every role, and repeat part 7 for Airflow's and the monitor's.
+
+## Part 5 · Deploy the service
+
+**Who** You. **Needs** The auth file from part 4. Run part 4's check in step 3 again just before you start, and go on only if it prints `auth file OK`. A service started with a bad auth file stops at once and restarts over and over.
+
+Choose where the service runs.
+
+| Route | Choose it when | Needs |
+| --- | --- | --- |
+| [On this machine](#on-this-machine) | You have no server for GLineage. This suits an experimental pilot. | Docker, and nothing else listening on port 8000. Airflow and the monitor must run on this machine too, and it must be on while they run. |
+| [On a server](#on-a-server) | You have a host for the service and a database for it | A host that runs containers. An empty PostgreSQL 16 database and a user that can create tables in it. A TLS endpoint, such as a load balancer or reverse proxy, that serves a host name and forwards to the container's port 8000. |
+
+Both routes end by writing `$PILOT_DIR/pilot.env`, which holds the service's URL. Parts 6 to 9 read it. [Service settings](#service-settings) explains each setting the routes use.
+
+### On this machine
+
+Docker runs PostgreSQL and the service on a private network. PostgreSQL publishes no port, so only the service can reach it, and its password can stay fixed. The pilot's data lives in the `glineage-pilot-db` volume, which survives restarts of the containers and their removal.
+
+1. Build the image, and create the network and the volume.
+
+   ```sh
+   export PILOT_DIR=~/glineage-pilot
+   docker build -t glineage:0.1.0rc1 .
+   docker network create glineage-pilot
+   docker volume create glineage-pilot-db
+   ```
+
+2. Start PostgreSQL, and wait until it accepts connections.
+
+   ```sh
+   docker run -d --name glineage-pilot-db --network glineage-pilot --restart unless-stopped \
+     -e POSTGRES_DB=glineage -e POSTGRES_USER=glineage -e POSTGRES_PASSWORD=glineage \
+     -v glineage-pilot-db:/var/lib/postgresql/data \
+     postgres:16.14-alpine
+   until docker exec glineage-pilot-db pg_isready -h 127.0.0.1 -U glineage -d glineage >/dev/null 2>&1; do sleep 1; done
+   ```
+
+3. Start the service, and record its URL.
+
+   ```sh
+   docker run -d --name glineage --network glineage-pilot --restart unless-stopped -p 127.0.0.1:8000:8000 \
+     -e GLINEAGE_DSN=postgresql://glineage:glineage@glineage-pilot-db:5432/glineage \
+     -e GLINEAGE_AUTH_FILE=/etc/glineage/auth.json \
+     -e GLINEAGE_DEFAULT_ENVIRONMENT=production \
+     -e GLINEAGE_MAX_EVENT_BYTES=2097152 \
+     -e GLINEAGE_TRANSIT_WINDOW_SECONDS=86400 \
+     -e GLINEAGE_DB_POOL_SIZE=20 \
+     -v "$PILOT_DIR/auth.json:/etc/glineage/auth.json:ro" \
+     glineage:0.1.0rc1
+   echo 'export GLINEAGE_URL=http://127.0.0.1:8000' > "$PILOT_DIR/pilot.env"
+   ```
+
+   The service listens only on this machine's loopback address, so it needs no TLS.
+
+If a step's `docker run` reports that the container name is already in use, an earlier attempt left that container behind. Remove only the container that step names, then run that step again:
+
+- Step 2 names `glineage-pilot-db`: run `docker rm -f glineage-pilot-db`.
+- Step 3 names `glineage`: run `docker rm -f glineage`. Leave `glineage-pilot-db` running, since the service needs it.
+
+Removing a container keeps the volume, so no data is lost. `docker network create` also reports an error when the network exists already, which is harmless.
+
+Docker starts both containers again whenever it starts. To keep the pilot running after this machine restarts, turn on **Start Docker Desktop when you sign in to your computer** in Docker Desktop's settings.
+
+Go on to [Check the service](#check-the-service).
+
+### On a server
+
+1. Build the image for the host, and push it to a registry the host can pull from. Add `--platform linux/amd64` when this machine and the host differ, such as an Apple silicon laptop and an x86 host.
+
+   ```sh
+   docker build -t glineage:0.1.0rc1 .
+   ```
+
+2. Copy `$PILOT_DIR/auth.json` to `/etc/glineage/auth.json` on the host. Copy no other file from `$PILOT_DIR`. On the host, make the file readable by all with `chmod 644 /etc/glineage/auth.json`, because the service runs as another user inside its container.
+
+3. On the host, create `/etc/glineage/glineage.env` containing these lines. In the first line, replace `<user>`, `<password>`, `<db host>` and `<database>` with the database's details. If the password contains characters such as `@`, `:` or `/`, percent-encode them.
+
+   ```
+   GLINEAGE_DSN=postgresql://<user>:<password>@<db host>:5432/<database>?sslmode=require
+   GLINEAGE_AUTH_FILE=/etc/glineage/auth.json
+   GLINEAGE_DEFAULT_ENVIRONMENT=production
+   GLINEAGE_MAX_EVENT_BYTES=2097152
+   GLINEAGE_TRANSIT_WINDOW_SECONDS=86400
+   GLINEAGE_DB_POOL_SIZE=20
+   ```
+
+   Then protect the file, which holds the password, and check it. The `grep` must print nothing. If it prints a line, a placeholder is left in it.
+
+   ```sh
+   chmod 600 /etc/glineage/glineage.env
+   grep -n '[<>]' /etc/glineage/glineage.env
+   ```
+
+4. On the host, start the service. Use the image name you pushed in step 1.
+
+   ```sh
+   docker run -d --name glineage --restart unless-stopped -p 127.0.0.1:8000:8000 \
+     --env-file /etc/glineage/glineage.env \
+     -v /etc/glineage/auth.json:/etc/glineage/auth.json:ro \
+     glineage:0.1.0rc1
+   ```
+
+   Point the TLS endpoint at port 8000. The service speaks plain HTTP, so do not expose port 8000 beyond the host.
+
+5. Back on this machine, create `$PILOT_DIR/pilot.env` containing this line. Replace `<GLineage host>` with the host name that the TLS endpoint serves.
+
+   ```
+   export GLINEAGE_URL=https://<GLineage host>
+   ```
+
+   Check it. The `grep` must print nothing.
+
+   ```sh
+   grep -n '[<>]' "$PILOT_DIR/pilot.env"
+   ```
+
+### Check the service
+
+Run this on the machine where you mint tokens.
+
+```sh
+export PILOT_DIR=~/glineage-pilot
+. "$PILOT_DIR/pilot.env"
+until curl -fs "$GLINEAGE_URL/readyz"; do sleep 1; done; echo
+curl -fsS "$GLINEAGE_URL/healthz"; echo
+```
+
+It prints `{"status":"ready"}` and then `{"status":"ok"}`. `/readyz` returns `503` with `starting` until the first projection, and with `projection_failing` after three failed projection batches in a row.
+
+If it keeps waiting for more than a minute, press Ctrl-C and read the service's log with `docker logs glineage`, on the host for the server route. When a setting is wrong, the service exits at once and the log has one line that names the setting, such as `glineage: GLINEAGE_DB_POOL_SIZE must be an integer of at least 2, not '1'`. Docker then restarts it, so the line repeats. Correct the setting, remove the container with `docker rm -f glineage`, and run the route's start step again.
+
+### Service settings
+
+| Variable | Required | Pilot value | Notes |
+| --- | --- | --- | --- |
+| `GLINEAGE_DSN` | Yes | The database's connection URL | Each startup applies any pending migrations. |
+| `GLINEAGE_AUTH_FILE` | Yes | `/etc/glineage/auth.json` | The path inside the container where the auth file from part 4 is mounted read-only |
+| `GLINEAGE_DEFAULT_ENVIRONMENT` | No | `production` | The environment that reads use when a request names none. It matches the `environment` in the registration files. |
+| `GLINEAGE_MAX_EVENT_BYTES` | No | `2097152` | The agreed payload limit in bytes |
+| `GLINEAGE_TRANSIT_WINDOW_SECONDS` | No | `86400` | The first startup records it in the database. A later startup with a different value stops with `transit_window_changed`. |
+| `GLINEAGE_DB_POOL_SIZE` | No | `20` | At least the agreed writers plus report readers. The minimum is 2. |
+| `GLINEAGE_HEARTBEAT_SECONDS`, `GLINEAGE_CADENCE_TOLERANCE`, `GLINEAGE_VOLUME_TOLERANCE`, `GLINEAGE_LOW_COVERAGE_THRESHOLD` | No | Leave unset | Defaults are 86400, 0.2, 0 and 0.8. |
+
+Never set `GLINEAGE_ENABLE_DEV_TOKENS`. It only matters for development auth files, and the pilot uses issuer tokens.
+
+## Part 6 · Register the pilot
+
+**Who** You, with the operator token. **Needs** The pilot's job namespace, its dataset namespaces and table names, and the endpoints and parties they belong to.
+
+Run these lines in the terminal you use for parts 6 to 9. They read the service's URL from `pilot.env` and mint an operator token and a reader token. The tokens last 12 hours, so in a new terminal or on a later day, run all five lines again.
+
+```sh
+export PILOT_DIR=~/glineage-pilot
+. "$PILOT_DIR/pilot.env"
+issue() { uv run --locked --extra server python tools/token_issuer.py token "$PILOT_DIR" "$@"; }
+export GLINEAGE_OPERATOR_TOKEN="$(issue pilot-operator)"
+export GLINEAGE_READER_TOKEN="$(issue pilot-reader)"
+```
+
+GLineage accepts a producer's events only for jobs in its source's registered scope, and maps jobs and datasets to endpoints by rule. Copy the templates and edit them to describe the pilot.
+
+```sh
+cp -R examples/pilot "$PILOT_DIR/commands"
+rm "$PILOT_DIR/commands/sample-event.json" "$PILOT_DIR/commands/late-event.json"
+```
+
+| File | Command | Change |
+| --- | --- | --- |
+| `01-endpoint-provider.json` | `register_endpoint` | `endpointId`, `endpointType` and `partyId` for the system that provides the data. Add one file per endpoint. |
+| `02-endpoint-consumer.json` | `register_endpoint` | The same, for the system that consumes it |
+| `03-map-datasets.json` | `register_mapping` | `namespace` and `name` as the source reports its datasets. A trailing `*` in `name` matches a prefix. Add one file per rule. |
+| `04-map-jobs.json` | `register_mapping` | `namespace` is Airflow's `AIRFLOW__OPENLINEAGE__NAMESPACE`. `name` `*` maps every job in it to one endpoint. |
+| `05-source.json` | `register_source` | `jobScopes` must cover every job the producer sends. |
+| `06-scope.json` | `register_scope` | `dataset` and `endpointId` for what the monitor attests, and `effectiveFrom` set to the pilot's start |
+| `checkpoint.json` | Coverage checkpoint | A template for the monitor in part 7. Do not register it. |
+
+Each registration file needs a `commandId` that no other command has used. Keep `$PILOT_DIR/commands` under version control. Re-sending a file unchanged returns its original receipt, so the commands are safe to repeat.
+
+Register the files in this order. A mapping rule must name a registered endpoint, and a scope must name a registered source and endpoint. Otherwise the command fails with `422 unknown_endpoint` or `422 unknown_source`.
+
+```sh
+export GLINEAGE_TOKEN="$GLINEAGE_OPERATOR_TOKEN"
+uv run --locked glineage endpoint register "$PILOT_DIR/commands/01-endpoint-provider.json"
+uv run --locked glineage endpoint register "$PILOT_DIR/commands/02-endpoint-consumer.json"
+uv run --locked glineage endpoint map "$PILOT_DIR/commands/03-map-datasets.json"
+uv run --locked glineage endpoint map "$PILOT_DIR/commands/04-map-jobs.json"
+uv run --locked glineage source register "$PILOT_DIR/commands/05-source.json"
+uv run --locked glineage coverage register "$PILOT_DIR/commands/06-scope.json"
+unset GLINEAGE_TOKEN
+```
+
+**Check** Each command prints a line that starts with `Receipt` and ends with `at checkpoint` and a number. To list the registered endpoints, run `GLINEAGE_TOKEN="$GLINEAGE_READER_TOKEN" uv run --locked glineage graph endpoints`.
+
+To change a registration later, edit the file and give it a new `commandId`. Re-sending a changed file with its old `commandId` fails with `409 command_conflict`. Agreements are registered the same way, by the provider steward with `glineage agreement propose` and `glineage agreement activate`. [examples/proposal.json](../examples/proposal.json) and [examples/activation.json](../examples/activation.json) show the files, and the [M2 guide](m2-agreements-reports.md) explains them.
+
+## Part 7 · Connect the producer and the monitor
+
+**Who** You mint two tokens. The pilot source team configures Airflow and runs the monitor. If you run Airflow and the monitor yourself, you are the pilot source team.
+
+1. In a terminal set up as in part 6, mint a token for Airflow and one for the monitor. Each lasts 35 days, which covers the 28-day pilot. Each goes into a file in `$PILOT_DIR` that only you can read, and each command prints its token's expiry. Note both expiry dates.
+
+   ```sh
+   (umask 077
+    issue pilot-producer --hours 840 > "$PILOT_DIR/producer.token"
+    issue pilot-monitor --hours 840 > "$PILOT_DIR/monitor.token")
+   ```
+
+2. Choose the URL at which Airflow reaches GLineage, and set it.
+
+   | Route in part 5 | Where Airflow runs | Run |
+   | --- | --- | --- |
+   | On a server | Anywhere that can reach the TLS endpoint | `AIRFLOW_LINEAGE_URL="$GLINEAGE_URL"` |
+   | On this machine | On this machine, in Docker | `AIRFLOW_LINEAGE_URL=http://host.docker.internal:8000` |
+   | On this machine | On this machine, outside Docker | `AIRFLOW_LINEAGE_URL=http://127.0.0.1:8000` |
+
+3. Write Airflow's two OpenLineage settings to `$PILOT_DIR/airflow.env`, with the producer token in them.
+
+   ```sh
+   (umask 077; printf '%s\n' 'AIRFLOW__OPENLINEAGE__NAMESPACE=pilot-airflow' \
+     "AIRFLOW__OPENLINEAGE__TRANSPORT={\"type\": \"http\", \"url\": \"${AIRFLOW_LINEAGE_URL:?Set it as step 2 says}\", \"endpoint\": \"api/v1/lineage\", \"auth\": {\"type\": \"api_key\", \"apiKey\": \"$(cat "$PILOT_DIR/producer.token")\"}}" \
+     > "$PILOT_DIR/airflow.env")
+   ```
+
+   If you changed the job namespace in `05-source.json` in part 6, edit `pilot-airflow` in the file to match.
+
+4. Give the pilot source team `airflow.env` and `monitor.token` over a private channel, with the expiry dates.
+
+### Producer
+
+Load `airflow.env` into the environment of Airflow's scheduler and workers, and restart them. It is in Docker's environment file format: with Docker Compose, add it to each Airflow service under `env_file`, and with `docker run`, pass `--env-file`. Outside Docker, export each line, with the value of `AIRFLOW__OPENLINEAGE__TRANSPORT` in single quotes. The provider sends `apiKey` as a bearer token.
+
+When the producer token expires, GLineage refuses Airflow's events with `401`. A few days before its expiry, repeat steps 1 to 4 and restart Airflow. With an enterprise issuer, agree instead how Airflow gets fresh tokens, as [Use an enterprise issuer instead](#use-an-enterprise-issuer-instead) describes.
+
+**Check** Trigger one DAG run that reads or writes a registered dataset. Then confirm that `ingest.accepted` went up and `ingest.rejected` did not.
+
+```sh
+GLINEAGE_TOKEN="$GLINEAGE_OPERATOR_TOKEN" uv run --locked glineage --json operator status
+```
+
+If `ingest.rejected` went up, look for the failed OpenLineage request in the Airflow task log. A rejection response holds a `code`, which [Troubleshooting](#troubleshooting) explains, and a `receiptId` for the stored diagnostic.
+
+### Monitor
+
+GLineage does not include a monitor for Airflow. The pilot source team runs one, using the monitor token. For each interval it attests, the monitor must do the following.
+
+1. Wait until every delivery in the interval has a durable GLineage receipt: an HTTP 200 or 201 response with a `receiptId`.
+2. Report a known gap with `glineage coverage gap` before attesting past it.
+3. Post the checkpoint. A monitor in a shell does it like this, with `CHECKPOINT_FILE` set to the path of that interval's checkpoint file.
+
+   ```sh
+   GLINEAGE_TOKEN="$(cat "$PILOT_DIR/monitor.token")" uv run --locked glineage coverage checkpoint "$CHECKPOINT_FILE"
+   ```
+
+Each checkpoint file needs its own `commandId`, the `scopeId` from `06-scope.json` and an interval. Intervals are half-open, so `end` is excluded. [examples/pilot/checkpoint.json](../examples/pilot/checkpoint.json) shows the shape, and the [M4 guide](m4-coverage.md) covers heartbeats, gaps and repairs.
+
+Airflow's transport does not pass receipts back to the DAG, so step 1 needs a design of its own. Agree it with the pilot source team before the pilot starts. Part 8 shows whether it holds.
+
+## Part 8 · Confirm readiness
+
+**Who** You. **Needs** A terminal set up as in part 6.
+
+The first line mints a 12-hour producer token for the check, separate from Airflow's. If you changed the `scopeId` in `06-scope.json`, put yours in place of `pilot-warehouse-reads`.
+
+```sh
+export GLINEAGE_PRODUCER_TOKEN="$(issue pilot-producer)"
+uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads --results "$PILOT_DIR/pilot-check.json"
+```
+
+Repeat `--scope` for each registered scope. The check only reads. It needs `GLINEAGE_OPERATOR_TOKEN`. When `GLINEAGE_READER_TOKEN` and `GLINEAGE_PRODUCER_TOKEN` are set, it also checks that each role is limited to its grants. It prints one line per check and exits 0 only when every line starts with `pass`.
+
+| Check | A failure means |
+| --- | --- |
+| `readiness` | `/readyz` is not ready. See part 5. |
+| `schema /spec/…` | The service serves different schema bytes from your checkout. Check out the deployed commit. |
+| `anonymous reads refused` | A read succeeded without a token. Stop and check the auth file's `mode`. |
+| `operator status` | The operator token was refused. See [Troubleshooting](#troubleshooting). |
+| `projector` | Projection is not running. `lastError` gives the reason. |
+| `reader grants`, `producer cannot read the graph` | A role holds more permissions than it should. Correct `principals` in the auth file and restart. |
+| `scope … registered` | A scope from `--scope` is missing. Repeat part 6. |
+| `scope … attests after durable receipts` | A delivery arrived after the monitor attested its interval, so the monitor attested too early. Fix the monitor, then repair the invalidation as the [M4 guide](m4-coverage.md) describes. A repair does not clear this check: it reports whether the monitor ever attested early, so it keeps failing for that scope. |
+
+Run the check once after part 7, then daily through the pilot. A pass on every day of the pilot confirms that the monitor attests only after durable receipts.
+
+## Part 9 · Remove expired raw submissions
+
+**Who** You, with the operator token from part 6, which holds `evidence:retain`. Mint a new one if it is more than 12 hours old.
+
+Raw request bodies are kept for diagnosis only. Each day, remove those received more than 30 days ago, or the agreed raw retention.
+
+```sh
+BEFORE="$(date -u -v-30d +%Y-%m-%dT%H:%M:%SZ)"                    # macOS
+BEFORE="$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)"           # Linux
+GLINEAGE_TOKEN="$GLINEAGE_OPERATOR_TOKEN" uv run --locked glineage operator reduce-raw --before "$BEFORE"
+```
+
+Run only the `BEFORE` line for your system. The last command prints the number of raw bodies removed, as `"removed": 120`. Normalized evidence is kept.
+
+## Part 10 · Publish the facet schemas
+
+**Who** The repository owner.
+
+Part of this step is undone. Version `0-2-0` is defined, served by the service and packaged. Its public identity under GitHub Pages is not yet published, because Pages is not enabled for the repository.
+
+1. Enable GitHub Pages. In the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. Pages for a private repository needs a paid GitHub plan. The alternative is making the repository public. The schema site is public either way.
+2. Run the publishing workflow and wait for it to finish.
+
+   ```sh
+   gh workflow run schemas.yml --ref main
+   sleep 5
+   gh run watch --exit-status "$(gh run list --workflow schemas.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+   ```
+
+   The watch ends with the run's result and exits 0 on success. The workflow refuses to deploy if a live identity differs from the packaged schema.
+
+3. Check that every identity is live and unchanged.
+
+   ```sh
+   uv run --locked python tools/publish_schemas.py verify
+   ```
+
+   It prints a `published` line for each of three identities and exits 0. Allow a few minutes after the first deployment. An `unpublished` line means the identity is not live yet.
+
+**Package names.** Claim `glineage` on PyPI and `ghcr.io/arrufus/glineage` before 0.2.0. PyPI has no reservation: a name belongs to whoever uploads first. Check that [pypi.org/project/glineage](https://pypi.org/project/glineage/) is free, then upload the release candidate with `uv publish` when you decide to. A container name is created by its first push to `ghcr.io/arrufus/glineage`.
+
+## Part 11 · Record the open decisions
+
+| Decision | Recommendation | Owner |
+| --- | --- | --- |
+| Pilot source, workload, retention and targets | Confirm or replace the proposals in part 1, choosing a source that emits column lineage. | Pilot owner |
+| How the monitor confirms receipts | Agree the design in part 7 before the pilot period starts. | Pilot source team |
+| Pages enablement and package names | Enable Pages and claim the names before any external user sees a `_schemaURL`. | Product owner |
+| OpenLineage community review | Raise the facets with the community once the pilot shows them in use, at M11. | Product owner |
+| Sustainability route | Decide who maintains GLineage before 0.2.0 is public. | Product owner |
+
+Record each decision in this table and in the [Phase 2 plan](../GLineage%20Phase%202%20Plan.md).
+
+Decided on 26 November 2026: while GLineage is experimental, the pilot runs its own token issuer, as part 4 describes. The service verifies its tokens as it would an enterprise issuer's, so moving to one later changes only the auth file.
+
+## Use an enterprise issuer instead
+
+Skip this section unless an identity team gives GLineage an issuer. It replaces `init` in part 4 and is not an extra step: if you ran `init`, this section would overwrite the auth file that trusts your signing key. Everything else in the runbook stays the same, except that later parts take tokens from the enterprise issuer instead of from `issue`.
+
+1. Ask the identity team for the issuer as tokens carry it in `iss`, an audience for GLineage as tokens carry it in `aud`, the issuer's JWKS URL, and one subject (`sub`) for each of the six roles. Also ask how each client gets fresh tokens. Tokens must be signed with RS256, carry the signing key's `kid` in their header, and include `sub`, `iss`, `aud` and `exp`.
+2. Copy the template. The command stops without copying if `auth.json` exists already. If that file came from `init` and you are moving to the enterprise issuer, move it out of the folder first.
+
+   ```sh
+   export PILOT_DIR=~/glineage-pilot
+   mkdir -p "$PILOT_DIR"
+   if [ -e "$PILOT_DIR/auth.json" ]; then echo "Stopped: $PILOT_DIR/auth.json exists already"; else cp examples/pilot-auth.example.json "$PILOT_DIR/auth.json" && chmod 644 "$PILOT_DIR/auth.json"; fi
+   ```
+
+   Then download the issuer's public keys from the JWKS URL the identity team gave you, and save them as `$PILOT_DIR/jwks.json`. With curl, run `curl -fsS -o "$PILOT_DIR/jwks.json"` followed by the URL in quotes.
+
+3. Edit `$PILOT_DIR/auth.json`. Set `issuer` and `audience`. Replace the `jwks` value with the whole contents of `jwks.json`. Replace each `REPLACE with the … subject` name with that role's subject, and `REPLACE with the provider party` with the provider's `partyId`.
+4. Check it. `grep -n REPLACE "$PILOT_DIR/auth.json"` must print nothing, and the command in [step 3 of part 4](#part-4--set-up-the-token-issuer) must print `auth file OK`. The service starts even with a placeholder subject left in, so the `grep` is the only check for those.
+
+Enterprise tokens usually last an hour, which breaks Airflow's fixed token in part 7. Agree with the identity team either a producer token that lasts the pilot, or a custom token provider in the OpenLineage client that fetches fresh tokens. When the issuer rotates its keys, download `jwks.json` again, update the file and restart the service.
+
+## Troubleshooting
+
+| Response or message | Cause | Fix |
+| --- | --- | --- |
+| `401 invalid_credentials` | The token has expired, was minted before the key was rotated, or does not match the auth file's `iss`, `aud` or keys | Mint a new token with `issue`. With an enterprise issuer, compare the token's claims with the auth file. The command below prints them without verifying the token. |
+| `403 forbidden`, `The principal has no configured grants` | The token's `sub` is not a principal in the auth file. With an enterprise issuer, a placeholder subject may be left in. | Add the subject, or correct the placeholder. |
+| `403 forbidden`, `lacks the required permission` | The principal lacks the permission for this call | Grant it in the auth file and restart. |
+| `403 source_unbound` | The producer or monitor principal has no `sourceId` | Add `"sourceId": "pilot-source"` to it. |
+| `403 source_unregistered` | The source in the token's grant is not registered | Register `05-source.json`. |
+| `403 job_out_of_scope` | The event's job namespace or name is outside `jobScopes` | Fix `AIRFLOW__OPENLINEAGE__NAMESPACE`, or widen `jobScopes` with a new `commandId`. |
+| `409 command_conflict` | A changed file was sent with a used `commandId` | Give the changed command a new `commandId`. |
+| `422 unknown_endpoint` or `422 unknown_source` | A mapping rule or scope names something not yet registered | Register the files in the order given in part 6. |
+| `403 scope_forbidden` | The monitor's `sourceId` differs from the scope's | Make `sourceId` the same in the auth file and `06-scope.json`. |
+| `422 coverage_out_of_scope` | The checkpoint interval falls outside the scope's effective period | Start intervals at or after the scope's `effectiveFrom`. |
+| `413 payload_too_large` | An event exceeds `GLINEAGE_MAX_EVENT_BYTES` | Raise the limit if the pilot owner agrees. |
+| `422 invalid_facet` | A GLineage facet names an unknown schema version or breaks its schema | Use `0-2-0` or `0-1-0` facets. |
+| `glineage: Invalid authentication configuration: Invalid JSON Web Key Set` at startup | The auth file's `jwks` holds no usable key. If you run your own issuer, something replaced the file after `init`, such as the template copy in [Use an enterprise issuer instead](#use-an-enterprise-issuer-instead). | Remove `signing-key.pem` and `auth.json` from `$PILOT_DIR`, run part 4 again, and mint every token again. Then remove the container with `docker rm -f glineage` and run the start step of your part 5 route again. |
+| `glineage: Invalid authentication configuration …` at startup | The auth file is invalid. The message names the field. | Correct the field, then repeat the part 4 check. |
+| `glineage: Cannot read GLINEAGE_AUTH_FILE: Permission denied` | User 10001 cannot read the mounted file | `chmod 644` the file. |
+| `transit_window_changed` at startup | `GLINEAGE_TRANSIT_WINDOW_SECONDS` differs from the value recorded at first startup | Restore the recorded value, which the error gives. |
+
+To read a token's claims, run this. It reads Airflow's token. For another token, put it in place of `"$(cat "$PILOT_DIR/producer.token")"`, in single quotes.
+
+```sh
+uv run --locked --extra server python -c 'import jwt, sys; t = sys.argv[1]; print(jwt.get_unverified_header(t)); print(jwt.decode(t, options={"verify_signature": False}))' "$(cat "$PILOT_DIR/producer.token")"
+```
+
+To read the stored diagnostic for a rejected event, including the body as received, set `RECEIPT_ID` to the `receiptId` from the rejection response, such as `RECEIPT_ID=544869be-9bcb-48ad-9e3a-acc206e70862`, and run this.
+
+```sh
+GLINEAGE_TOKEN="$GLINEAGE_OPERATOR_TOKEN" uv run --locked glineage operator diagnostic "${RECEIPT_ID:?Set RECEIPT_ID first}"
 ```
 
 ## Facet schema identity
 
-The facet schemas now have a canonical identity on GitHub Pages under the repository owner.
+The facet schemas have a canonical identity on GitHub Pages under the repository owner.
 
 | Version | Identity | Status |
 | --- | --- | --- |
@@ -105,15 +705,11 @@ The service serves every accepted version at `/spec/facets/{version}/GLineageFac
 
 A published version never changes. The test suite pins each schema file's SHA-256 digest, so any change means adding a new version. Pages identities sit under the personal account, so that site must keep serving them if the repository later moves to an organisation.
 
-**Publish.** The repository is private and Pages is not yet enabled.
+## What M6 changed
 
-1. Enable GitHub Pages with "GitHub Actions" as its source. Pages for a private repository needs a paid GitHub plan; the alternative is making the repository public. The schema site is public either way.
-2. Run the **Publish facet schemas** workflow (`.github/workflows/schemas.yml`). Before deploying, it refuses to replace a live identity whose bytes differ from the package.
-3. Confirm with `uv run --locked python tools/publish_schemas.py verify`, which passes once every identity is live and byte-identical.
+M6 closed the nine low-severity findings from the [M5 code review](m5-code-review.md), bounded transit path enumeration, moved the facet schemas to a canonical identity, and added the pilot profile, the readiness check and this runbook.
 
-**Package names.** Reserve `glineage` on PyPI and the container name `ghcr.io/arrufus/glineage` before 0.2.0. The repository organisation question above applies here too.
-
-## Review findings closed
+### Review findings closed
 
 | ID | Fix | Behaviour change |
 | --- | --- | --- |
@@ -128,20 +724,13 @@ A published version never changes. The test suite pins each schema file's SHA-25
 | L9 | `glineage.dump` is no longer tracked and `*.dump` is ignored. The backup guide writes archives to a temporary directory. The sample auth file moved to `examples/` with tokens that fail validation, beside the sample agreement commands. | The dump remains in history at `5b9cc16`. Removing it requires a history rewrite. |
 | Transit bound | Each final delivery explores at most 1,024 inferred transit path steps. Confirmed steps are never limited, because any path with an inferred step is itself inferred. When the bound applies, a `transit_path_limit` projection diagnostic names the delivery. | New diagnostic code. |
 
-## Open decisions
+The eleven permissions are `agreement:write`, `coverage:write`, `diagnostics:read`, `evidence:correct`, `evidence:retain`, `graph:read`, `ingest:write`, `operator:read`, `projection:rebuild`, `registry:write` and `report:issue`.
 
-| Decision | Recommendation | Owner |
-| --- | --- | --- |
-| Pilot source, workload, retention and targets | Confirm or replace the proposals above, choosing a source that emits column lineage. | Pilot owner |
-| Pages enablement and package names | Enable Pages and reserve the names before any external user sees a `_schemaURL`. | Product owner |
-| OpenLineage community review | Raise the facets with the community once the pilot shows them in use, at M11. | Product owner |
-| Sustainability route | Decide maintenance ownership before 0.2.0 is public. | Product owner |
+### Verification
 
-## Verification
-
-All 244 tests pass against PostgreSQL 16.14. Thirty are new in M6: 28 in `tests/test_m6_readiness.py` and two CLI tests. The service checks `check_m1` to `check_m4` pass. A pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities.
+All 246 tests pass against PostgreSQL 16.14. Thirty-two are new in M6: 30 in `tests/test_m6_readiness.py` and two CLI tests. Two of them keep the token issuer and the `examples/pilot` templates valid. The service checks `check_m1` to `check_m4` pass. A pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities. Part 3 was run as written on 25 November 2026, and every step gave the output stated. On 26 November 2026, parts 4 to 8 were run on the on-this-machine route, with only the folder, the container names and the port changed, and every step gave the output stated. A container using `airflow.env` sent an event through `host.docker.internal`, and a service started from a server-route environment file became ready.
 
 ```sh
 GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55432/glineage uv run --locked --extra server pytest -ra
-uv run --locked python tools/publish_schemas.py build --out /tmp/glineage-schema-site
+uv run --locked python tools/publish_schemas.py build --out "$(mktemp -d)/schema-site"
 ```

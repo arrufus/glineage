@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "commandId": "pilot-source",
+  "kind": "register_source",
+  "data": {
+    "sourceId": "pilot-source",
+    "environment": "production",
+    "jobScopes": [{"namespace": "pilot-airflow", "name": "*"}]
+  }
+}
