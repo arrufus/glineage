@@ -120,7 +120,7 @@ The measurement prints its results as JSON, writes them to `pilot-rehearsal.json
 | `The pilot workload exceeded its budget` | 1 | A latency or catch-up budget was missed. Compare `p95Milliseconds` in `ingest` and `reports`, and `catchupSeconds` in `projection` and `transit`, with `profile.budgets`. |
 | A Python traceback | 1 | The run did not finish. See below. |
 
-**Current result: the pilot profile does not pass.** These four runs were made on 25 November 2026 on an Apple silicon laptop with Docker Desktop.
+**Current result: the pilot profile does not pass.** Runs 1 to 4 were made on 25 November 2026 on an Apple silicon laptop with Docker Desktop. Runs 5 and 6 were made on 26 November 2026 on an Apple silicon laptop with OrbStack. `pilot-rehearsal.json` holds run 6.
 
 | Run | Stack | Result |
 | --- | --- | --- |
@@ -128,8 +128,10 @@ The measurement prints its results as JSON, writes them to `pilot-rehearsal.json
 | 2 | Same stack, after run 1 | Stopped. A request took longer than the 20 s client timeout. |
 | 3 | Same stack, after run 2 | Stopped. Transit handoffs took longer than 60 s to confirm. |
 | 4 | Fresh | Finished, over budget. Ingest p95 was 1,054 ms against 1,000 ms. Report p95 was 737 ms, projection caught up in 0.1 s and transit in 46 s. |
+| 5 | Fresh | Finished, over budget. Ingest p95 was 1,172 ms. Report p95 was 787 ms, projection caught up in 0.02 s and transit in 46 s. |
+| 6 | Fresh | Finished, over budget. Ingest p95 was 1,198 ms. Report p95 was 800 ms, projection caught up in 0.07 s and transit in 48 s. |
 
-The local reference profile passed on a fresh stack, with an ingest p95 of 86 ms. Run straight after run 4 on the same stack, it failed its 15 s projection catch-up budget. Projection appears to slow as the ledger grows, and a pilot ledger grows for 28 days. Investigate this before the pilot starts. The quickstart stack also uses the default pool of 10 connections, half the 20 proposed for the pilot.
+Every finished run missed the ingest budget, and transit used 46 to 48 s of its 60 s budget. The local reference profile passed on a fresh stack, with an ingest p95 of 86 ms on 25 November and 134 ms on 26 November. Run straight after run 4 on the same stack, it failed its 15 s projection catch-up budget. Projection appears to slow as the ledger grows, and a pilot ledger grows for 28 days. Investigate this before the pilot starts. The quickstart stack also uses the default pool of 10 connections, half the 20 proposed for the pilot.
 
 To check that the stack itself works, run the same command with `--profile-name local-reference` on a fresh stack. It exits 0.
 
@@ -619,7 +621,7 @@ Part of this step is undone. Version `0-2-0` is defined, served by the service a
    uv run --locked python tools/publish_schemas.py verify
    ```
 
-   It prints a `published` line for each of three identities and exits 0. Allow a few minutes after the first deployment. An `unpublished` line means the identity is not live yet.
+   It prints a `published` line for each of the two identities under the canonical host, facet schema `0-2-0` and the conformance case schema, and exits 0. `0-1-0` keeps its draft identity, so `verify` does not check it. Allow a few minutes after the first deployment. An `unpublished` line means the identity is not live yet.
 
 **Package names.** Claim `glineage` on PyPI and `ghcr.io/arrufus/glineage` before 0.2.0. PyPI has no reservation: a name belongs to whoever uploads first. Check that [pypi.org/project/glineage](https://pypi.org/project/glineage/) is free, then upload the release candidate with `uv publish` when you decide to. A container name is created by its first push to `ghcr.io/arrufus/glineage`.
 
@@ -728,7 +730,7 @@ The eleven permissions are `agreement:write`, `coverage:write`, `diagnostics:rea
 
 ### Verification
 
-All 246 tests pass against PostgreSQL 16.14. Thirty-two are new in M6: 30 in `tests/test_m6_readiness.py` and two CLI tests. Two of them keep the token issuer and the `examples/pilot` templates valid. The service checks `check_m1` to `check_m4` pass. A pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities. Part 3 was run as written on 25 November 2026, and every step gave the output stated. On 26 November 2026, parts 4 to 8 were run on the on-this-machine route, with only the folder, the container names and the port changed, and every step gave the output stated. A container using `airflow.env` sent an event through `host.docker.internal`, and a service started from a server-route environment file became ready.
+All 246 tests pass against PostgreSQL 16.14. Thirty-two are new in M6: 30 in `tests/test_m6_readiness.py` and two CLI tests. Two of them keep the token issuer and the `examples/pilot` templates valid. The service checks `check_m1` to `check_m4` pass. A pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities. Part 3 was run as written on 25 November 2026, and every step gave the output stated. On 26 November 2026, parts 4 to 8 were run on the on-this-machine route, with only the folder, the container names and the port changed, and every step gave the output stated. A container using `airflow.env` sent an event through `host.docker.internal`, and a service started from a server-route environment file became ready. Later that day, parts 2 to 9 were run end to end as written, with the key rotation and both troubleshooting commands, and every step gave the output stated. Part 2 exceeded its budget, as its results table records.
 
 ```sh
 GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55432/glineage uv run --locked --extra server pytest -ra

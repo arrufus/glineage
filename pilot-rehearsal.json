@@ -8,7 +8,7 @@
     },
     "datasets": 60,
     "decision": {
-      "agreedAt": "2026-12-01",
+      "agreedAt": null,
       "owner": "Pilot owner",
       "record": "docs/m6-pilot-readiness.md#pilot-decisions"
     },
@@ -26,11 +26,11 @@
     },
     "runs": 2400,
     "source": {
-      "monitor": "Hourly checkpoint job, run by the data platform team",
-      "producer": "Finance Airflow cluster, https://github.com/apache/airflow/tree/providers-openlineage/2.21.0",
+      "monitor": null,
+      "producer": null,
       "requiresColumnLineage": true
     },
-    "status": "agreed",
+    "status": "proposed",
     "transitHandoffs": 240,
     "writers": 16
   },
@@ -40,38 +40,38 @@
   },
   "ingest": {
     "accepted": 4800,
-    "eventsPerSecond": 23.723,
-    "p50Milliseconds": 486.845,
-    "p95Milliseconds": 1680.095,
-    "seconds": 202.334
+    "eventsPerSecond": 25.221,
+    "p50Milliseconds": 585.603,
+    "p95Milliseconds": 1197.704,
+    "seconds": 190.319
   },
   "ledgerLock": {
     "peakWaitingWriters": 9,
-    "samples": 3138,
-    "samplesWithWaitingWriters": 3110
+    "samples": 3539,
+    "samplesWithWaitingWriters": 3525
   },
-  "measuredAt": "2026-11-26T14:09:07.493684+00:00",
+  "measuredAt": "2026-11-26T20:55:11.591138+00:00",
   "profile": "pilot",
   "projection": {
-    "catchupSeconds": 0.022,
+    "catchupSeconds": 0.066,
     "finalLagEntries": 0,
-    "maxSampledLagEntries": 45,
+    "maxSampledLagEntries": 24,
     "observations": 2400
   },
   "qualifies": false,
   "reports": {
-    "p50Milliseconds": 359.271,
-    "p95Milliseconds": 1246.442,
-    "samples": 1419
+    "p50Milliseconds": 428.889,
+    "p95Milliseconds": 800.025,
+    "samples": 1550
   },
   "serviceVersion": "0.1.0rc1",
-  "targetStatus": "agreed",
+  "targetStatus": "proposed",
   "transit": {
-    "catchupSeconds": 40.232,
+    "catchupSeconds": 47.655,
     "confirmedObservations": 240,
     "events": 480,
     "handoffs": 240,
-    "sendSeconds": 3.145
+    "sendSeconds": 3.687
   },
   "withinReferenceBudgets": false
 }
