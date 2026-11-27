@@ -40,38 +40,38 @@
   },
   "ingest": {
     "accepted": 4800,
-    "eventsPerSecond": 25.221,
-    "p50Milliseconds": 585.603,
-    "p95Milliseconds": 1197.704,
-    "seconds": 190.319
+    "eventsPerSecond": 8.102,
+    "p50Milliseconds": 846.123,
+    "p95Milliseconds": 6007.218,
+    "seconds": 592.433
   },
   "ledgerLock": {
-    "peakWaitingWriters": 9,
-    "samples": 3539,
-    "samplesWithWaitingWriters": 3525
+    "peakWaitingWriters": 15,
+    "samples": 10953,
+    "samplesWithWaitingWriters": 10900
   },
-  "measuredAt": "2026-11-26T20:55:11.591138+00:00",
+  "measuredAt": "2026-11-27T13:00:34.338634+00:00",
   "profile": "pilot",
   "projection": {
-    "catchupSeconds": 0.066,
+    "catchupSeconds": 0.017,
     "finalLagEntries": 0,
-    "maxSampledLagEntries": 24,
+    "maxSampledLagEntries": 16,
     "observations": 2400
   },
   "qualifies": false,
   "reports": {
-    "p50Milliseconds": 428.889,
-    "p95Milliseconds": 800.025,
-    "samples": 1550
+    "p50Milliseconds": 369.64,
+    "p95Milliseconds": 722.259,
+    "samples": 5552
   },
   "serviceVersion": "0.1.0rc1",
   "targetStatus": "proposed",
   "transit": {
-    "catchupSeconds": 47.655,
+    "catchupSeconds": 42.333,
     "confirmedObservations": 240,
     "events": 480,
     "handoffs": 240,
-    "sendSeconds": 3.687
+    "sendSeconds": 2.727
   },
   "withinReferenceBudgets": false
 }

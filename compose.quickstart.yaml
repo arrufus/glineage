@@ -22,6 +22,7 @@ services:
       GLINEAGE_DSN: postgresql://glineage:glineage@postgres:5432/glineage
       GLINEAGE_AUTH_FILE: /var/lib/glineage/auth.json
       GLINEAGE_ENABLE_DEV_TOKENS: "1"
+      GLINEAGE_DB_POOL_SIZE: "${GLINEAGE_QUICKSTART_DB_POOL_SIZE:-10}"
     depends_on:
       postgres:
         condition: service_healthy
