@@ -8,7 +8,7 @@ The service runs as one Python process, and the pilot's report readers use nearl
 
 The rehearsal also understated the problem. It used the quickstart's pool of 10 connections, which limits how many reports run at once. At the pilot's pool of 20 connections, ingest p95 rose to between 6.0 and 6.6 s. Part 2 now measures with 20.
 
-With four Uvicorn worker processes, the full pilot workload met every budget. Run 8 repeated part 2 with every pilot setting and four workers, and its ingest p95 was 574 ms. More workers do not make transit projection faster. Confirming the transit handoffs still took 45 s from the first send. Before choosing a fix, confirm the report load with the pilot owner. The measured readers each request a full report every 50 ms.
+With four Uvicorn worker processes, the full pilot workload met every budget, and part 5 of the runbook now deploys the pilot with four. Run 8 repeated part 2 with every pilot setting and four workers, and its ingest p95 was 574 ms. More workers do not make transit projection faster. Confirming the transit handoffs still took 45 s from the first send. Before choosing a fix, confirm the report load with the pilot owner. The measured readers each request a full report every 50 ms.
 
 ## How the workload meets the service
 
@@ -105,7 +105,7 @@ Run 8 also sent the pilot's 240 transit handoffs. Its transit catch-up was 23 s,
 ## What this means for the pilot
 
 - At the pilot's settings, this build misses the ingest budget on this laptop by six times. Those settings are one process and 20 connections. [Part 2](m6-pilot-readiness.md#part-2--rehearse-the-pilot-workload) now measures at 20 connections. Its run 7, on 27 November, had an ingest p95 of 6,007 ms. Report p95 was 722 ms, projection caught up in 0.02 s and transit in 42 s.
-- With four Uvicorn workers, the same rehearsal met every budget, as run 8 shows. Ingest p95 used 57% of its budget. Transit catch-up used 38% of its budget, but the projection work still took 45 s from the first send.
+- With four Uvicorn workers, the same rehearsal met every budget, as run 8 shows. [Part 5](m6-pilot-readiness.md#part-5--deploy-the-service) now deploys with four, and part 3 rehearses that deployment. Ingest p95 used 57% of its budget. Transit catch-up used 38% of its budget, but the projection work still took 45 s from the first send.
 - More cores do not help a single process. A faster core helps only in proportion to its speed.
 - With one report reader, every budget held. Whether the pilot's report load matches the measured one is a question for the pilot owner.
 
@@ -114,16 +114,17 @@ Run 8 also sent the pilot's 240 transit handoffs. Its transit catch-up was 23 s,
 I recommend these in this order.
 
 1. **Confirm the report load with the pilot owner.** Part 1 proposes 4 report readers, but not how often they read. The measurement treats each one as a client that requests a full report every 50 ms. People opening reports, or a dashboard that refreshes every minute, put far less load on the service. If the agreed load is lighter, add a reader interval to the profile so that part 2 measures it. That needs a change to `tools/measure_m5.py`.
-2. **Run several Uvicorn workers.** The image and its start command can stay as they are. Uvicorn 0.38 reads the worker count from `WEB_CONCURRENCY`, so adding `-e WEB_CONCURRENCY=4` to part 5's `docker run` should be enough. Run 8 set the same variable through Compose and met every budget.
+2. **Run several Uvicorn workers.** Part 5 now does this. The image and its start command stay as they are, because Uvicorn 0.38 reads the worker count from `WEB_CONCURRENCY`. Part 5 sets `WEB_CONCURRENCY=4` on both routes, and part 3 rehearses it. Run 8 set the same variable through Compose and met every budget. Part 5's on-this-machine route started four workers with it, answered operator calls, and became ready again after a restart.
    - Each worker opens its own pool, so the service can use up to the number of workers times `GLINEAGE_DB_POOL_SIZE` connections. That is 80 at the pilot's 20, though run 8 never opened more than 26. PostgreSQL's default `max_connections` is 100, so check the pilot database's limit.
    - Transit projection does not get faster. A heavier transit load than proposed would take longer to confirm, however many workers run.
+   - A bad setting no longer stops the container. Each worker logs its one-line error, and Uvicorn starts it again, so the container keeps running without answering requests. Part 5 explains how to recognise this.
 3. **Make previews cheaper.** These changes increase in scope.
    - Skip `jsonable_encoder` by returning a response built directly from JSON-ready data. In the probe, `jsonable_encoder` took 108 ms of the 123 ms spent on the event loop.
    - Build the JSON body in the threadpool, so that encoding a large report no longer blocks the event loop and delays every other response.
    - Summarize or page the observations in report rows. This changes the API contract and the report format, so it is a product decision.
 4. **Shorten the locked section.** Fewer round trips under the lock, for example by combining the inserts, would cut the work each event does while holding it. Readers would still take the core, so this helps less than options 2 and 3.
 
-Do 1 and 2 before the pilot starts. Do 3 if the agreed report load is close to what part 2 measures.
+Option 2 is now in the runbook. Do 1 before the pilot starts. Do 3 if the agreed report load is close to what part 2 measures.
 
 ## Not established
 

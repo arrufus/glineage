@@ -176,12 +176,13 @@ This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools
      -e GLINEAGE_DSN=postgresql://glineage:glineage@glineage-rehearsal-db:5432/glineage \
      -e GLINEAGE_AUTH_FILE=/etc/glineage/auth.json \
      -e GLINEAGE_DB_POOL_SIZE=20 \
+     -e WEB_CONCURRENCY=4 \
      -v "$PILOT_DIR/auth.json:/etc/glineage/auth.json:ro" \
      glineage:0.1.0rc1
    until curl -fs http://127.0.0.1:8000/readyz; do sleep 1; done; echo
    ```
 
-   The last command prints `{"status":"ready"}`. If it keeps waiting for more than a minute, press Ctrl-C and read `docker logs glineage-rehearsal`.
+   The last command prints `{"status":"ready"}`. The service runs four Uvicorn workers, as part 5 deploys it. If it keeps waiting for more than a minute, press Ctrl-C and read `docker logs glineage-rehearsal`.
 
 3. Mint a token for each role.
 
@@ -746,7 +747,7 @@ The eleven permissions are `agreement:write`, `coverage:write`, `diagnostics:rea
 
 ### Verification
 
-All 246 tests pass against PostgreSQL 16.14. Thirty-two are new in M6: 30 in `tests/test_m6_readiness.py` and two CLI tests. Two of them keep the token issuer and the `examples/pilot` templates valid. The service checks `check_m1` to `check_m4` pass. With a single worker, a pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities. Part 3 was run as written on 25 November 2026, and every step gave the output stated. On 26 November 2026, parts 4 to 8 were run on the on-this-machine route, with only the folder, the container names and the port changed, and every step gave the output stated. A container using `airflow.env` sent an event through `host.docker.internal`, and a service started from a server-route environment file became ready. Later that day, parts 2 to 9 were run end to end as written, with the key rotation and both troubleshooting commands, and every step gave the output stated. Part 2 exceeded its budget, as its results table records. On 27 November 2026, part 2 was run again as written, with 20 connections. It gave run 7, and the local reference check after it exited 0. Run 8 repeated part 2 with four Uvicorn workers. The same day, part 5's on-this-machine route was run with `WEB_CONCURRENCY=4`, with only the folder, the container names and the port changed. The service started four workers and became ready. It answered operator calls, and after `docker restart` it became ready again. With a missing auth file, each worker logged its one-line message and was started again, and the container kept running.
+All 246 tests pass against PostgreSQL 16.14. Thirty-two are new in M6: 30 in `tests/test_m6_readiness.py` and two CLI tests. Two of them keep the token issuer and the `examples/pilot` templates valid. The service checks `check_m1` to `check_m4` pass. With a single worker, a pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities. Part 3 was run as written on 25 November 2026, and every step gave the output stated. On 26 November 2026, parts 4 to 8 were run on the on-this-machine route, with only the folder, the container names and the port changed, and every step gave the output stated. A container using `airflow.env` sent an event through `host.docker.internal`, and a service started from a server-route environment file became ready. Later that day, parts 2 to 9 were run end to end as written, with the key rotation and both troubleshooting commands, and every step gave the output stated. Part 2 exceeded its budget, as its results table records. On 27 November 2026, part 2 was run again as written, with 20 connections. It gave run 7, and the local reference check after it exited 0. Run 8 repeated part 2 with four Uvicorn workers. The same day, part 5's on-this-machine route was run with `WEB_CONCURRENCY=4`, with only the folder, the container names and the port changed. The service started four workers and became ready. It answered operator calls, and after `docker restart` it became ready again. With a missing auth file, each worker logged its one-line message and was started again, and the container kept running. Part 3 was then run as written with four workers, and every step gave the output stated.
 
 ```sh
 GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55432/glineage uv run --locked --extra server pytest -ra
