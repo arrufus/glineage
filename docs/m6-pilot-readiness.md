@@ -7,7 +7,7 @@ This runbook takes GLineage from the M6 build to a connected pilot source. Work 
 | Part | Who | Can it run now? |
 | --- | --- | --- |
 | [1 · Agree the pilot targets](#part-1--agree-the-pilot-targets) | Pilot owner | No. The targets are proposals until the pilot owner agrees them. |
-| [2 · Rehearse the pilot workload](#part-2--rehearse-the-pilot-workload) | You | Yes. The pilot profile currently fails its budgets. |
+| [2 · Rehearse the pilot workload](#part-2--rehearse-the-pilot-workload) | You | Yes. With one service process, the pilot profile fails its budgets. |
 | [3 · Rehearse the deployment](#part-3--rehearse-the-deployment) | You | Yes, with a throwaway issuer |
 | [4 · Set up the token issuer](#part-4--set-up-the-token-issuer) | You | Yes |
 | [5 · Deploy the service](#part-5--deploy-the-service) | You | After part 4. On this machine it needs only Docker. |
@@ -120,7 +120,7 @@ The measurement prints its results as JSON, writes them to `pilot-rehearsal.json
 | `The pilot workload exceeded its budget` | 1 | A latency or catch-up budget was missed. Compare `p95Milliseconds` in `ingest` and `reports`, and `catchupSeconds` in `projection` and `transit`, with `profile.budgets`. |
 | A Python traceback | 1 | The run did not finish. See below. |
 
-**Current result: the pilot profile does not pass.** Runs 1 to 4 were made on 25 November 2026 on an Apple silicon laptop with Docker Desktop. Runs 5 to 7 were made on 26 and 27 November 2026 on an Apple silicon laptop with OrbStack. Runs 1 to 6 used the quickstart's default of 10 connections. Run 7 is the first with the pilot's 20, as step 1 now sets. `pilot-rehearsal.json` holds run 7.
+**Current result: as written, part 2 does not pass the pilot profile.** Runs 1 to 4 were made on 25 November 2026 on an Apple silicon laptop with Docker Desktop. Runs 5 to 8 were made on 26 and 27 November 2026 on an Apple silicon laptop with OrbStack. Runs 1 to 6 used the quickstart's default of 10 connections. Run 7 is the first with the pilot's 20, as step 1 now sets. Run 8 repeated run 7 with four Uvicorn workers, set through `WEB_CONCURRENCY`, as [the ingest latency report](m6-ingest-latency.md#how-to-reproduce) describes. `pilot-rehearsal.json` holds run 7.
 
 | Run | Stack | Result |
 | --- | --- | --- |
@@ -131,15 +131,17 @@ The measurement prints its results as JSON, writes them to `pilot-rehearsal.json
 | 5 | Fresh | Finished, over budget. Ingest p95 was 1,172 ms. Report p95 was 787 ms, projection caught up in 0.02 s and transit in 46 s. |
 | 6 | Fresh | Finished, over budget. Ingest p95 was 1,198 ms. Report p95 was 800 ms, projection caught up in 0.07 s and transit in 48 s. |
 | 7 | Fresh, 20 connections | Finished, over budget. Ingest p95 was 6,007 ms. Report p95 was 722 ms, projection caught up in 0.02 s and transit in 42 s. |
+| 8 | Fresh, 20 connections, 4 workers | Finished within budget, ending with the line for proposed targets. Ingest p95 was 574 ms. Report p95 was 540 ms, projection caught up in 0.01 s and transit in 23 s. |
 
-Every finished run missed the ingest budget, and transit used 42 to 48 s of its 60 s budget.
+Every finished run with one process missed the ingest budget, and transit used 42 to 48 s of its 60 s budget. Run 8, with four workers, met every budget.
 
 [Why pilot ingest misses its latency budget](m6-ingest-latency.md) explains the cause and the options. In brief:
 
 - The service runs as one Python process, and the four report readers use nearly all of its one core.
 - Ingest commits one event at a time under the ledger lock, and the event holding that lock waits for its share of the core.
 - With 20 connections, more reports run at once than with 10. That is why run 7 is five times slower than run 6.
-- Four Uvicorn worker processes met every budget at full scale. That test sent 24 transit handoffs instead of 240.
+- Four Uvicorn worker processes spread the work across cores, and run 8 met every budget.
+- More workers do not make transit projection faster. Run 8's transit catch-up was shorter only because more of the projection happened while the handoffs were still being sent, before the clock starts. In runs 7 and 8, confirming the handoffs took 45 s from the first send.
 - Confirm the report load with the pilot owner before choosing a fix.
 
 The local reference profile passed on a fresh stack each time. Its ingest p95 was 86 ms on 25 November, 134 ms on 26 November and 90 ms with 20 connections on 27 November. Run straight after run 4 on the same stack, it failed its 15 s projection catch-up budget. Projection appears to slow as the ledger grows, and a pilot ledger grows for 28 days. Investigate this before the pilot starts.
@@ -741,7 +743,7 @@ The eleven permissions are `agreement:write`, `coverage:write`, `diagnostics:rea
 
 ### Verification
 
-All 246 tests pass against PostgreSQL 16.14. Thirty-two are new in M6: 30 in `tests/test_m6_readiness.py` and two CLI tests. Two of them keep the token issuer and the `examples/pilot` templates valid. The service checks `check_m1` to `check_m4` pass. A pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities. Part 3 was run as written on 25 November 2026, and every step gave the output stated. On 26 November 2026, parts 4 to 8 were run on the on-this-machine route, with only the folder, the container names and the port changed, and every step gave the output stated. A container using `airflow.env` sent an event through `host.docker.internal`, and a service started from a server-route environment file became ready. Later that day, parts 2 to 9 were run end to end as written, with the key rotation and both troubleshooting commands, and every step gave the output stated. Part 2 exceeded its budget, as its results table records. On 27 November 2026, part 2 was run again as written, with 20 connections. It gave run 7, and the local reference check after it exited 0.
+All 246 tests pass against PostgreSQL 16.14. Thirty-two are new in M6: 30 in `tests/test_m6_readiness.py` and two CLI tests. Two of them keep the token issuer and the `examples/pilot` templates valid. The service checks `check_m1` to `check_m4` pass. A pool size of `1` stops Uvicorn with the one-line message above and exit status 1. The schema site builds byte-identical copies of the published identities. Part 3 was run as written on 25 November 2026, and every step gave the output stated. On 26 November 2026, parts 4 to 8 were run on the on-this-machine route, with only the folder, the container names and the port changed, and every step gave the output stated. A container using `airflow.env` sent an event through `host.docker.internal`, and a service started from a server-route environment file became ready. Later that day, parts 2 to 9 were run end to end as written, with the key rotation and both troubleshooting commands, and every step gave the output stated. Part 2 exceeded its budget, as its results table records. On 27 November 2026, part 2 was run again as written, with 20 connections. It gave run 7, and the local reference check after it exited 0. Run 8 repeated part 2 with four Uvicorn workers.
 
 ```sh
 GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55432/glineage uv run --locked --extra server pytest -ra
