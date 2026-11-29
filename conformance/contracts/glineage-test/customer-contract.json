@@ -1,0 +1,61 @@
+{
+  "format": "glineage-test-contract/1",
+  "id": "crm-customer",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "name": "customers",
+      "openLineage": {
+        "namespace": "postgres://crm-db:5432",
+        "name": "crm.public.customers"
+      },
+      "properties": [
+        {
+          "name": "customer_id",
+          "logicalType": "integer",
+          "physicalType": "bigint",
+          "required": true,
+          "classification": "internal"
+        },
+        {
+          "name": "email",
+          "logicalType": "string",
+          "physicalType": "text",
+          "required": true,
+          "classification": "restricted"
+        },
+        {
+          "name": "address",
+          "logicalType": "object",
+          "properties": [
+            {
+              "name": "city",
+              "logicalType": "string"
+            },
+            {
+              "name": "postcode",
+              "logicalType": "string",
+              "classification": "restricted"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "invoices",
+      "properties": [
+        {
+          "name": "invoice_id",
+          "logicalType": "string",
+          "required": true
+        },
+        {
+          "name": "customer_id",
+          "logicalType": "integer",
+          "required": true,
+          "classification": "internal"
+        }
+      ]
+    }
+  ]
+}

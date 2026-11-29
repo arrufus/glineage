@@ -1,0 +1,15 @@
+{
+  "format": "glineage-test-contract/1",
+  "id": "crm-customer",
+  "version": "2.1.0",
+  "datasets": [
+    {
+      "name": "customers",
+      "properties": [
+        {
+          "logicalType": "string"
+        }
+      ]
+    }
+  ]
+}

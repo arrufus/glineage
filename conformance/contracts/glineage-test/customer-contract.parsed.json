@@ -1,0 +1,99 @@
+{
+  "adapter": {
+    "name": "glineage-test",
+    "version": "1.0.0"
+  },
+  "format": {
+    "type": "GLINEAGE-TEST",
+    "version": "glineage-test-contract/1"
+  },
+  "contract": {
+    "id": "crm-customer",
+    "version": "2.1.0"
+  },
+  "datasets": [
+    {
+      "name": "customers",
+      "identities": [
+        {
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.customers"
+        }
+      ],
+      "unjoined": [],
+      "properties": [
+        {
+          "path": [
+            "customer_id"
+          ],
+          "name": "customer_id",
+          "logicalType": "integer",
+          "physicalType": "bigint",
+          "required": true,
+          "classification": "internal"
+        },
+        {
+          "path": [
+            "email"
+          ],
+          "name": "email",
+          "logicalType": "string",
+          "physicalType": "text",
+          "required": true,
+          "classification": "restricted"
+        },
+        {
+          "path": [
+            "address"
+          ],
+          "name": "address",
+          "logicalType": "object",
+          "required": false
+        },
+        {
+          "path": [
+            "address",
+            "city"
+          ],
+          "name": "city",
+          "logicalType": "string",
+          "required": false
+        },
+        {
+          "path": [
+            "address",
+            "postcode"
+          ],
+          "name": "postcode",
+          "logicalType": "string",
+          "required": false,
+          "classification": "restricted"
+        }
+      ]
+    },
+    {
+      "name": "invoices",
+      "identities": [],
+      "unjoined": [],
+      "properties": [
+        {
+          "path": [
+            "invoice_id"
+          ],
+          "name": "invoice_id",
+          "logicalType": "string",
+          "required": true
+        },
+        {
+          "path": [
+            "customer_id"
+          ],
+          "name": "customer_id",
+          "logicalType": "integer",
+          "required": true,
+          "classification": "internal"
+        }
+      ]
+    }
+  ]
+}

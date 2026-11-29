@@ -1,6 +1,6 @@
 # M7 · Contract registry and ODCS adapter · Plan
 
-**Status** Planned. Every decision is made and the build has not started · 29 November 2026
+**Status** In progress. Step 1 of 7 is done · 29 November 2026
 
 M7 lets a provider register a data contract document with GLineage. GLineage keeps the document in its ledger with a digest, parses it into datasets and properties through an adapter, and keeps the parsed result through raw reduction and replay. M7 adds no findings. M8 uses the parsed contracts for schema drift and out-of-scope attributes, and M9 uses them for classification and adoption. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m7--contract-registry-and-odcs-adapter) defines the milestone, and its exit is:
 
@@ -253,6 +253,12 @@ Each step ends with its tests passing against PostgreSQL 16.14.
 | 7 · End-to-end check and guide | `tools/check_m7.py`, a `docs/m7-contracts.md` guide, the README link and Phase 2 plan progress | `check_m7` runs AC-16, the contract part of AC-21 and AC-22 through the installed CLI and HTTP API. | `check_m7` and `check_m1` to `check_m4` pass, and CI is green. |
 
 Step 1 comes first so that registration can be built and tested before the ODCS adapter exists. Steps 4 and 5 can then run in parallel.
+
+**Progress, 29 November 2026.**
+
+- **Step 1 is done.** The interface, the parsed-record model and the `GLINEAGE-TEST` adapter are in [src/glineage/contract_adapters/](../src/glineage/contract_adapters/). The adapter's 13 interface cases are in [conformance/contracts/glineage-test/](../conformance/contracts/glineage-test/cases.json).
+- **Tests.** The shared interface suite and the setting checks are in [test_m7_adapters.py](../tests/test_m7_adapters.py), with 46 tests. All 292 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`.
+- **The default is empty until step 4.** `GLINEAGE_CONTRACT_ADAPTERS` enables no adapter by default, because the ODCS adapter doesn't exist yet. Step 4 makes `ODCS` the default.
 
 ## Acceptance
 

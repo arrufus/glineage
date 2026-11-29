@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "contractType": "GLINEAGE-TEST",
+  "description": "Interface cases for the GLINEAGE-TEST adapter. Documents are read as exact bytes. A failure pointer is a JSON pointer into the document, or null.",
+  "cases": [
+    {
+      "id": "customer-contract",
+      "document": "customer-contract.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"parsed": "customer-contract.parsed.json"}
+    },
+    {
+      "id": "empty-contract",
+      "document": "empty-contract.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-placeholder", "version": "0.1.0"},
+      "expect": {"parsed": "empty-contract.parsed.json"}
+    },
+    {
+      "id": "unreadable",
+      "document": "unreadable.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_unreadable", "pointer": null}}
+    },
+    {
+      "id": "duplicate-key",
+      "document": "duplicate-key.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_unreadable", "pointer": null}}
+    },
+    {
+      "id": "nesting-too-deep",
+      "document": "nesting-too-deep.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": null}}
+    },
+    {
+      "id": "unsupported-format-version",
+      "document": "unsupported-format-version.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "unsupported_contract_version", "pointer": "/format"}}
+    },
+    {
+      "id": "unknown-format",
+      "document": "unknown-format.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": "/format"}}
+    },
+    {
+      "id": "property-without-name",
+      "document": "property-without-name.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": "/datasets/0/properties/0"}}
+    },
+    {
+      "id": "unknown-field",
+      "document": "unknown-field.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": "/datasets/0"}}
+    },
+    {
+      "id": "numeric-version",
+      "document": "numeric-version.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": "/version"}}
+    },
+    {
+      "id": "null-character",
+      "document": "null-character.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": "/id"}}
+    },
+    {
+      "id": "duplicate-dataset-name",
+      "document": "duplicate-dataset-name.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": "/datasets/1/name"}}
+    },
+    {
+      "id": "duplicate-property-path",
+      "document": "duplicate-property-path.json",
+      "mediaType": "application/json",
+      "contract": {"id": "crm-customer", "version": "2.1.0"},
+      "expect": {"failure": {"code": "contract_invalid", "pointer": "/datasets/0/properties/0/properties/1/name"}}
+    }
+  ]
+}

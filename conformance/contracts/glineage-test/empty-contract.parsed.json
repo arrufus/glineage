@@ -1,0 +1,15 @@
+{
+  "adapter": {
+    "name": "glineage-test",
+    "version": "1.0.0"
+  },
+  "format": {
+    "type": "GLINEAGE-TEST",
+    "version": "glineage-test-contract/1"
+  },
+  "contract": {
+    "id": "crm-placeholder",
+    "version": "0.1.0"
+  },
+  "datasets": []
+}

@@ -18,6 +18,7 @@ from starlette.responses import JSONResponse, Response
 
 from .agreements import AGREEMENT_MODELS
 from .auth import AuthConfig, Authenticator
+from .contract_adapters import DEFAULT_ADAPTERS, KNOWN_ADAPTERS, enabled_adapters, parse_adapter_setting
 from .contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
 from .db import migrate
 from .models import (
@@ -106,12 +107,14 @@ def create_app(
     clock=utc_now,
     run_projector=True,
     pool_size=_DEFAULT_POOL_SIZE,
+    contract_adapters=DEFAULT_ADAPTERS,
 ) -> FastAPI:
     environment_default = TypeAdapter(Identifier).validate_python(default_environment)
     if max_event_bytes <= 0:
         raise ValueError("Payload limit must be positive")
     if pool_size < 2:
         raise ValueError("The connection pool needs at least two connections")
+    adapters = enabled_adapters(contract_adapters)
     store = Store(dsn, clock=clock, transit_window=transit_window, heartbeat_seconds=heartbeat_seconds,
                   cadence_tolerance=cadence_tolerance, volume_tolerance=volume_tolerance,
                   low_coverage_threshold=low_coverage_threshold)
@@ -137,6 +140,8 @@ def create_app(
             await run_in_threadpool(store.close_pool)
 
     app = FastAPI(title="GLineage", lifespan=lifespan, openapi_url=None, redirect_slashes=False)
+    # Contract registration reads the enabled adapters from here.
+    app.state.contract_adapters = adapters
 
     def actor_for(request, permission):
         return auth.require(request.headers.get("authorization"), permission)
@@ -410,6 +415,10 @@ def from_env() -> FastAPI:
         "volume_tolerance": _setting("GLINEAGE_VOLUME_TOLERANCE", "0", int, lambda v: v >= 0, "a nonnegative integer"),
         "low_coverage_threshold": _setting("GLINEAGE_LOW_COVERAGE_THRESHOLD", "0.8", float, lambda v: 0 <= v <= 1, ratio),
         "pool_size": _setting("GLINEAGE_DB_POOL_SIZE", str(_DEFAULT_POOL_SIZE), int, lambda v: v >= 2, "an integer of at least 2"),
+        "contract_adapters": _setting(
+            "GLINEAGE_CONTRACT_ADAPTERS", ",".join(DEFAULT_ADAPTERS), parse_adapter_setting, lambda v: True,
+            "a comma-separated list of contract types, each named once, from " + ", ".join(sorted(KNOWN_ADAPTERS)),
+        ),
     }
     try:
         environment = TypeAdapter(Identifier).validate_python(os.environ.get("GLINEAGE_DEFAULT_ENVIRONMENT", "production"))
