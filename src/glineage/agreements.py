@@ -4,12 +4,15 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Annotated, Literal
 
-from pydantic import Field, FiniteFloat, model_validator
+from pydantic import AfterValidator, Field, FiniteFloat, StringConstraints, model_validator
 from psycopg.types.json import Jsonb
 from semver import Version
 
 from .aliases import canonical, load_aliases
-from .models import Identifier, InputModel, Instant, NameScope, ServiceError, Timestamp, selector_matches, stable_key
+from .models import (
+    Identifier, InputModel, Instant, Namespace, NameScope, ServiceError, Timestamp, _postgres_text, selector_matches,
+    stable_key,
+)
 
 
 class VersionRange(InputModel):
@@ -23,6 +26,14 @@ class VersionRange(InputModel):
         return self
 
 
+class ContractDatasetMapping(InputModel):
+    """Join one contract dataset to the OpenLineage dataset producers emit, where the contract cannot say it."""
+
+    contractDataset: Identifier
+    namespace: Namespace
+    name: Annotated[str, StringConstraints(min_length=1, max_length=2048), AfterValidator(_postgres_text)]
+
+
 class ContractReference(InputModel):
     type: Identifier
     id: Identifier
@@ -30,11 +41,16 @@ class ContractReference(InputModel):
     versionRange: VersionRange | None = None
     location: Identifier | None = None
     digest: Identifier | None = None
+    # Optional, so references written before M7 keep exactly their stored shape.
+    datasets: Annotated[list[ContractDatasetMapping], Field(min_length=1)] | None = None
 
     @model_validator(mode="after")
     def one_version_constraint(self):
         if (self.version is None) == (self.versionRange is None):
             raise ValueError("Choose either a literal version or a closed version range")
+        names = [item.contractDataset for item in self.datasets or []]
+        if len(set(names)) != len(names):
+            raise ValueError("Each contract dataset can be mapped once in a reference")
         return self
 
 
@@ -296,6 +312,7 @@ def persist_command(cursor, checkpoint, receipt, actor, parties, kind, data, rev
     if kind == "propose_agreement":
         if revision:
             raise ServiceError(409, "agreement_revision_exists", "Agreement revision already exists")
+        _check_contract_mappings(cursor, data)
         changes = [{**data, "proposal": provenance}]
     else:
         if not revision:
@@ -332,6 +349,50 @@ def persist_command(cursor, checkpoint, receipt, actor, parties, kind, data, rev
         "INSERT INTO agreement_revision_state (agreement_id, revision_id, position, data) VALUES (%s, %s, %s, %s)",
         [(item["agreementId"], item["revisionId"], receipt["checkpoint"], Jsonb(item)) for item in changes],
     )
+
+
+def _within(reference, version):
+    if "version" in reference:
+        return reference["version"] == version
+    bounds = reference["versionRange"]
+    try:
+        return Version.parse(bounds["min"]) <= Version.parse(version) <= Version.parse(bounds["max"])
+    except ValueError:
+        return False
+
+
+def _registered_datasets(cursor, provider, reference):
+    """Dataset names in the registered versions the reference covers, or None when it covers none yet."""
+    rows = cursor.execute(
+        """SELECT c.contract_version, jsonb_path_query_array(e.payload, '$.parsed.datasets[*].name') AS names
+             FROM contract_document c JOIN ledger_entry e USING (position)
+            WHERE c.provider_id = %s AND c.contract_type = %s AND c.contract_id = %s""",
+        (provider, reference["type"], reference["id"]),
+    ).fetchall()
+    covered = [row["names"] for row in rows if _within(reference, row["contract_version"])]
+    return {name for names in covered for name in names} if covered else None
+
+
+def _check_contract_mappings(cursor, data):
+    """A mapping names a dataset the agreement selects and, once a covered version is registered, one it defines.
+
+    A registered version is checked so that a mistyped dataset fails at proposal. Under a version range the dataset
+    may be absent from some versions, so it only needs to appear in one registered version the range covers.
+    """
+    proposed = Revision(data)
+    for index, reference in enumerate(data.get("contractRefs", [])):
+        mappings = reference.get("datasets", [])
+        for number, mapping in enumerate(mappings):
+            if not proposed.matches(mapping["namespace"], mapping["name"]):
+                raise ServiceError(422, "contract_mapping_outside_selectors",
+                                   "A contract dataset mapping must name a dataset the agreement selects",
+                                   path=f"/data/contractRefs/{index}/datasets/{number}")
+        registered = _registered_datasets(cursor, data["providerId"], reference) if mappings else None
+        for number, mapping in enumerate(mappings):
+            if registered is not None and mapping["contractDataset"] not in registered:
+                raise ServiceError(422, "unknown_contract_dataset",
+                                   "No registered version this reference covers defines this dataset",
+                                   path=f"/data/contractRefs/{index}/datasets/{number}/contractDataset")
 
 
 def _activate(cursor, checkpoint, kind, data, revision, predecessor, event):

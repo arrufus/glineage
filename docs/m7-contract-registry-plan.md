@@ -1,6 +1,6 @@
 # M7 · Contract registry and ODCS adapter · Plan
 
-**Status** In progress. Steps 1 to 4 of 7 are done · 29 November 2026
+**Status** In progress. Steps 1 to 5 of 7 are done · 29 November 2026
 
 M7 lets a provider register a data contract document with GLineage. GLineage keeps the document in its ledger with a digest, parses it into datasets and properties through an adapter, and keeps the parsed result through raw reduction and replay. M7 adds no findings. M8 uses the parsed contracts for schema drift and out-of-scope attributes, and M9 uses them for classification and adoption. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m7--contract-registry-and-odcs-adapter) defines the milestone, and its exit is:
 
@@ -206,7 +206,17 @@ When a contract dataset has no identity, or its derived identity differs from wh
 }]
 ```
 
-Each mapping must name a dataset covered by one of the revision's selectors. Each `contractDataset` can appear once in a reference. The contract doesn't have to be registered when the agreement is proposed, so the dataset name is checked only if that version is already registered.
+The proposal is refused in these cases:
+
+- A mapping names a dataset that none of the revision's selectors covers. The error is 422 `contract_mapping_outside_selectors`, at the mapping.
+- A `contractDataset` appears twice in one reference, or `datasets` is empty. The error is 422 `invalid_request`.
+
+The contract doesn't have to be registered when the agreement is proposed, so the dataset name is checked only once a version the reference covers is registered:
+
+- **A literal version.** That version must define the dataset.
+- **A version range.** At least one registered version in the range must define it, because a dataset can be absent from some versions.
+
+If no covered version defines it, the error is 422 `unknown_contract_dataset`, at `contractDataset`. The check reads the parsed records in the ledger under the ledger lock, so it doesn't depend on how far projection has run.
 
 In M8, a mapping takes precedence over a derived identity. Where neither exists, the check is *unknown*, never compliant. The field is optional, so existing agreement commands stay valid.
 
@@ -289,6 +299,18 @@ Step 1 comes first so that registration can be built and tested before the ODCS 
 - **Step 4 tests.** [test_m7_odcs.py](../tests/test_m7_odcs.py) holds 52 tests: the pins, the YAML 1.2 rules and refusals, and AC-16 with an ODCS contract through the service. With the ODCS cases in the shared suite, step 4 adds 130 tests.
   - **A bug they found.** The shared suite showed that PyYAML checks for unprintable characters when its loader is created. A lone surrogate or a control character therefore escaped the reader's error handling. That is fixed and covered.
   - **Results.** All 453 tests pass, and so do `check_m1` to `check_m4`.
+- **Step 5 is done.**
+  - **Code.** `contractRefs[].datasets` is in [agreements.py](../src/glineage/agreements.py), checked when an agreement is proposed, and described in [contracts/openapi.yaml](../contracts/openapi.yaml).
+  - **Existing references.** A reference without mappings is stored exactly as before.
+- **Step 5 tests.** [test_m7_mappings.py](../tests/test_m7_mappings.py) holds 11 tests. They cover:
+  - a valid mapping, both before and after its contract is registered
+  - a mapping outside the selectors, and one inside a prefix selector
+  - a duplicate mapping and an empty mapping list
+  - an unknown dataset under a literal version and under a range
+  - another provider's contract
+  - references without mappings
+  
+  All 464 tests pass, and so do `check_m1` to `check_m4`.
 
 ## Acceptance
 
