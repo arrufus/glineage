@@ -25,6 +25,19 @@ def enabled_adapters(types) -> dict[str, ContractAdapter]:
     return {contract_type: KNOWN_ADAPTERS[contract_type] for contract_type in types}
 
 
+def contract_formats() -> list[dict]:
+    """What each adapter reads, as release qualification records it in the compatibility matrix."""
+    return [
+        {
+            "type": adapter.contract_type, "adapter": {"name": adapter.name, "version": adapter.version},
+            "mediaTypes": sorted(adapter.media_types), "formatVersions": list(adapter.format_versions),
+            "enabledByDefault": adapter.contract_type in DEFAULT_ADAPTERS,
+            **({"schemas": adapter.schemas} if adapter.schemas else {}),
+        }
+        for adapter in KNOWN_ADAPTERS.values()
+    ]
+
+
 def parse_adapter_setting(raw: str) -> tuple[str, ...]:
     """Read a comma-separated list of contract types. An empty value enables none."""
     if not raw.strip():
@@ -38,5 +51,6 @@ def parse_adapter_setting(raw: str) -> tuple[str, ...]:
 
 __all__ = [
     "DEFAULT_ADAPTERS", "FAILURE_CODES", "KNOWN_ADAPTERS", "AdapterDefect", "AdapterFailure", "ContractAdapter",
-    "GlineageTestAdapter", "OdcsAdapter", "ParsedContract", "enabled_adapters", "parse_adapter_setting", "parse_contract",
+    "GlineageTestAdapter", "OdcsAdapter", "ParsedContract", "contract_formats", "enabled_adapters",
+    "parse_adapter_setting", "parse_contract",
 ]

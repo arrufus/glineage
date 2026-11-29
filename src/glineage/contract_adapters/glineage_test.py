@@ -79,6 +79,8 @@ class GlineageTestAdapter:
     name = "glineage-test"
     version = "1.0.0"
     media_types = frozenset({"application/json"})
+    format_versions = (FORMAT,)
+    schemas = {}
 
     def parse(self, document, media_type):
         body = document_bytes(document)

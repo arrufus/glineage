@@ -106,6 +106,9 @@ class ContractAdapter(Protocol):
     # Changes whenever the adapter's output for any document could change.
     version: str
     media_types: frozenset[str]
+    # The format versions it reads, and any schema files it pins, for the compatibility matrix.
+    format_versions: tuple[str, ...]
+    schemas: dict[str, dict[str, str]]
 
     def parse(self, document: str, media_type: str) -> ParsedContract | AdapterFailure: ...
 

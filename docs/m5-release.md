@@ -123,9 +123,18 @@ The local comparison used OpenLineage schema 2.0.2, Airflow 2.11.2, provider 2.2
 | Share on an input | Preserved | Preserved |
 | Share on an output | Preserved | Preserved |
 
+Since M7, the check also registers the [ODCS conformance contract](../conformance/contracts/odcs/customer-contract.odcs.yaml) through the packaged CLI and service:
+
+- A repeat must return the original receipt.
+- The parsed record must match the conformance suite's expected record.
+- The operator read must return the document byte for byte.
+- After the backup and restore, the restored service must list the same contracts.
+
+The results add a `contracts` section, which holds the adapter and format version that parsed the contract, and every contract format the package supports: adapter versions, accepted ODCS `apiVersion`s and pinned schema checksums.
+
 ## Assemble the local release candidate
 
-Build with `uv build` and the pinned Dockerfile. The packaging tool exports the image archive alongside the wheel and source archive and records the image ID, platform, schema identities and SHA-256 checksums. It also includes the compatibility and reference-workload results.
+Build with `uv build` and the pinned Dockerfile. The packaging tool exports the image archive alongside the wheel and source archive and records the image ID, platform, schema identities and SHA-256 checksums. It also includes the compatibility and reference-workload results. The manifest records the supported contract formats and pins the vendored ODCS schemas. The tool refuses results that do not show the packaged ODCS adapter parsing a contract.
 
 ```sh
 uv build --out-dir dist/0.1.0rc1

@@ -1,6 +1,6 @@
 # M7 · Contract registry and ODCS adapter · Plan
 
-**Status** In progress. Steps 1 to 5 of 7 are done · 29 November 2026
+**Status** In progress. Steps 1 to 6 of 7 are done · 29 November 2026
 
 M7 lets a provider register a data contract document with GLineage. GLineage keeps the document in its ledger with a digest, parses it into datasets and properties through an adapter, and keeps the parsed result through raw reduction and replay. M7 adds no findings. M8 uses the parsed contracts for schema drift and out-of-scope attributes, and M9 uses them for classification and adoption. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m7--contract-registry-and-odcs-adapter) defines the milestone, and its exit is:
 
@@ -311,6 +311,17 @@ Step 1 comes first so that registration can be built and tested before the ODCS 
   - references without mappings
   
   All 464 tests pass, and so do `check_m1` to `check_m4`.
+- **Step 6 is done.**
+  - **CLI.** [cli.py](../src/glineage/cli.py) adds `contract register`, `contract show` and `operator contract-document`. `contract show` prints one line for each version, and `operator contract-document` prints the document exactly as registered, so it can be redirected to a file.
+  - **Release qualification.** [check_m5.py](../tools/check_m5.py) registers the ODCS conformance contract through the packaged CLI and service. It checks the parsed record, the document and the restore. The compatibility results now add a `contracts` section.
+  - **Packaging.** [package_m5.py](../tools/package_m5.py) records the contract formats in the release manifest and pins the vendored ODCS schemas. It refuses results without a parsed ODCS contract.
+  - **Interface.** The OpenAPI entries were finished in steps 2, 3 and 5.
+- **Step 6 tests.** [test_m7_cli.py](../tests/test_m7_cli.py) holds 25 tests:
+  - The commands. A repeat sends identical bytes, and Windows line endings and non-ASCII text reach the service unchanged.
+  - What the CLI refuses, and how it displays results.
+  - The contract formats, and the packaging check.
+  
+  `check_m5`'s contract step passed locally against a freshly built quickstart image, and the document came back byte for byte. All 489 tests pass, and so do `check_m1` to `check_m4`.
 
 ## Acceptance
 

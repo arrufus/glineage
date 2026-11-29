@@ -18,6 +18,7 @@ import httpx
 from check_m1 import _container_service, await_value
 from check_m2 import cli, command_file
 from check_marquez import event_key
+from glineage.contract_adapters import contract_formats
 from glineage.contracts import FACET_SCHEMA_URL, FACET_VERSIONS, OPENLINEAGE_SCHEMA, validate_run_event
 from glineage.quickstart import AIRFLOW_SOURCE, BILLING, CRM, JOB, SOURCE, WAREHOUSE
 from glineage.sdk import AsyncSender, agreement_facet, endpoint_facet, run_event, share_facet
@@ -34,6 +35,8 @@ INPUT_ENDPOINT = "store://release-crm"
 JOB_ENDPOINT = "app://release-billing"
 OUTPUT_ENDPOINT = "store://release-export"
 EMITTER = "https://glineage.example/qualification"
+CONTRACT = ROOT / "conformance" / "contracts" / "odcs" / "customer-contract.odcs.yaml"
+PARSED_CONTRACT = ROOT / "conformance" / "contracts" / "odcs" / "customer-contract.parsed.json"
 LINEAGE = "/api/v1/lineage"
 
 
@@ -157,6 +160,31 @@ def compatibility(client, headers, marquee, plain):
     return result
 
 
+def contracts(run_cli, directory):
+    """Register the ODCS conformance contract through the packaged CLI and service, and record what parsed it."""
+    text = CONTRACT.read_bytes().decode("utf-8")
+    digest = "sha256:" + sha256(text.encode("utf-8")).hexdigest()
+    command = directory / "contract-command.json"
+    command.write_text(json.dumps({"version": 1, "commandId": "release-crm-customer-2.1.0", "kind": "register_contract",
+                                   "data": {"providerId": CRM, "type": "ODCS", "id": "crm-customer", "version": "2.1.0",
+                                            "digest": digest}}))
+    registered = run_cli("steward", "contract", "register", str(command), "--document", str(CONTRACT))
+    again = run_cli("steward", "contract", "register", str(command), "--document", str(CONTRACT))
+    require(again == registered, "A repeated contract registration must return its original receipt")
+    page = run_cli("reader", "contract", "show", "--type", "ODCS", "--min-checkpoint", str(registered["checkpoint"]))
+    require(len(page["items"]) == 1, "The packaged service must list the registered contract")
+    item = page["items"][0]
+    require(item["parsed"] == json.loads(PARSED_CONTRACT.read_text(encoding="utf-8")),
+            "The packaged ODCS adapter parsed the conformance contract differently")
+    stored = run_cli("maintainer", "operator", "contract-document", "--provider", CRM, "--type", "ODCS",
+                     "--id", "crm-customer", "--version", "2.1.0")
+    require(stored["document"] == text and stored["digest"] == digest == item["digest"],
+            "The packaged service must return the contract document exactly as registered")
+    return {"formats": contract_formats(),
+            "registered": {"type": "ODCS", "id": "crm-customer", "version": "2.1.0", "digest": digest,
+                           "adapter": item["parsed"]["adapter"], "format": item["parsed"]["format"]}}
+
+
 def _schema_bytes(client, path, relative_path):
     return client.get(path).raise_for_status().content == ROOT.joinpath(relative_path).read_bytes()
 
@@ -217,6 +245,8 @@ def restore(project, image, auth_file, directory, run_cli, evidence_id, report):
             require(restored("reader", "evidence", "show", evidence_id) == original, "Restored normalized evidence changed")
             original_page = run_cli("reader", "graph", "observations")
             require(restored("reader", "graph", "observations") == original_page, "Restored graph changed")
+            require(restored("reader", "contract", "show") == run_cli("reader", "contract", "show"),
+                    "Restored contracts changed")
             rebuilt = restored("maintainer", "operator", "rebuild")
             require(rebuilt["matchesActive"] and rebuilt["checkpoint"] == original_page["checkpoint"], "Restored replay changed the graph")
             require(client.get("/readyz").raise_for_status().json() == {"status": "ready"}, "Restored application did not start")
@@ -252,6 +282,8 @@ def qualify(project, image, airflow, marquee_url, directory):
                                  "python", "-c", "from glineage.api import from_env; from_env()", check=False)
         require(denied.returncode != 0 and b"Local development tokens require" in denied.stderr,
                 "The runtime must explicitly enable development authentication")
+        contract_evidence = contracts(run_cli, directory)
+        print("Packaged ODCS adapter registered, parsed and returned the conformance contract.", flush=True)
 
         prime_airflow(run_cli, directory)
         script = str(ROOT / "tools/capture_airflow.py")
@@ -284,6 +316,7 @@ def qualify(project, image, airflow, marquee_url, directory):
             "airflow": "2.11.2", "airflowProviderOpenLineage": "2.21.0", "openLineageClient": "1.55.0",
             "marquez": "0.50.0", "postgresql": "16.14",
             "compatibility": matrix, "backupRestore": archive, "senderDowntime": "passed", "rawBodiesRemoved": reduction["removed"],
+            "contracts": contract_evidence,
         }
 
 

@@ -195,6 +195,8 @@ class OdcsAdapter:
     name = "odcs"
     version = "1.0.0"
     media_types = frozenset({"application/json", "application/yaml"})
+    format_versions = tuple(SCHEMA_REVISIONS)
+    schemas = {version: {"file": name, "sha256": checksum} for version, (name, checksum) in SCHEMA_REVISIONS.items()}
 
     def parse(self, document, media_type):
         data = _read(document, media_type)

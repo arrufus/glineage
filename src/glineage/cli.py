@@ -16,6 +16,8 @@ _REGISTRY = "/api/v1/registry/commands"
 _REPORTS = "/api/v1/reports"
 _OPERATOR = "/api/v1/operator"
 _COVERAGE = "/api/v1/coverage/commands"
+_CONTRACTS = "/api/v1/contracts"
+_MEDIA_TYPES = {".json": "application/json", ".yaml": "application/yaml", ".yml": "application/yaml"}
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -33,6 +35,44 @@ def _command_file(args):
     if not isinstance(document.get("commandId"), str) or not document["commandId"].strip():
         raise ValueError("A registry command file requires a stable commandId")
     return "POST", _REGISTRY, raw
+
+
+def _contract_file(args):
+    """Add a contract document to its registration command, so CI can keep the two files apart."""
+    document = json.loads(args.file.read_bytes().decode("utf-8"))
+    if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 1:
+        raise ValueError("Expected a version 1 registry command file")
+    if document.get("kind") != "register_contract":
+        raise ValueError("This command expects a file with kind register_contract")
+    if not isinstance(document.get("commandId"), str) or not document["commandId"].strip():
+        raise ValueError("A registry command file requires a stable commandId")
+    data = document.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("A contract command file needs a data object")
+    if "document" in data or "mediaType" in data:
+        raise ValueError("Leave document and mediaType out of the command file. The CLI adds them from --document")
+    media_type = _MEDIA_TYPES.get(args.document.suffix.lower())
+    if media_type is None:
+        raise ValueError("Name a contract document ending in .json, .yaml or .yml")
+    try:
+        # Exact bytes: newline translation would change the document and its digest.
+        text = args.document.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("The contract document is not UTF-8 text") from None
+    command = {**document, "data": {**data, "mediaType": media_type, "document": text}}
+    # Sorted, compact JSON: the same two files always send the same bytes, so a repeat returns the original receipt.
+    return "POST", _REGISTRY, json.dumps(command, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _contract_query(args, path):
+    params = {
+        key: value for key, value in {
+            "providerId": args.provider, "type": args.contract_type, "id": args.contract_id,
+            "version": args.contract_version, "minCheckpoint": getattr(args, "min_checkpoint", None),
+            "cursor": getattr(args, "cursor", None),
+        }.items() if value is not None
+    }
+    return "GET", path + ("?" + urlencode(params) if params else ""), None
 
 
 def _report_request(args):
@@ -97,6 +137,7 @@ def _parser():
     graph = groups.add_parser("graph").add_subparsers(dest="action", required=True)
     operator = groups.add_parser("operator").add_subparsers(dest="action", required=True)
     coverage = groups.add_parser("coverage").add_subparsers(dest="action", required=True)
+    contract = groups.add_parser("contract").add_subparsers(dest="action", required=True)
 
     for group, action, kind in (
         (endpoint, "register", "register_endpoint"), (endpoint, "alias", "set_alias"), (endpoint, "map", "register_mapping"),
@@ -109,6 +150,23 @@ def _parser():
         command = group.add_parser(action)
         command.add_argument("file", type=Path)
         command.set_defaults(kind=kind, prepare=_command_file)
+
+    register = contract.add_parser("register", help="Register a contract version from a command file and its document")
+    register.add_argument("file", type=Path, help="A register_contract command file without document and mediaType")
+    register.add_argument("--document", required=True, type=Path, help="The contract document: .json, .yaml or .yml")
+    register.set_defaults(prepare=_contract_file)
+    listed = contract.add_parser("show", help="List registered contract versions with their parsed records")
+    for flag, dest in (("--provider", "provider"), ("--type", "contract_type"), ("--id", "contract_id"),
+                       ("--version", "contract_version")):
+        listed.add_argument(flag, dest=dest)
+    listed.add_argument("--min-checkpoint", type=int)
+    listed.add_argument("--cursor")
+    listed.set_defaults(prepare=lambda args: _contract_query(args, _CONTRACTS))
+    stored = operator.add_parser("contract-document", help="Print one registered contract document as registered")
+    for flag, dest in (("--provider", "provider"), ("--type", "contract_type"), ("--id", "contract_id"),
+                       ("--version", "contract_version")):
+        stored.add_argument(flag, dest=dest, required=True)
+    stored.set_defaults(prepare=lambda args: _contract_query(args, f"{_OPERATOR}/contract-documents"))
 
     for action in ("heartbeat", "checkpoint", "gap", "repair"):
         command = coverage.add_parser(action)
@@ -245,6 +303,21 @@ def _show(result):
         return
     if isinstance(result, dict) and "reportId" in result:
         print(f"Report {result['reportId']} at checkpoint {result['checkpoint']}")
+        return
+    if isinstance(result, dict) and "document" in result and "digest" in result:
+        # The document exactly as registered, so it can be redirected to a file.
+        sys.stdout.write(result["document"])
+        return
+    items = result.get("items") if isinstance(result, dict) else None
+    if isinstance(items, list) and items and all(isinstance(item, dict) and "parsed" in item for item in items):
+        print(f"Contracts at checkpoint {result['checkpoint']}")
+        for item in result["items"]:
+            parsed = item["parsed"]
+            print(f"{item['providerId']}  {item['type']} {item['id']} {item['version']}  "
+                  f"{parsed['adapter']['name']} {parsed['adapter']['version']} · {parsed['format']['version']} · "
+                  f"{len(parsed['datasets'])} datasets  {item['digest']}")
+        if "cursor" in result:
+            print(f"More with --cursor {result['cursor']}")
         return
     print(json.dumps(result, indent=2, ensure_ascii=False))
 

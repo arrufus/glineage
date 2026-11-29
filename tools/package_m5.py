@@ -10,6 +10,7 @@ from pathlib import Path
 from shutil import copy2, copyfileobj
 import subprocess
 
+from glineage.contract_adapters import odcs
 from glineage.contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA
 
 
@@ -21,6 +22,18 @@ def checksum(path):
         return file_digest(stream, "sha256").hexdigest()
 
 
+def qualified(verification, reference, release):
+    """Whether qualification evidence qualifies this package version, including an ODCS contract it parsed."""
+    registered = verification.get("contracts", {}).get("registered", {})
+    return (verification["glineage"] == release and reference["serviceVersion"] == release
+            and reference["withinReferenceBudgets"] and verification["backupRestore"]["matched"]
+            and verification["senderDowntime"] == "passed"
+            and len(verification["compatibility"]["preserved"]) == 6
+            and all(all(values.values()) for values in verification["compatibility"]["preserved"].values())
+            and registered.get("adapter") == {"name": odcs.OdcsAdapter.name, "version": odcs.OdcsAdapter.version}
+            and registered.get("format", {}).get("version") in odcs.SCHEMA_REVISIONS)
+
+
 def export(directory, image, compatibility, workload, tests):
     release = version("glineage")
     metadata, = json.loads(subprocess.check_output(["docker", "image", "inspect", image], timeout=20))
@@ -29,11 +42,7 @@ def export(directory, image, compatibility, workload, tests):
     platform = f"{metadata['Os']}-{metadata['Architecture']}"
     verification = json.loads(compatibility.read_text())
     reference = json.loads(workload.read_text())
-    if (verification["glineage"] != release or reference["serviceVersion"] != release
-            or not reference["withinReferenceBudgets"] or not verification["backupRestore"]["matched"]
-            or verification["senderDowntime"] != "passed"
-            or len(verification["compatibility"]["preserved"]) != 6
-            or not all(all(values.values()) for values in verification["compatibility"]["preserved"].values())):
+    if not qualified(verification, reference, release):
         raise ValueError("Release evidence did not qualify this package version")
     if tests < 1:
         raise ValueError("Record a positive count of passed tests")
@@ -61,11 +70,13 @@ def export(directory, image, compatibility, workload, tests):
         files.append(name)
     pinned_paths = ("uv.lock", "Dockerfile", "compose.quickstart.yaml", "compose.yaml", "tools/airflow-lock.txt",
                     "contracts/openapi.yaml", "src/glineage/schemas/GLineageFacets-0-1-0.json",
-                    "src/glineage/schemas/vendor/OpenLineage-2-0-2.json")
+                    "src/glineage/schemas/vendor/OpenLineage-2-0-2.json",
+                    *(f"src/glineage/schemas/vendor/{name}" for name, _ in odcs.SCHEMA_REVISIONS.values()))
     manifest = {
         "version": release, "licence": "Apache-2.0", "assembledAt": datetime.now(timezone.utc).isoformat(),
         "container": {"tag": image, "imageId": metadata["Id"], "platform": platform},
         "schemas": {"openLineage": OPENLINEAGE_SCHEMA["$id"], "glineage": FACET_SCHEMA_URL},
+        "contractFormats": verification["contracts"]["formats"],
         "qualification": {"testsPassed": tests, "referenceWorkload": reference["profile"],
                           "distribution": "local release candidate"},
         "pinnedInputs": {path: checksum(ROOT / path) for path in pinned_paths},
