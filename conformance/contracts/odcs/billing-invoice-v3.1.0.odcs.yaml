@@ -1,0 +1,23 @@
+# A minimal contract in ODCS v3.1.0, to show each accepted version validates against its own schema.
+apiVersion: v3.1.0
+kind: DataContract
+id: billing-invoice
+version: 3.1.0
+status: active
+servers:
+  - server: production
+    type: postgres
+    host: billing-db
+    port: 5432
+    database: billing
+    schema: public
+schema:
+  - name: invoices
+    physicalName: invoice
+    properties:
+      - name: invoice_id
+        logicalType: string
+        required: true
+        classification: internal
+      - name: amount
+        logicalType: number

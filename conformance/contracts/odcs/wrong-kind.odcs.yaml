@@ -1,0 +1,9 @@
+apiVersion: v3.2.0
+kind: DataProduct
+id: crm-customer
+version: 2.1.0
+schema:
+  - name: customers
+    properties:
+      - name: customer_id
+        logicalType: integer

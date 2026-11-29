@@ -7,13 +7,14 @@ from .base import (
     FAILURE_CODES, AdapterDefect, AdapterFailure, ContractAdapter, ParsedContract, parse_contract,
 )
 from .glineage_test import GlineageTestAdapter
+from .odcs import OdcsAdapter
 
 
 KNOWN_ADAPTERS: dict[str, ContractAdapter] = {
-    adapter.contract_type: adapter for adapter in (GlineageTestAdapter(),)
+    adapter.contract_type: adapter for adapter in (OdcsAdapter(), GlineageTestAdapter())
 }
-# The ODCS adapter, which becomes the default, arrives in step 4 of M7. Until then no type is enabled by default.
-DEFAULT_ADAPTERS: tuple[str, ...] = ()
+# The test format is never enabled by default. It exists for the conformance suite.
+DEFAULT_ADAPTERS: tuple[str, ...] = ("ODCS",)
 
 
 def enabled_adapters(types) -> dict[str, ContractAdapter]:
@@ -37,5 +38,5 @@ def parse_adapter_setting(raw: str) -> tuple[str, ...]:
 
 __all__ = [
     "DEFAULT_ADAPTERS", "FAILURE_CODES", "KNOWN_ADAPTERS", "AdapterDefect", "AdapterFailure", "ContractAdapter",
-    "GlineageTestAdapter", "ParsedContract", "enabled_adapters", "parse_adapter_setting", "parse_contract",
+    "GlineageTestAdapter", "OdcsAdapter", "ParsedContract", "enabled_adapters", "parse_adapter_setting", "parse_contract",
 ]

@@ -1,0 +1,14 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: crm-customer
+version: 2.1.0
+servers:
+  - server: production
+    <<: {type: postgres, host: crm-db, port: 5432}
+    database: crm
+    schema: public
+schema:
+  - name: customers
+    properties:
+      - name: customer_id
+        logicalType: integer

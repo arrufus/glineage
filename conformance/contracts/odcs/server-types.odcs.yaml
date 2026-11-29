@@ -1,0 +1,22 @@
+# One dataset on every kind of server the ODCS adapter derives OpenLineage identities for, and some it cannot.
+apiVersion: v3.2.0
+kind: DataContract
+id: crm-orders
+version: 1.0.0
+servers:
+  - {server: pg, type: postgres, host: crm-db, port: 5432, database: crm, schema: sales}
+  - {server: pg-alias, type: postgresql, host: crm-db.internal, port: "6432", database: crm, schema: sales}
+  - {server: mysql, type: mysql, host: shop-db, port: 3306, database: shop}
+  - {server: bq, type: bigquery, project: acme, dataset: sales}
+  - {server: trino, type: trino, host: trino.acme, port: 8080, catalog: hive, schema: sales}
+  - {server: stream, type: kafka, host: "broker-1:9092"}
+  - {server: stream-cluster, type: kafka, host: "broker-1:9092,broker-2:9092"}
+  - {server: stream-no-port, type: kafka, host: broker-1}
+  - {server: warehouse, type: snowflake, account: acme-prod, database: CRM, schema: SALES}
+  - {server: redshift, type: redshift, database: crm, schema: sales}
+  - {server: pg-variable-port, type: postgres, host: crm-db, port: "${PG_PORT}", database: crm, schema: sales}
+schema:
+  - name: orders
+    physicalName: order_lines
+    properties:
+      - {name: order_id, logicalType: string, required: true}

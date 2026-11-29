@@ -1,0 +1,84 @@
+{
+  "adapter": {
+    "name": "odcs",
+    "version": "1.0.0"
+  },
+  "format": {
+    "type": "ODCS",
+    "version": "v3.2.0"
+  },
+  "contract": {
+    "id": "crm-orders",
+    "version": "1.0.0"
+  },
+  "datasets": [
+    {
+      "name": "orders",
+      "physicalName": "order_lines",
+      "identities": [
+        {
+          "server": "pg",
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.sales.order_lines"
+        },
+        {
+          "server": "pg-alias",
+          "namespace": "postgres://crm-db.internal:6432",
+          "name": "crm.sales.order_lines"
+        },
+        {
+          "server": "mysql",
+          "namespace": "mysql://shop-db:3306",
+          "name": "shop.order_lines"
+        },
+        {
+          "server": "bq",
+          "namespace": "bigquery",
+          "name": "acme.sales.order_lines"
+        },
+        {
+          "server": "trino",
+          "namespace": "trino://trino.acme:8080",
+          "name": "hive.sales.order_lines"
+        },
+        {
+          "server": "stream",
+          "namespace": "kafka://broker-1:9092",
+          "name": "order_lines"
+        }
+      ],
+      "unjoined": [
+        {
+          "server": "stream-cluster",
+          "reason": "kafka_multiple_hosts"
+        },
+        {
+          "server": "stream-no-port",
+          "reason": "kafka_host_without_port"
+        },
+        {
+          "server": "warehouse",
+          "reason": "server_type_unmapped"
+        },
+        {
+          "server": "redshift",
+          "reason": "server_type_unmapped"
+        },
+        {
+          "server": "pg-variable-port",
+          "reason": "server_uses_variables"
+        }
+      ],
+      "properties": [
+        {
+          "path": [
+            "order_id"
+          ],
+          "name": "order_id",
+          "logicalType": "string",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

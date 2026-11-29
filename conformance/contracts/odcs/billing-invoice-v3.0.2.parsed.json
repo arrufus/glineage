@@ -1,0 +1,47 @@
+{
+  "adapter": {
+    "name": "odcs",
+    "version": "1.0.0"
+  },
+  "format": {
+    "type": "ODCS",
+    "version": "v3.0.2"
+  },
+  "contract": {
+    "id": "billing-invoice",
+    "version": "3.0.2"
+  },
+  "datasets": [
+    {
+      "name": "invoices",
+      "physicalName": "invoice",
+      "identities": [
+        {
+          "server": "production",
+          "namespace": "postgres://billing-db:5432",
+          "name": "billing.public.invoice"
+        }
+      ],
+      "unjoined": [],
+      "properties": [
+        {
+          "path": [
+            "invoice_id"
+          ],
+          "name": "invoice_id",
+          "logicalType": "string",
+          "required": true,
+          "classification": "internal"
+        },
+        {
+          "path": [
+            "amount"
+          ],
+          "name": "amount",
+          "logicalType": "number",
+          "required": false
+        }
+      ]
+    }
+  ]
+}

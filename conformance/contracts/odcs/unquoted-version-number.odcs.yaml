@@ -1,0 +1,9 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: crm-customer
+version: 1.10
+schema:
+  - name: customers
+    properties:
+      - name: customer_id
+        logicalType: integer

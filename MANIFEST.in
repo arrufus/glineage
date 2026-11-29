@@ -1,6 +1,6 @@
 include .python-version .dockerignore Dockerfile compose.yaml compose.quickstart.yaml quickstart uv.lock
 include GLineage*Specification.md GLineage*Plan.md
-recursive-include conformance *.json
+recursive-include conformance *.json *.yaml
 recursive-include contracts *.yaml
 recursive-include docs *.md
 recursive-include examples *.py

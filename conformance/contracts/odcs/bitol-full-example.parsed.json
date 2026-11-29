@@ -1,0 +1,124 @@
+{
+  "adapter": {
+    "name": "odcs",
+    "version": "1.0.0"
+  },
+  "format": {
+    "type": "ODCS",
+    "version": "v3.2.0"
+  },
+  "contract": {
+    "id": "53581432-6c55-4ba2-a65f-72344a91553a",
+    "version": "1.1.0"
+  },
+  "datasets": [
+    {
+      "name": "tbl",
+      "physicalName": "tbl_1",
+      "identities": [
+        {
+          "server": "my-postgres",
+          "namespace": "postgres://localhost:5432",
+          "name": "pypl-edw.pp_access_views.tbl_1"
+        }
+      ],
+      "unjoined": [],
+      "properties": [
+        {
+          "path": [
+            "txn_ref_dt"
+          ],
+          "name": "transaction_reference_date",
+          "logicalType": "date",
+          "physicalType": "date",
+          "required": false,
+          "classification": "public"
+        },
+        {
+          "path": [
+            "rcvr_id"
+          ],
+          "name": "rcvr_id",
+          "logicalType": "string",
+          "physicalType": "varchar(18)",
+          "required": false,
+          "classification": "restricted"
+        },
+        {
+          "path": [
+            "rcvr_cntry_code"
+          ],
+          "name": "rcvr_cntry_code",
+          "logicalType": "string",
+          "physicalType": "varchar(2)",
+          "required": false,
+          "classification": "public"
+        }
+      ]
+    },
+    {
+      "name": "receivers",
+      "physicalName": "receivers_master",
+      "identities": [
+        {
+          "server": "my-postgres",
+          "namespace": "postgres://localhost:5432",
+          "name": "pypl-edw.pp_access_views.receivers_master"
+        }
+      ],
+      "unjoined": [],
+      "properties": [
+        {
+          "path": [
+            "id"
+          ],
+          "name": "id",
+          "logicalType": "string",
+          "physicalType": "varchar(18)",
+          "required": true,
+          "classification": "restricted"
+        },
+        {
+          "path": [
+            "country_code"
+          ],
+          "name": "country_code",
+          "logicalType": "string",
+          "physicalType": "varchar(2)",
+          "required": true,
+          "classification": "public"
+        },
+        {
+          "path": [
+            "receiver_name"
+          ],
+          "name": "receiver_name",
+          "logicalType": "string",
+          "physicalType": "varchar(255)",
+          "required": true,
+          "classification": "restricted"
+        },
+        {
+          "path": [
+            "receiver_type"
+          ],
+          "name": "receiver_type",
+          "logicalType": "string",
+          "physicalType": "varchar(20)",
+          "required": false,
+          "classification": "public"
+        },
+        {
+          "path": [
+            "receiver_attributes"
+          ],
+          "name": "receiver_attributes",
+          "logicalType": "map",
+          "physicalType": "MAP<STRING, STRING>",
+          "required": false,
+          "classification": "restricted"
+        }
+      ]
+    }
+  ]
+}

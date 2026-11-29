@@ -1,0 +1,418 @@
+{
+  "version": 1,
+  "contractType": "ODCS",
+  "description": "Interface cases for the ODCS adapter. Documents are read as exact bytes. A failure pointer is a JSON pointer into the document, or null. bitol-full-example.odcs.yaml is Bitol's example, Apache 2.0.",
+  "cases": [
+    {
+      "id": "customer-contract",
+      "document": "customer-contract.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "parsed": "customer-contract.parsed.json"
+      }
+    },
+    {
+      "id": "customer-contract-json",
+      "document": "customer-contract.odcs.json",
+      "mediaType": "application/json",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "parsed": "customer-contract.parsed.json"
+      }
+    },
+    {
+      "id": "server-types",
+      "document": "server-types.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-orders",
+        "version": "1.0.0"
+      },
+      "expect": {
+        "parsed": "server-types.parsed.json"
+      }
+    },
+    {
+      "id": "billing-invoice-v3.0.0",
+      "document": "billing-invoice-v3.0.0.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "billing-invoice",
+        "version": "3.0.0"
+      },
+      "expect": {
+        "parsed": "billing-invoice-v3.0.0.parsed.json"
+      }
+    },
+    {
+      "id": "billing-invoice-v3.0.1",
+      "document": "billing-invoice-v3.0.1.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "billing-invoice",
+        "version": "3.0.1"
+      },
+      "expect": {
+        "parsed": "billing-invoice-v3.0.1.parsed.json"
+      }
+    },
+    {
+      "id": "billing-invoice-v3.0.2",
+      "document": "billing-invoice-v3.0.2.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "billing-invoice",
+        "version": "3.0.2"
+      },
+      "expect": {
+        "parsed": "billing-invoice-v3.0.2.parsed.json"
+      }
+    },
+    {
+      "id": "billing-invoice-v3.1.0",
+      "document": "billing-invoice-v3.1.0.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "billing-invoice",
+        "version": "3.1.0"
+      },
+      "expect": {
+        "parsed": "billing-invoice-v3.1.0.parsed.json"
+      }
+    },
+    {
+      "id": "bitol-full-example",
+      "document": "bitol-full-example.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "53581432-6c55-4ba2-a65f-72344a91553a",
+        "version": "1.1.0"
+      },
+      "expect": {
+        "parsed": "bitol-full-example.parsed.json"
+      }
+    },
+    {
+      "id": "unreadable",
+      "document": "unreadable.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "duplicate-key",
+      "document": "duplicate-key.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-json",
+      "document": "duplicate-key.odcs.json",
+      "mediaType": "application/json",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "anchors-and-aliases",
+      "document": "anchors-and-aliases.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "merge-key",
+      "document": "merge-key.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "explicit-tag",
+      "document": "explicit-tag.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "two-documents",
+      "document": "two-documents.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "non-string-key",
+      "document": "non-string-key.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_unreadable",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "nesting-too-deep",
+      "document": "nesting-too-deep.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": null
+        }
+      }
+    },
+    {
+      "id": "unquoted-version-number",
+      "document": "unquoted-version-number.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "1.10"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/version"
+        }
+      }
+    },
+    {
+      "id": "odcs-v2",
+      "document": "odcs-v2.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "unsupported_contract_version",
+          "pointer": "/apiVersion"
+        }
+      }
+    },
+    {
+      "id": "future-version",
+      "document": "future-version.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "unsupported_contract_version",
+          "pointer": "/apiVersion"
+        }
+      }
+    },
+    {
+      "id": "missing-api-version",
+      "document": "missing-api-version.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/apiVersion"
+        }
+      }
+    },
+    {
+      "id": "not-a-mapping",
+      "document": "not-a-mapping.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": ""
+        }
+      }
+    },
+    {
+      "id": "wrong-kind",
+      "document": "wrong-kind.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/kind"
+        }
+      }
+    },
+    {
+      "id": "property-without-name",
+      "document": "property-without-name.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/schema/0/properties/0"
+        }
+      }
+    },
+    {
+      "id": "unknown-field",
+      "document": "unknown-field.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": ""
+        }
+      }
+    },
+    {
+      "id": "duplicate-dataset-name",
+      "document": "duplicate-dataset-name.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/schema/1/name"
+        }
+      }
+    },
+    {
+      "id": "duplicate-property-path",
+      "document": "duplicate-property-path.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/schema/0/properties/1/name"
+        }
+      }
+    },
+    {
+      "id": "name-too-long",
+      "document": "name-too-long.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/schema/0/properties/0/name"
+        }
+      }
+    },
+    {
+      "id": "null-character",
+      "document": "null-character.odcs.yaml",
+      "mediaType": "application/yaml",
+      "contract": {
+        "id": "crm-customer",
+        "version": "2.1.0"
+      },
+      "expect": {
+        "failure": {
+          "code": "contract_invalid",
+          "pointer": "/schema/0/properties/0/name"
+        }
+      }
+    }
+  ]
+}

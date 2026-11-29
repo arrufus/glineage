@@ -1,0 +1,12 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: crm-customer
+version: 2.1.0
+schema:
+  - name: customers
+    properties:
+      - name: customerId
+        physicalName: customer_id
+        logicalType: integer
+      - name: customer_id
+        logicalType: string

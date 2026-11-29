@@ -15,8 +15,8 @@ from conftest import CONFORMANCE
 from glineage import api
 from glineage.auth import AuthConfig, Authenticator
 from glineage.contract_adapters import (
-    FAILURE_CODES, KNOWN_ADAPTERS, AdapterDefect, AdapterFailure, GlineageTestAdapter, ParsedContract, enabled_adapters,
-    parse_contract,
+    FAILURE_CODES, KNOWN_ADAPTERS, AdapterDefect, AdapterFailure, GlineageTestAdapter, OdcsAdapter, ParsedContract,
+    enabled_adapters, parse_contract,
 )
 from glineage.contract_adapters.base import AdapterIdentity, ContractIdentity, Dataset, FormatIdentity, Property
 
@@ -197,8 +197,10 @@ def _start(tmp_path, monkeypatch, adapters=None):
     return api.from_env()
 
 
-def test_no_contract_adapter_is_enabled_by_default(tmp_path, monkeypatch):
-    assert _start(tmp_path, monkeypatch).state.contract_adapters == {}
+def test_only_the_odcs_adapter_is_enabled_by_default(tmp_path, monkeypatch):
+    enabled = _start(tmp_path, monkeypatch).state.contract_adapters
+    assert list(enabled) == ["ODCS"] and isinstance(enabled["ODCS"], OdcsAdapter)
+    assert list(_start(tmp_path, monkeypatch, "").state.contract_adapters) == []
 
 
 @pytest.mark.parametrize("value", ["GLINEAGE-TEST", " GLINEAGE-TEST "])

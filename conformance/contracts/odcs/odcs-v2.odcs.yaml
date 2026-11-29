@@ -1,0 +1,9 @@
+apiVersion: v2.2.2
+kind: DataContract
+uuid: crm-customer
+version: 2.1.0
+dataset:
+  - table: customers
+    columns:
+      - column: customer_id
+        logicalType: integer

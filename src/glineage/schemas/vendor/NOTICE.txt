@@ -1,3 +1,9 @@
 This project includes code from the Marquez Project, part of the LFAI & Data Foundation.
 This project includes code from https://github.com/oittaa/uuid6-python repo (MIT license).
 This project includes code from https://github.com/f4b6a3/uuid-creator repo (MIT license).
+
+The odcs-json-schema-*.json files are the Open Data Contract Standard JSON schemas, Copyright The Bitol
+Contributors, licensed under the Apache License 2.0. They are unmodified copies from
+https://github.com/bitol-io/open-data-contract-standard at commit 7c7597ee04ec58f67ea4a9cbcddab2043ff7d01f.
+Bitol republishes schema files under an unchanged version, so GLineage pins these revisions and checks their
+SHA-256 checksums when the ODCS adapter loads them.

@@ -1,6 +1,6 @@
 # M7 · Contract registry and ODCS adapter · Plan
 
-**Status** In progress. Steps 1 to 3 of 7 are done · 29 November 2026
+**Status** In progress. Steps 1 to 4 of 7 are done · 29 November 2026
 
 M7 lets a provider register a data contract document with GLineage. GLineage keeps the document in its ledger with a digest, parses it into datasets and properties through an adapter, and keeps the parsed result through raw reduction and replay. M7 adds no findings. M8 uses the parsed contracts for schema drift and out-of-scope attributes, and M9 uses them for classification and adoption. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m7--contract-registry-and-odcs-adapter) defines the milestone, and its exit is:
 
@@ -149,7 +149,7 @@ One test suite runs against every adapter, with that adapter's fixtures in `conf
 
 ## The ODCS adapter
 
-**Versions.** The adapter vendors the official JSON Schema for each accepted `apiVersion` and validates each document against the schema for its own version. It can't use one schema for every version. v3.1.0 made breaking changes to the JSON Schema, so a valid v3.0 document can fail a later schema. The v3.2.0 schema also lists v2.2.x among its `apiVersion` values, so the adapter checks the version itself and refuses v2 documents as `unsupported_contract_version`. Bitol republishes schema files under an unchanged version: v3.1.0 has twelve dated revisions. The adapter therefore pins a dated revision of each file and records its SHA-256 checksum. For v3.2.0 that's the 17 November 2026 revision, which matches the current undated file. The schemas use JSON Schema draft 2019-09, which the pinned `jsonschema` 4.25.1 supports. They are Apache 2.0 licensed, so they're vendored with a notice, as the OpenLineage schema already is. Changing any pinned revision changes the adapter version.
+**Versions.** The adapter vendors the official JSON Schema for each accepted `apiVersion` and validates each document against the schema for its own version. It can't use one schema for every version. v3.1.0 made breaking changes to the JSON Schema, so a valid v3.0 document can fail a later schema. The v3.2.0 schema also lists v2.2.x among its `apiVersion` values, so the adapter checks the version itself and refuses v2 documents as `unsupported_contract_version`. Bitol republishes schema files under an unchanged version: v3.1.0 has twelve dated revisions. The adapter therefore pins a dated revision of each file and records its SHA-256 checksum. The pins are the 17 November 2026 revisions of v3.1.0 and v3.2.0, and the only files for v3.0.0 to v3.2.0, all from commit `7c7597e` on Bitol's default branch, `dev`. Bitol's `main` branch still ends at the 29 October revision, which differs only in restricting relationship types to `foreignKey`. GLineage doesn't read relationships. The schemas use JSON Schema draft 2019-09, which the pinned `jsonschema` 4.25.1 supports. They are Apache 2.0 licensed, so they're vendored with a notice, as the OpenLineage schema already is. Changing any pinned revision changes the adapter version.
 
 **YAML.** ODCS documents are usually YAML, so the adapter reads YAML under the YAML 1.2 core schema:
 
@@ -186,6 +186,10 @@ A server that can't produce an identity is listed in `unjoined` with a reason:
 - `server_type_unmapped`: any other type. Snowflake and Redshift are among these, because their OpenLineage namespaces need values that ODCS records in other forms.
 - `server_uses_variables`: a field the name needs contains a v3.2.0 variable such as `${DB_HOST}`. GLineage doesn't substitute variables, because their values would come from an environment that replay doesn't have.
 - `kafka_multiple_hosts`: a Kafka server whose `host` lists several brokers.
+- `kafka_host_without_port`: a Kafka server whose `host` has no port. The OpenLineage namespace needs one.
+- `server_fields_incomplete`: a field the name needs is missing, empty or not text or a number. The v3 schemas require these fields, so this guards documents the schema would otherwise accept.
+
+Optional text that is empty, such as `classification: ""`, counts as absent. A name that is empty, longer than 512 characters or contains a null character fails as `contract_invalid` at its location. An OpenLineage name may run to 2,048 characters.
 
 ### The test adapter
 
@@ -258,7 +262,7 @@ Step 1 comes first so that registration can be built and tested before the ODCS 
 
 - **Step 1 is done.** The interface, the parsed-record model and the `GLINEAGE-TEST` adapter are in [src/glineage/contract_adapters/](../src/glineage/contract_adapters/). The adapter's 13 interface cases are in [conformance/contracts/glineage-test/](../conformance/contracts/glineage-test/cases.json).
 - **Tests.** The shared interface suite and the setting checks are in [test_m7_adapters.py](../tests/test_m7_adapters.py), with 46 tests. All 292 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`.
-- **The default is empty until step 4.** `GLINEAGE_CONTRACT_ADAPTERS` enables no adapter by default, because the ODCS adapter doesn't exist yet. Step 4 makes `ODCS` the default.
+- **The default was empty until step 4.** Steps 1 to 3 enabled no adapter by default, because the ODCS adapter didn't exist yet. Step 4 makes `ODCS` the default.
 - **Step 2 is done.**
   - **Code.** Registration is in [contract_registry.py](../src/glineage/contract_registry.py) and `Store.register`, and migration `0007` adds `contract_document`.
   - **Grants.** `contract:write` is granted to the steward in the pilot auth template and the quickstart.
@@ -276,6 +280,15 @@ Step 1 comes first so that registration can be built and tested before the ODCS 
   - a database written before M7, with its projection, upgrades in place
   
   All 323 tests pass, and so do `check_m1` to `check_m4`.
+- **Step 4 is done.**
+  - **Code.** The adapter is in [odcs.py](../src/glineage/contract_adapters/odcs.py), and the YAML 1.2 reader is in [yaml_document.py](../src/glineage/contract_adapters/yaml_document.py).
+  - **Pinned schemas.** The five schemas are vendored with their checksums and a notice.
+  - **Dependency.** PyYAML 6.0.4 is now a server dependency.
+  - **Default.** `ODCS` is the default for `GLINEAGE_CONTRACT_ADAPTERS`.
+  - **Cases.** The adapter's 29 interface cases are in [conformance/contracts/odcs/](../conformance/contracts/odcs/cases.json). They include one document for each accepted `apiVersion`, every server type in the identity table, and Bitol's full example. Each valid document's expected record was written by hand, not taken from the adapter's output.
+- **Step 4 tests.** [test_m7_odcs.py](../tests/test_m7_odcs.py) holds 52 tests: the pins, the YAML 1.2 rules and refusals, and AC-16 with an ODCS contract through the service. With the ODCS cases in the shared suite, step 4 adds 130 tests.
+  - **A bug they found.** The shared suite showed that PyYAML checks for unprintable characters when its loader is created. A lone surrogate or a control character therefore escaped the reader's error handling. That is fixed and covered.
+  - **Results.** All 453 tests pass, and so do `check_m1` to `check_m4`.
 
 ## Acceptance
 

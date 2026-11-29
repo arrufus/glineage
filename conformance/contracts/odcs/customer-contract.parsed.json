@@ -1,0 +1,189 @@
+{
+  "adapter": {
+    "name": "odcs",
+    "version": "1.0.0"
+  },
+  "format": {
+    "type": "ODCS",
+    "version": "v3.2.0"
+  },
+  "contract": {
+    "id": "crm-customer",
+    "version": "2.1.0"
+  },
+  "datasets": [
+    {
+      "name": "customers",
+      "physicalName": "customer",
+      "identities": [
+        {
+          "server": "production",
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.customer"
+        },
+        {
+          "server": "warehouse",
+          "namespace": "bigquery",
+          "name": "acme-analytics.crm_raw.customer"
+        }
+      ],
+      "unjoined": [
+        {
+          "server": "staging",
+          "reason": "server_uses_variables"
+        },
+        {
+          "server": "lake",
+          "reason": "server_type_unmapped"
+        }
+      ],
+      "properties": [
+        {
+          "path": [
+            "customer_id"
+          ],
+          "name": "customerId",
+          "logicalType": "integer",
+          "physicalType": "bigint",
+          "required": true,
+          "classification": "internal"
+        },
+        {
+          "path": [
+            "email"
+          ],
+          "name": "email",
+          "logicalType": "string",
+          "physicalType": "text",
+          "required": true,
+          "classification": "restricted"
+        },
+        {
+          "path": [
+            "address"
+          ],
+          "name": "address",
+          "logicalType": "object",
+          "required": false
+        },
+        {
+          "path": [
+            "address",
+            "city"
+          ],
+          "name": "city",
+          "logicalType": "string",
+          "required": false
+        },
+        {
+          "path": [
+            "address",
+            "postcode"
+          ],
+          "name": "postcode",
+          "logicalType": "string",
+          "required": false,
+          "classification": "restricted"
+        },
+        {
+          "path": [
+            "tags"
+          ],
+          "name": "tags",
+          "logicalType": "array",
+          "required": false
+        },
+        {
+          "path": [
+            "tags",
+            "[]"
+          ],
+          "name": "[]",
+          "logicalType": "string",
+          "required": false
+        },
+        {
+          "path": [
+            "orders"
+          ],
+          "name": "orders",
+          "logicalType": "array",
+          "required": false
+        },
+        {
+          "path": [
+            "orders",
+            "[]"
+          ],
+          "name": "[]",
+          "logicalType": "object",
+          "required": false
+        },
+        {
+          "path": [
+            "orders",
+            "[]",
+            "order_id"
+          ],
+          "name": "order_id",
+          "logicalType": "string",
+          "required": true
+        },
+        {
+          "path": [
+            "orders",
+            "[]",
+            "total"
+          ],
+          "name": "total",
+          "logicalType": "number",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "invoices",
+      "identities": [
+        {
+          "server": "production",
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.invoices"
+        },
+        {
+          "server": "warehouse",
+          "namespace": "bigquery",
+          "name": "acme-analytics.crm_raw.invoices"
+        }
+      ],
+      "unjoined": [
+        {
+          "server": "staging",
+          "reason": "server_uses_variables"
+        },
+        {
+          "server": "lake",
+          "reason": "server_type_unmapped"
+        }
+      ],
+      "properties": [
+        {
+          "path": [
+            "invoice_id"
+          ],
+          "name": "invoice_id",
+          "logicalType": "string",
+          "required": true
+        },
+        {
+          "path": [
+            "customer_id"
+          ],
+          "name": "customer_id",
+          "logicalType": "integer",
+          "required": true,
+          "classification": "internal"
+        }
+      ]
+    }
+  ]
+}
