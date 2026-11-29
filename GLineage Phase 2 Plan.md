@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open · 25 November 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 is planned · 29 November 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -86,6 +86,8 @@ M6, M7 and M10 can start together. M10's first increment works on the MVP's find
 3. Implement the ODCS adapter for the current ODCS major version (v3.1.0 at the time of writing; confirm at kickoff). Map ODCS server and dataset identifiers to OpenLineage namespace and name, following the join that Bitol RFC 0011 proposes. Where the join cannot be made, require an explicit mapping on the agreement.
 4. Ship a minimal second adapter for a test format in the conformance suite. It proves format neutrality without committing to a production custom format.
 5. Add migration `0007`, which projects parsed contracts so replay rebuilds them from ledger records.
+
+**Decision, 29 November 2026.** Contract documents reach GLineage only through registry registration, and GLineage never fetches from `location`. The adapter supports ODCS major version 3. At kickoff the current release was v3.2.0, published on 8 September 2026, not v3.1.0. Bitol RFC 0011 has no recorded decision, and its fields are not in v3.2.0. The ODCS adapter therefore derives OpenLineage identities from server fields where ODCS gives every value the name needs. Elsewhere the agreement's contract reference must map the dataset. The [M7 plan](docs/m7-contract-registry-plan.md) sets out the design and the work steps. It also records four design choices, which the product owner confirmed the same day.
 
 ### M8 · Schema drift and out-of-scope attributes
 
