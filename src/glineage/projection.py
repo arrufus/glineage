@@ -10,7 +10,7 @@ from threading import Event, Lock, Thread
 from psycopg import sql
 from psycopg.types.json import Jsonb, set_json_loads
 
-from .agreements import AGREEMENT_MODELS
+from .agreements import AGREEMENT_MODELS, contract_key
 from .aliases import canonical, load_aliases
 from .contract_registry import CONTRACT_MODELS
 from .contracts import MAX_FRACTION_DIGITS
@@ -25,7 +25,7 @@ from .transit import derive, observations
 
 _LOG = logging.getLogger(__name__)
 _TABLES = ("graph_endpoint", "graph_observation", "projection_diagnostic", "projection_gap", "projection_coverage_notice",
-           "projection_transit_leg", "projection_scope_signal")
+           "projection_transit_leg", "projection_scope_signal", "projection_contract", "projection_contract_dataset")
 _KINDS = set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | set(CONTRACT_MODELS) | {
     "run_event", "event_correction", "diagnostic", "coverage_gap", "coverage_command",
 }
@@ -49,7 +49,8 @@ _ENTRIES = """
            CASE WHEN e.kind IN ('run_event', 'event_correction') THEN e.payload -> 'admission'
                 WHEN e.kind IN ('register_endpoint', 'register_scope') THEN e.payload -> 'data'
                 WHEN e.kind = 'coverage_command' THEN e.payload - 'command'
-                WHEN e.kind = 'diagnostic' THEN e.payload -> 'coverageEvidence' END AS data,
+                WHEN e.kind = 'diagnostic' THEN e.payload -> 'coverageEvidence'
+                WHEN e.kind = 'register_contract' THEN e.payload - 'command' END AS data,
            a.run_key, a.event_second, a.event_fraction, r.id,
            coalesce(e.payload #>> '{correction,sourceId}', r.source_id) AS source_id
       FROM ledger_entry e
@@ -123,8 +124,29 @@ def _resolve_endpoints(cursor, checkpoint):
     return resolve
 
 
+def _store_contracts(cursor, entries, staged):
+    """Project registrations from the parsed record each ledger entry holds. No adapter runs again."""
+    contracts, datasets = [], []
+    for entry in entries:
+        data, parsed = entry["data"]["data"], entry["data"]["parsed"]
+        key = contract_key(data["providerId"], data)
+        contracts.append((key, data["providerId"], data["type"], data["id"], data["version"], data["mediaType"],
+                          data["digest"], entry["position"], entry["id"], entry["received_at"], Jsonb(parsed)))
+        datasets.extend((key, dataset["name"], identity.get("server"), identity["namespace"], identity["name"])
+                        for dataset in parsed["datasets"] for identity in dataset["identities"])
+    cursor.executemany(
+        sql.SQL("INSERT INTO {} VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)").format(
+            _table("projection_contract", staged)),
+        contracts,
+    )
+    cursor.executemany(
+        sql.SQL("INSERT INTO {} VALUES (%s, %s, %s, %s, %s)").format(_table("projection_contract_dataset", staged)),
+        datasets,
+    )
+
+
 def _store_entries(cursor, entries, resolve, staged):
-    endpoints, runs, gaps = {}, set(), []
+    endpoints, runs, gaps, contracts = {}, set(), [], []
     for entry in entries:
         kind, data = entry["kind"], entry["data"]
         if kind not in _KINDS:
@@ -140,6 +162,8 @@ def _store_entries(cursor, entries, resolve, staged):
                 endpoints[resolved["endpointId"]] = resolved
         elif kind == "coverage_gap":
             gaps.append(entry["position"])
+        elif kind == "register_contract":
+            contracts.append(entry)
 
     cursor.executemany(
         sql.SQL("INSERT INTO {} (endpoint_id, environment, data) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING").format(
@@ -154,6 +178,8 @@ def _store_entries(cursor, entries, resolve, staged):
             ),
             (gaps,),
         )
+    if contracts:
+        _store_contracts(cursor, contracts, staged)
     return sorted(runs)
 
 

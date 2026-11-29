@@ -5,7 +5,7 @@ import binascii
 from contextlib import contextmanager
 import json
 
-from .agreements import load_revisions
+from .agreements import contract_key, load_revisions
 from .contracts import ContractError, parse_json_document
 from .evidence import encode_json
 from .models import Instant, ServiceError, stable_key
@@ -46,6 +46,7 @@ _KEYS = {
     "projection-diagnostics": (("diagnostic_key",), (str,)),
     "observations": (("o.event_second", "o.event_fraction", "o.edge_key", "o.run_key", "o.delivery_key", "o.strength"),
                      (int, str, str, str, str, str)),
+    "contracts": (("provider_id", "contract_type", "contract_id", "contract_version"), (str, str, str, str)),
 }
 
 
@@ -142,6 +143,55 @@ def graph_page(store, collection, environment, minimum=None, after=None):
         if len(items) > _PAGE_SIZE:
             result["cursor"] = _cursor(collection, environment, keys[_PAGE_SIZE - 1])
         return result
+
+
+def _receipt(receipt_id, position, received_at):
+    return receipt_body({"id": receipt_id, "position": position, "received_at": received_at, "resource_id": None})
+
+
+def _contract_identity(row):
+    return {"providerId": row["provider_id"], "type": row["contract_type"], "id": row["contract_id"],
+            "version": row["contract_version"], "mediaType": row["media_type"], "digest": row["digest"]}
+
+
+def list_contracts(store, filters, minimum=None, after=None):
+    """List registered contract versions with their parsed records. Filters are exact and optional."""
+    columns, _ = _KEYS["contracts"]
+    # The cursor is bound to the filters it was issued for, as graph cursors are bound to an environment.
+    scope = json.dumps([filters.get(name) for name in ("providerId", "type", "id", "version")])
+    key = _after(after, "contracts", scope)
+    condition, values = _continuation("contracts", columns, key)
+    clauses = [(column, filters.get(name)) for column, name in zip(columns, ("providerId", "type", "id", "version"))]
+    selected = "".join(f" AND {column} = %s" for column, value in clauses if value is not None)
+    with _snapshot(store, minimum) as (cursor, checkpoint):
+        rows = cursor.execute(
+            "SELECT * FROM projection_contract WHERE true" + selected + condition
+            + f" ORDER BY {', '.join(columns)} LIMIT %s",
+            (*(value for _, value in clauses if value is not None), *values, _PAGE_SIZE + 1),
+        ).fetchall()
+    items = [{**_contract_identity(row), "receipt": _receipt(row["receipt_id"], row["position"], row["received_at"]),
+              "parsed": row["parsed"]} for row in rows]
+    result = {"checkpoint": checkpoint, "items": items[:_PAGE_SIZE]}
+    if len(items) > _PAGE_SIZE:
+        last = rows[_PAGE_SIZE - 1]
+        result["cursor"] = _cursor("contracts", scope, [last[column] for column in columns])
+    return result
+
+
+def read_contract_document(store, provider_id, contract_type, contract_id, version):
+    """Return one registered document exactly as registered. Operators only: documents may hold sensitive terms."""
+    with store.connect() as connection:
+        row = connection.execute(
+            """SELECT c.*, r.id AS receipt_id, e.received_at, e.payload #>> '{command,data,document}' AS document,
+                      e.payload #>> '{data,mediaType}' AS media_type
+                 FROM contract_document c JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
+                WHERE c.contract_key = %s""",
+            (contract_key(provider_id, {"type": contract_type, "id": contract_id, "version": version}),),
+        ).fetchone()
+    if row is None:
+        raise ServiceError(404, "contract_not_found", "No document is registered for this contract version")
+    return {**_contract_identity(row), "receipt": _receipt(row["receipt_id"], row["position"], row["received_at"]),
+            "document": row["document"]}
 
 
 def read_agreement(store, agreement_id, minimum):

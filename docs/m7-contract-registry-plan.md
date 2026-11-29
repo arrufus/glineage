@@ -1,6 +1,6 @@
 # M7 · Contract registry and ODCS adapter · Plan
 
-**Status** In progress. Steps 1 and 2 of 7 are done · 29 November 2026
+**Status** In progress. Steps 1 to 3 of 7 are done · 29 November 2026
 
 M7 lets a provider register a data contract document with GLineage. GLineage keeps the document in its ledger with a digest, parses it into datasets and properties through an adapter, and keeps the parsed result through raw reduction and replay. M7 adds no findings. M8 uses the parsed contracts for schema drift and out-of-scope attributes, and M9 uses them for classification and adoption. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m7--contract-registry-and-odcs-adapter) defines the milestone, and its exit is:
 
@@ -265,6 +265,17 @@ Step 1 comes first so that registration can be built and tested before the ODCS 
   - **Interface.** The command's schema is in [contracts/openapi.yaml](../contracts/openapi.yaml) and the [M0 command table](m0-contracts.md#http-and-cli-contract). Step 6 adds the read routes and CLI.
   - **Projection.** The projector passes over `register_contract` entries until step 3 projects them.
 - **Step 2 tests.** [test_m7_registration.py](../tests/test_m7_registration.py) holds 24 tests, including AC-16. All 316 tests pass, and so do `check_m1` to `check_m4`.
+- **Step 3 is done.**
+  - **Projection.** Migration `0008` adds `projection_contract` and `projection_contract_dataset`. The projector fills them from the parsed record in each ledger entry, and rebuilds stage and compare them with the rest of the projection.
+  - **Reads.** `GET /api/v1/contracts` pages through results with a cursor bound to its filters, as graph lists do. `GET /api/v1/operator/contract-documents` returns the document as registered.
+  - **Interface.** Both routes and their schemas are in [contracts/openapi.yaml](../contracts/openapi.yaml), so step 6 adds only the CLI and the compatibility matrix.
+- **Step 3 tests.** [test_m7_projection.py](../tests/test_m7_projection.py) holds 7 tests. They cover the contract part of AC-21, and they show that:
+  - parsed records and documents are unchanged after raw reduction and a rebuild
+  - incremental projection and a rebuild agree
+  - a report's findings are unchanged by a registration
+  - a database written before M7, with its projection, upgrades in place
+  
+  All 323 tests pass, and so do `check_m1` to `check_m4`.
 
 ## Acceptance
 

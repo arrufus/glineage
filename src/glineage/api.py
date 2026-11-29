@@ -28,7 +28,9 @@ from .models import (
 )
 from .operations import ready, status
 from .projection import Projector, ProjectorHealth, rebuild_projection, verify_projection_settings
-from .query import ProjectionPending, graph_page, read_agreement, read_diagnostic, read_evidence
+from .query import (
+    ProjectionPending, graph_page, list_contracts, read_agreement, read_contract_document, read_diagnostic, read_evidence,
+)
 from .reconciliation import preview
 from .report_history import finding_history, issue_report, read_report
 from .storage import Store, utc_now
@@ -42,6 +44,10 @@ _INGEST_MESSAGES = {
 }
 _QUERY_MINIMUM = Annotated[int | None, Query(alias="minCheckpoint", ge=0, le=MAX_CHECKPOINT)]
 _ENVIRONMENT = Annotated[Identifier | None, Query()]
+_PROVIDER = Annotated[Identifier, Query(alias="providerId")]
+_TYPE = Annotated[Identifier, Query(alias="type")]
+_ID = Annotated[Identifier, Query(alias="id")]
+_VERSION = Annotated[Identifier, Query(alias="version")]
 Finding = Literal[
     "claim_mismatch", "expired_but_flowing", "undeclared_flow", "drift", "version_lag",
     "dormant_agreement", "unverified_agreement", "governed_flow",
@@ -292,6 +298,27 @@ def create_app(
         actor_for(request, "graph:read")
         collection = request.url.path.rsplit("/", 1)[-1]
         return graph_page(store, collection, environment or environment_default, minimum, cursor)
+
+    @app.get("/api/v1/contracts")
+    def contracts(
+        request: Request,
+        provider_id: Annotated[Identifier | None, Query(alias="providerId")] = None,
+        contract_type: Annotated[Identifier | None, Query(alias="type")] = None,
+        contract_id: Annotated[Identifier | None, Query(alias="id")] = None,
+        version: Annotated[Identifier | None, Query(alias="version")] = None,
+        minimum: _QUERY_MINIMUM = None,
+        cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+    ):
+        actor_for(request, "graph:read")
+        filters = {"providerId": provider_id, "type": contract_type, "id": contract_id, "version": version}
+        return list_contracts(store, filters, minimum, cursor)
+
+    @app.get("/api/v1/operator/contract-documents")
+    def contract_document(request: Request, provider_id: _PROVIDER, contract_type: _TYPE, contract_id: _ID,
+                          version: _VERSION):
+        # Documents may hold sensitive terms, so only operators read them. Readers see the parsed record.
+        actor_for(request, "diagnostics:read")
+        return read_contract_document(store, provider_id, contract_type, contract_id, version)
 
     @app.get("/api/v1/agreements/{agreement_id:path}")
     def agreement_history(request: Request, agreement_id: str, minimum: _QUERY_MINIMUM = None):
