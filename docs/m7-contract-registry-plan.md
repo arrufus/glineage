@@ -1,6 +1,6 @@
 # M7 · Contract registry and ODCS adapter · Plan
 
-**Status** In progress. Step 1 of 7 is done · 29 November 2026
+**Status** In progress. Steps 1 and 2 of 7 are done · 29 November 2026
 
 M7 lets a provider register a data contract document with GLineage. GLineage keeps the document in its ledger with a digest, parses it into datasets and properties through an adapter, and keeps the parsed result through raw reduction and replay. M7 adds no findings. M8 uses the parsed contracts for schema drift and out-of-scope attributes, and M9 uses them for classification and adoption. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m7--contract-registry-and-odcs-adapter) defines the milestone, and its exit is:
 
@@ -28,7 +28,7 @@ The product owner also confirmed the plan's four [design choices](#design-choice
 - The ODCS adapter for `apiVersion` v3.0.0 to v3.2.0
 - A minimal test adapter for a format that exists only in the conformance suite
 - An explicit mapping from contract datasets to OpenLineage datasets, set on an agreement's contract reference
-- Migration `0007`, which adds the contract registry table and the parsed-contract projection
+- Migrations `0007` and `0008`, which add the contract registry table and the parsed-contract projection
 - Read routes, CLI commands, OpenAPI entries and an end-to-end check, `tools/check_m7.py`
 
 **Not in M7**
@@ -208,7 +208,7 @@ In M8, a mapping takes precedence over a derived identity. Where neither exists,
 
 ## Storage, projection and replay
 
-Migration `0007` adds three tables:
+Migration `0007` adds `contract_document`, and migration `0008` adds the two projection tables. Applied migrations are checksummed, and the service refuses to start if one changes, so the projection can't be added to `0007` once it is on main.
 
 | Table | Holds | Written by |
 | --- | --- | --- |
@@ -246,7 +246,7 @@ Each step ends with its tests passing against PostgreSQL 16.14.
 | --- | --- | --- | --- |
 | 1 · Interface and test adapter | Adapter protocol, parsed-record model, failure codes, adapter settings and the `GLINEAGE-TEST` adapter. Fixtures go in `conformance/contracts/`. | The shared interface suite. Startup refuses an unknown adapter name. | The test adapter passes the suite. |
 | 2 · Registration | The `register_contract` model and route handling, the digest, the `contract:write` permission, rules 1 to 8, and `contract_document` in migration `0007` | AC-16, which covers a retry, changed content and a digest mismatch. Also a repeat under a new command ID, the wrong party, an unknown type, a document containing a null character, the size limit, and an evidence lookup that refuses the receipt. | AC-16 passes with the test adapter. |
-| 3 · Projection and reads | Projection tables, the projector changes, both read routes and `minCheckpoint` | Register, remove raw bodies past the registration, then rebuild. The rebuild reports `matchesActive` as true, and `GET /api/v1/contracts` is unchanged. Incremental projection and a rebuild agree. Migration `0007` applies to a database that holds M6 data. A report issued before and after a registration has the same findings. | Parsed contracts survive raw reduction and a rebuild unchanged. |
+| 3 · Projection and reads | Projection tables in migration `0008`, the projector changes, both read routes and `minCheckpoint` | Register, remove raw bodies past the registration, then rebuild. The rebuild reports `matchesActive` as true, and `GET /api/v1/contracts` is unchanged. Incremental projection and a rebuild agree. Migrations `0007` and `0008` apply to a database that holds M6 data. A report issued before and after a registration has the same findings. | Parsed contracts survive raw reduction and a rebuild unchanged. |
 | 4 · ODCS adapter | Vendored schemas and notice, the YAML reader, version dispatch, the mapping and identity derivation | The interface suite, plus: each v3 `apiVersion`; v2 refused; the YAML hazards above; each server type in the identity table; variables; several servers; nested objects and arrays; and Bitol's published full example. | The ODCS adapter passes the same suite as the test adapter. |
 | 5 · Agreement mappings | `contractRefs[].datasets`, checked against selectors and, where the version is registered, against its datasets | A valid mapping, a mapping outside the selectors, a duplicate dataset, an unknown dataset in a registered version, and unchanged behaviour for existing proposals | Agreements can map any contract dataset. |
 | 6 · CLI, OpenAPI and compatibility | The three CLI commands, [contracts/openapi.yaml](../contracts/openapi.yaml), and contract formats in the compatibility matrix that release qualification records: adapter names and versions, ODCS `apiVersion`s and schema checksums | CLI tests, including identical bytes on a repeat. The OpenAPI validation test. | The interfaces are documented and tested. |
@@ -259,6 +259,12 @@ Step 1 comes first so that registration can be built and tested before the ODCS 
 - **Step 1 is done.** The interface, the parsed-record model and the `GLINEAGE-TEST` adapter are in [src/glineage/contract_adapters/](../src/glineage/contract_adapters/). The adapter's 13 interface cases are in [conformance/contracts/glineage-test/](../conformance/contracts/glineage-test/cases.json).
 - **Tests.** The shared interface suite and the setting checks are in [test_m7_adapters.py](../tests/test_m7_adapters.py), with 46 tests. All 292 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`.
 - **The default is empty until step 4.** `GLINEAGE_CONTRACT_ADAPTERS` enables no adapter by default, because the ODCS adapter doesn't exist yet. Step 4 makes `ODCS` the default.
+- **Step 2 is done.**
+  - **Code.** Registration is in [contract_registry.py](../src/glineage/contract_registry.py) and `Store.register`, and migration `0007` adds `contract_document`.
+  - **Grants.** `contract:write` is granted to the steward in the pilot auth template and the quickstart.
+  - **Interface.** The command's schema is in [contracts/openapi.yaml](../contracts/openapi.yaml) and the [M0 command table](m0-contracts.md#http-and-cli-contract). Step 6 adds the read routes and CLI.
+  - **Projection.** The projector passes over `register_contract` entries until step 3 projects them.
+- **Step 2 tests.** [test_m7_registration.py](../tests/test_m7_registration.py) holds 24 tests, including AC-16. All 316 tests pass, and so do `check_m1` to `check_m4`.
 
 ## Acceptance
 

@@ -526,7 +526,7 @@ components:
         version: { const: 1 }
         commandId: { type: string, minLength: 1 }
         kind:
-          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version]
+          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version, register_contract]
         data:
           type: object
           description: Command-specific fields in the M0 contract guide.
@@ -569,6 +569,25 @@ components:
                   id: { type: string, minLength: 1 }
                   version: { type: string, minLength: 1 }
                   effectiveAt: { type: string, format: date-time }
+        - if: { properties: { kind: { const: register_contract } } }
+          then:
+            properties:
+              data:
+                type: object
+                description: >-
+                  Register one contract version with contract:write and the provider's party. A version keeps its first
+                  document: the same document returns the original receipt, and a different one returns
+                  contract_version_conflict. The digest is sha256 over the document's UTF-8 bytes.
+                additionalProperties: false
+                required: [providerId, type, id, version, mediaType, document]
+                properties:
+                  providerId: { type: string, minLength: 1 }
+                  type: { type: string, minLength: 1 }
+                  id: { type: string, minLength: 1 }
+                  version: { type: string, minLength: 1 }
+                  mediaType: { enum: [application/json, application/yaml] }
+                  document: { type: string, minLength: 1 }
+                  digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
     AgreementProposal:
       type: object
       required: [agreementId, revisionId, providerId, consumerId, purpose, selectors, validFrom]

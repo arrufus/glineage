@@ -304,7 +304,7 @@ issue() { uv run --locked --extra server python tools/token_issuer.py token "$PI
 | `pilot-reader` | Reads the graph | 12 hours | Parts 6 and 8 |
 | `pilot-producer` | Sends run events | 35 days (`--hours 840`) for Airflow. 12 hours for part 8. | Parts 7 and 8 |
 | `pilot-monitor` | Posts checkpoints | 35 days (`--hours 840`) for the monitor | Part 7 |
-| `pilot-steward` | Proposes and activates agreements for the provider party | 12 hours | Part 6, for agreements |
+| `pilot-steward` | Proposes and activates agreements, and registers contracts, for the provider party | 12 hours | Part 6, for agreements |
 | `pilot-report-issuer` | Issues reports | 12 hours | When you issue reports |
 
 Airflow and the monitor each hold one fixed token, so theirs last the whole pilot. Mint them once, give them to the pilot source team over a private channel, and note when they expire. Mint replacements a few days before then.

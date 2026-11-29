@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb, set_json_loads
 
 from .agreements import AGREEMENT_MODELS
 from .aliases import canonical, load_aliases
+from .contract_registry import CONTRACT_MODELS
 from .contracts import MAX_FRACTION_DIGITS
 from .coverage_notices import project_notices
 from .deliveries import Update, assemble
@@ -25,7 +26,7 @@ from .transit import derive, observations
 _LOG = logging.getLogger(__name__)
 _TABLES = ("graph_endpoint", "graph_observation", "projection_diagnostic", "projection_gap", "projection_coverage_notice",
            "projection_transit_leg", "projection_scope_signal")
-_KINDS = set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | {
+_KINDS = set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | set(CONTRACT_MODELS) | {
     "run_event", "event_correction", "diagnostic", "coverage_gap", "coverage_command",
 }
 _FAILING_AFTER = 3

@@ -197,14 +197,17 @@ class Store:
         connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED
         return connection
 
-    def register(self, actor: Actor, command: dict, data: dict, original_json: str):
+    def register(self, actor: Actor, command: dict, data: dict, original_json: str, parsed: dict | None = None):
+        """Apply a registry command. A contract registration arrives with its digest and parsed record prepared."""
         kind = command["kind"]
         is_agreement = kind in agreements.AGREEMENT_MODELS
+        is_contract = kind == "register_contract"
+        is_party_command = is_agreement or is_contract
         with self.connect() as connection, connection.cursor() as cursor:
             checkpoint = _head(cursor)
             # Receipt times are taken under the ledger lock, so they never run backwards against positions.
             received_at = self.clock()
-            if is_agreement:
+            if is_party_command:
                 revisions, parties = agreements.authorize_command(cursor, checkpoint, actor, kind, data)
             previous = _prior_command(cursor, command["commandId"], original_json)
             if previous:
@@ -214,6 +217,21 @@ class Store:
             if is_agreement:
                 resource_id = data["providerId"] if kind == "supersede_contract_version" else data["agreementId"]
                 revision_id = data.get("revisionId")
+            elif is_contract:
+                resource_id, revision_id = data["id"], data["version"]
+                registered = cursor.execute(
+                    """SELECT c.digest, r.*, e.received_at
+                         FROM contract_document c JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
+                        WHERE c.contract_key = %s""",
+                    (agreements.contract_key(data["providerId"], data),),
+                ).fetchone()
+                if registered is not None:
+                    # A version keeps its first document. The same document under a new command ID is a retry.
+                    if registered["digest"] != data["digest"]:
+                        raise ServiceError(409, "contract_version_conflict",
+                                           "This contract version is already registered with a different document",
+                                           path="/data/document", registeredDigest=registered["digest"])
+                    return 200, receipt_body(registered)
             elif kind == "register_endpoint":
                 resource_id = data["endpointId"]
                 existing = _registered_endpoint(cursor, resource_id)
@@ -269,12 +287,22 @@ class Store:
                     raise ServiceError(422, "unknown_endpoint", "Mapping refers to an unknown endpoint")
 
             document = cursor.execute(
-                "SELECT jsonb_build_object('command', %s::jsonb, 'data', %s::jsonb, 'authorizedParties', %s::jsonb)::text AS document",
-                (original_json, Jsonb(data), Jsonb(parties if is_agreement else [])),
+                """SELECT (jsonb_build_object('command', %s::jsonb, 'data', %s::jsonb, 'authorizedParties', %s::jsonb)
+                           || %s::jsonb)::text AS document""",
+                (original_json, Jsonb(data), Jsonb(parties if is_party_command else []),
+                 Jsonb({} if parsed is None else {"parsed": parsed})),
             ).fetchone()["document"]
             receipt = _append(cursor, actor, received_at, kind, document, resource_id=resource_id, revision_id=revision_id)
             if is_agreement:
                 agreements.persist_command(cursor, checkpoint, receipt, actor, parties, kind, data, revisions)
+            if is_contract:
+                cursor.execute(
+                    """INSERT INTO contract_document
+                           (contract_key, provider_id, contract_type, contract_id, contract_version, digest, position)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                    (agreements.contract_key(data["providerId"], data), data["providerId"], data["type"], data["id"],
+                     data["version"], data["digest"], receipt["checkpoint"]),
+                )
             _record_command(cursor, command["commandId"], receipt)
             if kind == "register_scope":
                 cursor.execute(

@@ -198,7 +198,8 @@ def _party(cursor, endpoint):
 
 
 def authorize_command(cursor, checkpoint, actor, kind, data):
-    if kind == "supersede_contract_version":
+    # Contract supersession and registration act for the provider, whose endpoint names the party.
+    if kind in ("supersede_contract_version", "register_contract"):
         revisions = []
         parties = {_party(cursor, data["providerId"])}
     else:

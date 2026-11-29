@@ -19,6 +19,7 @@ from starlette.responses import JSONResponse, Response
 from .agreements import AGREEMENT_MODELS
 from .auth import AuthConfig, Authenticator
 from .contract_adapters import DEFAULT_ADAPTERS, KNOWN_ADAPTERS, enabled_adapters, parse_adapter_setting
+from .contract_registry import CONTRACT_MODELS, prepare as prepare_contract
 from .contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
 from .db import migrate
 from .models import (
@@ -243,7 +244,7 @@ def create_app(
     @app.post("/api/v1/registry/commands")
     async def register(request: Request):
         actor = auth.authenticate(request.headers.get("authorization"))
-        if not actor.permissions.intersection(("registry:write", "agreement:write")):
+        if not actor.permissions.intersection(("registry:write", "agreement:write", "contract:write")):
             raise ServiceError(403, "forbidden", "The principal lacks a registry write permission")
         raw = await _body(request, max_event_bytes)
         document = _json(raw)
@@ -253,18 +254,27 @@ def create_app(
             raise _validation_error(error) from error
         if type(document["version"]) is not int:
             raise ServiceError(422, "invalid_request", "Registry version must be an integer", path="/version")
-        permission = "agreement:write" if command.kind in AGREEMENT_MODELS else "registry:write"
+        if command.kind in AGREEMENT_MODELS:
+            permission = "agreement:write"
+        elif command.kind in CONTRACT_MODELS:
+            permission = "contract:write"
+        else:
+            permission = "registry:write"
         if permission not in actor.permissions:
             raise ServiceError(403, "forbidden", "The principal lacks the required command permission")
-        model = AGREEMENT_MODELS.get(command.kind) or REGISTRY_MODELS.get(command.kind)
+        model = AGREEMENT_MODELS.get(command.kind) or REGISTRY_MODELS.get(command.kind) or CONTRACT_MODELS.get(command.kind)
         if model is None:
             raise ServiceError(422, "unsupported_command", "Registry command is unavailable in this milestone", path="/kind")
         try:
             data = model.model_validate(command.data).model_dump(exclude_none=True)
         except ValidationError as error:
             raise _validation_error(error, ("data",)) from error
+        parsed = None
+        if command.kind in CONTRACT_MODELS:
+            # Digest and parsing depend only on the command, so they run before the ledger lock.
+            data, parsed = await run_in_threadpool(prepare_contract, adapters, data)
         try:
-            status, result = await run_in_threadpool(store.register, actor, document, data, raw.decode("utf-8"))
+            status, result = await run_in_threadpool(store.register, actor, document, data, raw.decode("utf-8"), parsed)
         except DataError as error:
             raise ServiceError(422, "invalid_request", "Command contains values outside the storage format") from error
         return JSONResponse(result, status_code=status)

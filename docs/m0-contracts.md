@@ -33,6 +33,7 @@ Registry writes use a versioned JSON file with `version`, `commandId`, `kind` an
 | `propose_agreement` | `agreementId`, `revisionId`, `providerId`, `consumerId`, `purpose`, `selectors`, `validFrom`, and optional validity end, cadence, volume limits, permitted attributes and contract references. | Authorized provider or consumer party |
 | `activate_agreement`, `amend_agreement`, `suspend_agreement`, `terminate_agreement` | `agreementId`, `revisionId`, optional `effectiveAt` and `expectedPredecessorRevisionId` for amendment. `effectiveAt` defaults to receipt time. | Authorized provider party |
 | `supersede_contract_version` | `providerId`, contract type, ID, version and effective time. | Authorized provider party |
+| `register_contract` | `providerId`, contract type, ID, version, `mediaType`, `document` and an optional `digest`. See the [M7 plan](m7-contract-registry-plan.md#how-registration-works). | `contract:write` and the authorized provider party |
 
 The [M2 guide](m2-agreements-reports.md) documents the implemented CLI commands. The server checks party and endpoint authority. Producer and monitor credentials carry only their scoped write grants. Graph queries, normalized evidence and issued reports require an explicit reader grant. Operators inspect raw diagnostics. Explicit issuance can be granted to authorized stewards and returns the report ID and checkpoint. The reader grant controls access to report contents.
 
