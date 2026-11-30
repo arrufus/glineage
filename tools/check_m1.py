@@ -67,7 +67,8 @@ def _container_service(env, auth_file, logging_path, image, *, network=None):
     ), "GLINEAGE_AUTH_FILE": "/run/glineage-auth.json"}
     names = ("GLINEAGE_DSN", "GLINEAGE_AUTH_FILE", "GLINEAGE_ENABLE_DEV_TOKENS", "GLINEAGE_DEFAULT_ENVIRONMENT",
              "GLINEAGE_TRANSIT_WINDOW_SECONDS", "GLINEAGE_MAX_EVENT_BYTES", "GLINEAGE_HEARTBEAT_SECONDS",
-             "GLINEAGE_CADENCE_TOLERANCE", "GLINEAGE_VOLUME_TOLERANCE", "GLINEAGE_LOW_COVERAGE_THRESHOLD")
+             "GLINEAGE_CADENCE_TOLERANCE", "GLINEAGE_VOLUME_TOLERANCE", "GLINEAGE_LOW_COVERAGE_THRESHOLD",
+             "GLINEAGE_CONTRACT_ADAPTERS")
     env_flags = [flag for setting in names if setting in env for flag in ("--env", setting)]
     mounted = f"type=bind,src={auth_file.resolve()},dst=/run/glineage-auth.json,readonly"
     command = ["docker", "run", "--detach", "--name", name, "--network", network or os.environ["GLINEAGE_TEST_NETWORK"],

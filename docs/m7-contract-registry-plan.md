@@ -1,6 +1,6 @@
 # M7 · Contract registry and ODCS adapter · Plan
 
-**Status** In progress. Steps 1 to 6 of 7 are done · 29 November 2026
+**Status** Complete. All seven steps are done · 30 November 2026
 
 M7 lets a provider register a data contract document with GLineage. GLineage keeps the document in its ledger with a digest, parses it into datasets and properties through an adapter, and keeps the parsed result through raw reduction and replay. M7 adds no findings. M8 uses the parsed contracts for schema drift and out-of-scope attributes, and M9 uses them for classification and adoption. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m7--contract-registry-and-odcs-adapter) defines the milestone, and its exit is:
 
@@ -322,6 +322,19 @@ Step 1 comes first so that registration can be built and tested before the ODCS 
   - The contract formats, and the packaging check.
   
   `check_m5`'s contract step passed locally against a freshly built quickstart image, and the document came back byte for byte. All 489 tests pass, and so do `check_m1` to `check_m4`.
+- **Step 7 is done.**
+  - **Check.** [check_m7.py](../tools/check_m7.py) runs four scenes through the installed CLI and HTTP API, like `check_m4`, and takes `--pause` for a demonstration.
+    - AC-16 with the ODCS customer contract: a retry, a rebuilt CI command, changed content, a stale digest, the wrong party and a corrected new version
+    - The join between derived and observed dataset names, with an agreement mapping and a refused unknown dataset
+    - AC-22: the test format through the same command, then every interface case of both adapters through the service
+    - The contract part of AC-21, through raw reduction, a rebuild and a restart
+  - **Images.** The container helper in `check_m1` now passes `GLINEAGE_CONTRACT_ADAPTERS` into the image, so CI's compatibility job can enable the test format.
+  - **CI.** Both jobs run `check_m7` after `check_m4`.
+  - **Guide.** The [M7 contracts guide](m7-contracts.md) covers registration and its refusals, reads, ODCS identities, agreement mappings, adapter settings, and upgrade and rollback. The README links to it, and [examples/contract-register.json](../examples/contract-register.json) is its example command.
+- **Step 7 tests.** A new test in [test_m7_cli.py](../tests/test_m7_cli.py) registers the example command with the ODCS conformance contract, so the example can't go stale.
+  - **Interface cases.** Through the service, 10 valid cases parse to their expected records. 32 invalid cases are refused with their expected code and pointer, and each adapter refuses a version that differs from its document.
+  - **Mutation check.** One wrong pointer in a case file made the check fail and name the case.
+  - **Results.** All 490 tests pass. `check_m1` to `check_m4` and `check_m7` pass, and `check_m7` also passes against the quickstart image.
 
 ## Acceptance
 

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "crm-customer-contract-2.1.0",
+  "kind": "register_contract",
+  "data": {
+    "providerId": "store://crm",
+    "type": "ODCS",
+    "id": "crm-customer",
+    "version": "2.1.0"
+  }
+}

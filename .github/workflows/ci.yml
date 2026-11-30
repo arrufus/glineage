@@ -28,6 +28,7 @@ jobs:
       - run: .venv/bin/python tools/check_m2.py
       - run: .venv/bin/python tools/check_m3.py
       - run: .venv/bin/python tools/check_m4.py
+      - run: .venv/bin/python tools/check_m7.py
       - if: always()
         run: docker compose down
 
@@ -57,6 +58,7 @@ jobs:
       - run: .venv/bin/python tools/check_m2.py
       - run: .venv/bin/python tools/check_m3.py
       - run: .venv/bin/python tools/check_m4.py
+      - run: .venv/bin/python tools/check_m7.py
       - run: >-
           .venv/bin/python tools/check_m5.py --project glineage-release --airflow-python .venv-airflow/bin/python
           --marquez-url http://127.0.0.1:55000 --results "$RUNNER_TEMP/compatibility.json"

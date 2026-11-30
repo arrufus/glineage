@@ -5,8 +5,10 @@ from copy import deepcopy
 
 import pytest
 
+from conftest import CONFORMANCE, ROOT
 from glineage import cli
-from glineage.contract_adapters import contract_formats, odcs
+from glineage.contract_adapters import contract_formats, enabled_adapters, odcs
+from glineage.contract_registry import ContractRegistration, prepare
 from test_m6_readiness import _tool
 
 
@@ -158,3 +160,14 @@ def test_packaging_needs_a_contract_the_packaged_odcs_adapter_parsed(change):
     if change:
         change(changed)
     assert package.qualified(changed, reference, "0.1.0rc1") is (change is None)
+
+
+def test_the_example_command_registers_the_conformance_contract(sent):
+    """The guide's example file and the ODCS conformance contract make a registration the service accepts."""
+    example = ROOT / "examples" / "contract-register.json"
+    odcs_fixtures = CONFORMANCE / "contracts" / "odcs"
+    assert cli.main(["contract", "register", str(example), "--document",
+                     str(odcs_fixtures / "customer-contract.odcs.yaml")]) == 0
+    data = ContractRegistration.model_validate(json.loads(sent[0][2])["data"]).model_dump(exclude_none=True)
+    _, parsed = prepare(enabled_adapters(("ODCS",)), data)
+    assert parsed == json.loads(odcs_fixtures.joinpath("customer-contract.parsed.json").read_text(encoding="utf-8"))

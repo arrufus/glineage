@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 is planned · 29 November 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 is complete · 30 November 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -88,6 +88,16 @@ M6, M7 and M10 can start together. M10's first increment works on the MVP's find
 5. Add migration `0007`, which projects parsed contracts so replay rebuilds them from ledger records.
 
 **Decision, 29 November 2026.** Contract documents reach GLineage only through registry registration, and GLineage never fetches from `location`. The adapter supports ODCS major version 3. At kickoff the current release was v3.2.0, published on 8 September 2026, not v3.1.0. Bitol RFC 0011 has no recorded decision, and its fields are not in v3.2.0. The ODCS adapter therefore derives OpenLineage identities from server fields where ODCS gives every value the name needs. Elsewhere the agreement's contract reference must map the dataset. The [M7 plan](docs/m7-contract-registry-plan.md) sets out the design and the work steps. It also records four design choices, which the product owner confirmed the same day.
+
+**Progress, 30 November 2026.** M7 is complete. Providers register contract documents through the `register_contract` command or `glineage contract register`. GLineage verifies each document's digest, refuses changed content under a registered version, and keeps the document in its ledger. The ODCS adapter parses `apiVersion` v3.0.0 to v3.2.0 against pinned schemas and derives OpenLineage identities for five server types. A `GLINEAGE-TEST` adapter passes the same interface suite. Agreements can map contract datasets to observed OpenLineage datasets. Migrations `0007` and `0008` add the registry table and the parsed-contract projection, and the compatibility matrix records the contract formats. The [M7 contracts guide](docs/m7-contracts.md) covers registration, reads, ODCS identities, mappings and upgrades.
+
+**Verified.** All 490 tests passed against PostgreSQL 16.14, 244 of them new in M7. `tools/check_m7.py` passed against a local service and against the quickstart image, through the installed CLI and HTTP API. It covers:
+
+- AC-16
+- the contract part of AC-21: parsed contracts and documents survive raw reduction, rebuild and restart, and registrations change no report
+- AC-22's interface cases for both adapters
+
+`check_m1` to `check_m4` also passed, and CI runs `check_m7` in both jobs. AC-21's contract findings and reissue series, and AC-22's findings that name the adapter, arrive with M8.
 
 ### M8 · Schema drift and out-of-scope attributes
 
