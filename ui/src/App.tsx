@@ -3,9 +3,8 @@ import { api, ApiError, type Returned, type Session } from "./api/client";
 import {
   completeSignIn, localPrincipals, localSignIn, signOut, startSignIn, type LocalPrincipal, type SignInOptions,
 } from "./auth";
-import { SCREENS } from "./screens";
-
-const BASE = "/ui";
+import { BASE, NavigationContext } from "./routing";
+import { match, ROUTES } from "./routes";
 
 function currentPath() {
   const path = window.location.pathname.startsWith(BASE) ? window.location.pathname.slice(BASE.length) : "/";
@@ -29,11 +28,12 @@ export function App() {
     const url = BASE + (next === "/" ? "/" : next);
     if (replace) window.history.replaceState(null, "", url);
     else window.history.pushState(null, "", url);
-    setPath(next);
+    // The path keeps its query, so a page reading it renders again when only the query changes.
+    setPath(currentPath() + window.location.search);
   }, []);
 
   useEffect(() => {
-    const onPop = () => setPath(currentPath());
+    const onPop = () => setPath(currentPath() + window.location.search);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -57,7 +57,8 @@ export function App() {
         await signedIn();
         navigate(returnTo, true);
       } else {
-        await signedOut(undefined, currentPath());
+        // The query comes too, since an edge's address is in it.
+        await signedOut(undefined, currentPath() + window.location.search);
       }
     };
     start().catch((reason: Error) => {
@@ -91,16 +92,18 @@ export function App() {
     );
   }
   return (
-    <Shell
-      session={state.session}
-      path={path}
-      navigate={navigate}
-      onSignOut={() => {
-        signOut();
-        navigate("/", true);
-        signedOut("You signed out.");
-      }}
-    />
+    <NavigationContext.Provider value={navigate}>
+      <Shell
+        session={state.session}
+        path={path.split("?")[0]}
+        navigate={navigate}
+        onSignOut={() => {
+          signOut();
+          navigate("/", true);
+          signedOut("You signed out.");
+        }}
+      />
+    </NavigationContext.Provider>
   );
 }
 
@@ -161,23 +164,24 @@ function Shell({ session, path, navigate, onSignOut }: {
   navigate: (path: string, replace?: boolean) => void;
   onSignOut: () => void;
 }) {
-  const allowed = SCREENS.filter((screen) => session.permissions.includes(screen.permission));
-  const screen = SCREENS.find((item) => item.path === path);
+  const granted = (permission: string) => session.permissions.includes(permission);
+  const entries = ROUTES.filter((route) => route.nav && granted(route.permission));
+  const found = match(path);
   useEffect(() => {
-    if (path === "/" && allowed.length) navigate(allowed[0].path, true);
-  }, [path, allowed, navigate]);
+    if (path === "/" && entries.length) navigate(entries[0].path as string, true);
+  }, [path, entries, navigate]);
 
   let title: string;
   let body: React.JSX.Element;
-  if (path === "/" && !allowed.length) {
+  if (path === "/" && !entries.length) {
     title = "Nothing to show";
     body = <p>You're signed in as {session.subject}, but your grants don't include any screen in this interface.</p>;
-  } else if (screen && allowed.includes(screen)) {
-    title = screen.title;
-    body = screen.render();
-  } else if (screen) {
+  } else if (found && granted(found.route.permission)) {
+    title = found.route.title;
+    body = found.route.render(found.params);
+  } else if (found) {
     title = "Not available";
-    body = <p>Your grants don't include {screen.title.toLowerCase()}.</p>;
+    body = <p>Your grants don't include {found.route.title.toLowerCase()}.</p>;
   } else {
     title = "Page not found";
     body = <p>There is no page at this address.</p>;
@@ -187,20 +191,20 @@ function Shell({ session, path, navigate, onSignOut }: {
       <a className="skip" href="#main">Skip to content</a>
       <header>
         <p className="brand">GLineage</p>
-        {allowed.length > 0 && (
+        {entries.length > 0 && (
           <nav aria-label="Screens">
             <ul>
-              {allowed.map((item) => (
-                <li key={item.path}>
+              {entries.map((item) => (
+                <li key={item.section}>
                   <a
-                    href={BASE + item.path}
-                    aria-current={item.path === path ? "page" : undefined}
+                    href={BASE + item.section}
+                    aria-current={found?.route.section === item.section ? "page" : undefined}
                     onClick={(event) => {
                       event.preventDefault();
-                      navigate(item.path);
+                      navigate(item.section);
                     }}
                   >
-                    {item.title}
+                    {item.nav}
                   </a>
                 </li>
               ))}
@@ -212,7 +216,7 @@ function Shell({ session, path, navigate, onSignOut }: {
           <button type="button" onClick={onSignOut}>Sign out</button>
         </p>
       </header>
-      <Page title={title}>{body}</Page>
+      <Page key={path} title={title}>{body}</Page>
     </>
   );
 }

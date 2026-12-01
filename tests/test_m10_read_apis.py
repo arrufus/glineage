@@ -138,6 +138,10 @@ def test_agreements_list_each_agreements_status_at_a_time(service, openapi_contr
     validate(openapi_contract, "/api/v1/agreements", listed)
     assert [(item["agreementId"], item["status"], item["revision"]["revisionId"]) for item in listed["items"]] == [
         ("active", "active", "v1"), ("ended", "terminated", "v1"), ("later", "scheduled", "v1"), ("proposed", "proposed", "v1")]
+    # A closure names the status it closed the revision with, as the contract's AgreementClosure says.
+    ended = next(item for item in listed["items"] if item["agreementId"] == "ended")
+    assert [(closure["status"], closure["effectiveAt"]) for closure in ended["revision"]["closures"]] == [
+        ("terminated", "2026-11-23T11:00:00Z")]
     earlier = read(service, "/api/v1/agreements", at="2026-11-23T10:30:00Z")
     assert {item["agreementId"]: item["status"] for item in earlier["items"]}["ended"] == "active"
     assert [item["agreementId"] for item in read(service, "/api/v1/agreements", status="active")["items"]] == ["active"]

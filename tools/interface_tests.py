@@ -6,7 +6,7 @@ disposable schema:
 - one that trusts the provider, as a deployment does
 - one with development tokens, for local sign-in
 
-Then it runs the Playwright suites in ui/. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
+It seeds the development service with the records in interface_scenario.py, then runs the Playwright suites in ui/. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
 The interface must be built: locally with `npm --prefix ui run build`, or into the image.
 """
 
@@ -25,6 +25,7 @@ from uuid import uuid4
 import httpx
 
 from check_m1 import build_auth_file, running_service, test_schema
+from interface_scenario import PRINCIPALS, SETTINGS, seed
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,10 +84,12 @@ def run(dsn, arguments):
             TemporaryDirectory(prefix="glineage-ui-") as temp:
         directory = Path(temp)
         issuer_auth_file(directory / "issuer-auth.json", issuer)
-        build_auth_file(directory / "local-auth.json")
+        headers = build_auth_file(directory / "local-auth.json", PRINCIPALS)
         with running_service(first, directory / "issuer-auth.json", directory / "issuer.log") as (with_issuer, _), \
-                running_service(second, directory / "local-auth.json", directory / "local.log") as (local, _):
-            env = {**os.environ, "GLINEAGE_ISSUER_UI": str(with_issuer.base_url), "GLINEAGE_LOCAL_UI": str(local.base_url)}
+                running_service(second, directory / "local-auth.json", directory / "local.log", settings=SETTINGS) as (local, _):
+            scenario = seed(local, headers)
+            env = {**os.environ, "GLINEAGE_ISSUER_UI": str(with_issuer.base_url), "GLINEAGE_LOCAL_UI": str(local.base_url),
+                   "GLINEAGE_UI_SCENARIO": json.dumps(scenario)}
             result = subprocess.run([npx, "playwright", "test", *arguments], cwd=ROOT / "ui", env=env)
     return result.returncode
 

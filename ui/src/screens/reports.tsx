@@ -1,0 +1,431 @@
+import { useState } from "react";
+import type { FindingRevision, ReportPage, Schemas } from "../api/client";
+import { Failure, Field, Loading, Receipt, Receipts, useApi, words } from "../components";
+import { FINDING_CODES } from "../findings";
+import { Link, query, useNavigate, withQuery } from "../routing";
+
+export type Report = Schemas["Report"];
+export type Row = Report["rows"][number];
+type ReportSource = { kind: "issued"; reportId: string } | { kind: "preview"; request: Record<string, string> };
+
+export function edgeLabel(edge: Row["edge"]) {
+  return `${edge.providerId} → ${edge.consumerId}`;
+}
+
+function sourcePath(source: ReportSource, finding?: string | null) {
+  if (source.kind === "issued") return withQuery(`/api/v1/reports/${source.reportId}`, { finding });
+  return withQuery("/api/v1/reports/preview", { finding });
+}
+
+function previewRequest(source: ReportSource) {
+  if (source.kind !== "preview") return undefined;
+  const { lookbackSeconds, ...rest } = source.request;
+  return { method: "POST", body: JSON.stringify(lookbackSeconds ? { ...rest, lookbackSeconds: Number(lookbackSeconds) } : rest) };
+}
+
+export function useReport(source: ReportSource, finding?: string | null) {
+  return useApi<Report>(sourcePath(source, finding), previewRequest(source));
+}
+
+export function reportPath(source: ReportSource, suffix = "") {
+  return source.kind === "issued"
+    ? `/reports/${source.reportId}${suffix}`
+    : withQuery(`/preview${suffix}`, source.request);
+}
+
+export function previewSource(): ReportSource {
+  const request: Record<string, string> = {};
+  for (const name of ["reportEnd", "environment", "lookbackSeconds"]) {
+    const value = query(name);
+    if (value) request[name] = value;
+  }
+  return { kind: "preview", request };
+}
+
+export function ReportList() {
+  const reportEnd = query("reportEnd");
+  const { data, error } = useApi<ReportPage>(withQuery("/api/v1/reports", { reportEnd }));
+  return (
+    <>
+      <PreviewForm />
+      <h2>Issued reports{reportEnd ? ` for the report end ${reportEnd}` : ""}</h2>
+      {reportEnd && <p><Link to="/reports">Show every issued report</Link></p>}
+      {error ? <Failure message={error} /> : !data ? <Loading what="issued reports" /> : !data.items.length ? (
+        <p>No reports have been issued yet.</p>
+      ) : (
+        <table>
+          <caption>Newest first, at checkpoint {data.checkpoint}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Report end</th>
+              <th scope="col">Environment</th>
+              <th scope="col">Rule version</th>
+              <th scope="col">Issued</th>
+              <th scope="col">Primary findings</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map((item) => (
+              <tr key={item.reportId}>
+                <td><Link to={`/reports/${item.reportId}`}>{item.reportEnd}</Link></td>
+                <td>{item.environment}</td>
+                <td>{item.ruleVersion}</td>
+                <td>{item.issuedAt} by {item.issuedBy}</td>
+                <td>
+                  {FINDING_CODES.filter((code) => item.findingCounts.byPrimary[code])
+                    .map((code) => `${item.findingCounts.byPrimary[code]} ${words(code)}`).join(", ") || "None"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
+function PreviewForm() {
+  const navigate = useNavigate();
+  const [reportEnd, setReportEnd] = useState("");
+  const [environment, setEnvironment] = useState("");
+  const [lookbackSeconds, setLookback] = useState("");
+  return (
+    <form
+      className="inline-form"
+      aria-labelledby="preview-heading"
+      onSubmit={(event) => {
+        event.preventDefault();
+        navigate(withQuery("/preview", { reportEnd, environment, lookbackSeconds }));
+      }}
+    >
+      <h2 id="preview-heading">Preview a report</h2>
+      <label>
+        Report end <input value={reportEnd} onChange={(event) => setReportEnd(event.target.value)}
+          placeholder="2026-11-23T12:00:00Z" aria-describedby="report-end-help" />
+      </label>
+      <span id="report-end-help" className="help">An RFC 3339 time. Leave it empty for now.</span>
+      <label>
+        Environment <input value={environment} onChange={(event) => setEnvironment(event.target.value)}
+          placeholder="production" />
+      </label>
+      <label>
+        Lookback in seconds <input value={lookbackSeconds} onChange={(event) => setLookback(event.target.value)}
+          inputMode="numeric" pattern="[1-9][0-9]*" placeholder="604800" />
+      </label>
+      <button type="submit">Preview</button>
+    </form>
+  );
+}
+
+export function ReportOverview({ source }: { source: ReportSource }) {
+  const [finding, setFinding] = useState("");
+  const [environment, setEnvironment] = useState("");
+  // The filter by finding is the API's own, so the rows shown are the API's for that filter.
+  const { data, error, pending, refreshing } = useReport(source, finding || null);
+  if (error) return <Failure message={error} />;
+  if (!data) return <Loading what="the report" pending={pending} />;
+  const environments = [...new Set(data.rows.flatMap((row) => [row.edge.providerEnvironment, row.edge.consumerEnvironment]))]
+    .filter((item): item is string => Boolean(item)).sort();
+  const rows = environment
+    ? data.rows.filter((row) => row.edge.providerEnvironment === environment || row.edge.consumerEnvironment === environment)
+    : data.rows;
+  const counts = data.findingCounts;
+  return (
+    <>
+      <dl className="facts">
+        <Field label="Report end">{data.reportEnd}</Field>
+        <Field label="Environment">{data.request.environment}</Field>
+        <Field label="Checkpoint">{data.checkpoint}</Field>
+        <Field label="Rule version">{data.ruleVersion}</Field>
+        {source.kind === "issued" ? (
+          <Field label="Issued">{data.issuedAt} · report <code>{data.reportId}</code></Field>
+        ) : (
+          <Field label="Status">Preview, not issued</Field>
+        )}
+      </dl>
+      <p>
+        <Link to={reportPath(source, "/graph")}>Show this report as a graph</Link>
+        {source.kind === "issued" && (
+          <> · <Link to={withQuery("/reports", { reportEnd: data.reportEnd })}>Other reports for this report end</Link></>
+        )}
+      </p>
+      <section aria-labelledby="coverage-heading">
+        <h2 id="coverage-heading">Coverage</h2>
+        {data.coverage.lowEdgeCoverage && <p className="warning"><strong>Low edge coverage.</strong> Too few edges are instrumented to read silence as absence.</p>}
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Of</th>
+              <th scope="col">Total</th>
+              <th scope="col">Instrumented</th>
+              <th scope="col">Silent</th>
+              <th scope="col">Unobserved</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(["endpoints", "edges"] as const).map((group) => {
+              const item = data.coverage[group];
+              return (
+                <tr key={group} data-coverage={group}>
+                  <th scope="row">{group === "endpoints" ? "Endpoints" : "Edges"}</th>
+                  <td>{item.total}</td>
+                  <td>{item.instrumented}</td>
+                  <td>{item.silent}</td>
+                  <td>{item.unobserved}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+      {counts && (
+        <section aria-labelledby="counts-heading">
+          <h2 id="counts-heading">Findings</h2>
+          <table>
+            <caption>{counts.rows} rows and {counts.agreementResults} agreement results. {counts.withoutFinding} have no finding.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Finding</th>
+                <th scope="col">Primary on</th>
+                <th scope="col">Listed on</th>
+              </tr>
+            </thead>
+            <tbody>
+              {FINDING_CODES.filter((code) => counts.byCode[code]).map((code) => (
+                <tr key={code} data-finding={code}>
+                  <th scope="row">{words(code)}</th>
+                  <td>{counts.byPrimary[code]}</td>
+                  <td>{counts.byCode[code]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+      <section aria-labelledby="rows-heading" aria-busy={refreshing ? "true" : "false"}>
+        <h2 id="rows-heading">Edges</h2>
+        <div className="filters">
+          <label>
+            Environment{" "}
+            <select value={environment} onChange={(event) => setEnvironment(event.target.value)}>
+              <option value="">All</option>
+              {environments.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <label>
+            Finding{" "}
+            <select value={finding} onChange={(event) => setFinding(event.target.value)}>
+              <option value="">All</option>
+              {FINDING_CODES.map((code) => <option key={code} value={code}>{words(code)}</option>)}
+            </select>
+          </label>
+        </div>
+        <p aria-live="polite" className="help">{refreshing ? "Updating the edges…" : ""}</p>
+        <RowTable rows={rows} source={source} />
+        {data.agreementFindings?.length ? (
+          <>
+            <h3>Agreements with no edge in this report</h3>
+            <ul>
+              {data.agreementFindings.map((item) => (
+                <li key={item.agreement.agreementId}>
+                  <Link to={`/agreements/${encodeURIComponent(item.agreement.agreementId)}`}>{item.agreement.agreementId}</Link>
+                  : {words(item.primary)}. {item.reason}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
+export function edgeQuery(edge: Row["edge"]) {
+  return { provider: edge.providerId, consumer: edge.consumerId, namespace: edge.dataset.namespace, name: edge.dataset.name };
+}
+
+function RowTable({ rows, source }: { rows: Row[]; source: ReportSource }) {
+  if (!rows.length) return <p>No edge matches these filters.</p>;
+  return (
+    <table>
+      <caption>{rows.length} edges, most sensitive first</caption>
+      <thead>
+        <tr>
+          <th scope="col">Edge</th>
+          <th scope="col">Dataset</th>
+          <th scope="col">Primary finding</th>
+          <th scope="col">Reason</th>
+          <th scope="col">Coverage</th>
+          <th scope="col">Classification</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => {
+          const target = withQuery(reportPath(source, "/edge").split("?")[0], {
+            ...(source.kind === "preview" ? source.request : {}), ...edgeQuery(row.edge),
+          });
+          return (
+            <tr key={`${edgeLabel(row.edge)} ${row.edge.dataset.namespace} ${row.edge.dataset.name}`} data-primary={row.primary ?? "none"}>
+              <td><Link to={target}>{edgeLabel(row.edge)}</Link></td>
+              <td>{row.edge.dataset.namespace} / {row.edge.dataset.name}</td>
+              <td>{words(row.primary)}</td>
+              <td>{row.findingDetails?.find((detail) => detail.code === row.primary)?.reason ?? ""}</td>
+              <td>{row.coverage.level}</td>
+              <td>{row.classification ? (row.classification.label ?? "unclassified") : "—"}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+export function EdgeDetail({ source }: { source: ReportSource }) {
+  const { data, error, pending } = useReport(source);
+  if (error) return <Failure message={error} />;
+  if (!data) return <Loading what="the report" pending={pending} />;
+  const wanted = { provider: query("provider"), consumer: query("consumer"), namespace: query("namespace"), name: query("name") };
+  const row = data.rows.find((item) => JSON.stringify(edgeQuery(item.edge)) === JSON.stringify(wanted));
+  if (!row) return <p>This report has no such edge. <Link to={reportPath(source)}>Back to the report</Link></p>;
+  const coverage = row.coverage;
+  return (
+    <>
+      <p><Link to={reportPath(source)}>Back to the report through {data.reportEnd}</Link></p>
+      <dl className="facts">
+        <Field label="Edge">{edgeLabel(row.edge)}</Field>
+        <Field label="Dataset">{row.edge.dataset.namespace} / {row.edge.dataset.name}</Field>
+        <Field label="Window">{row.window.start} to {row.window.end}</Field>
+        <Field label="Agreement">
+          {row.activeAgreement ? (
+            <Link to={`/agreements/${encodeURIComponent(row.activeAgreement.agreementId)}`}>
+              {row.activeAgreement.agreementId} revision {row.activeAgreement.revisionId}
+            </Link>
+          ) : "No active agreement"}
+        </Field>
+      </dl>
+      <section aria-labelledby="findings-heading">
+        <h2 id="findings-heading">Findings</h2>
+        {row.findingDetails?.length ? (
+          <ul className="findings">
+            {row.findingDetails.map((detail) => (
+              <li key={detail.code} data-finding={detail.code}>
+                <strong>{words(detail.code)}</strong>: {detail.reason}
+                {detail.reasonCode ? ` (${words(detail.reasonCode)})` : ""}
+                <br />
+                Evidence: <Receipts ids={detail.evidenceReceipts} />
+                {detail.id && <> · <Link to={`/findings/${detail.id}`}>History of this finding</Link></>}
+              </li>
+            ))}
+          </ul>
+        ) : <p>No finding.</p>}
+      </section>
+      <section aria-labelledby="coverage-detail">
+        <h2 id="coverage-detail">Coverage</h2>
+        <dl className="facts">
+          <Field label="Level">{coverage.level}</Field>
+          <Field label="Reason">{coverage.reason}</Field>
+          {coverage.through && <Field label="Complete through">{coverage.through}</Field>}
+          {coverage.pending && <Field label="Pending">{coverage.pending.start} to {coverage.pending.end}</Field>}
+          {coverage.latestSignal && <Field label="Latest signal">{coverage.latestSignal}</Field>}
+        </dl>
+        {coverage.interruptions?.length ? (
+          <table>
+            <caption>Interruptions to checkpoint coverage</caption>
+            <thead>
+              <tr>
+                <th scope="col">Code</th>
+                <th scope="col">Scope</th>
+                <th scope="col">When</th>
+                <th scope="col">Receipt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {coverage.interruptions.map((item) => (
+                <tr key={item.receiptId} data-interruption={item.code}>
+                  <td>{words(item.code)}</td>
+                  <td>{item.scopeId}</td>
+                  <td>{item.interval ? `${item.interval.start} to ${item.interval.end}` : item.eventTime}</td>
+                  <td><Receipt id={item.receiptId} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
+      </section>
+      <section aria-labelledby="observations-heading">
+        <h2 id="observations-heading">Observations</h2>
+        {row.observations?.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Event time</th>
+                <th scope="col">Run</th>
+                <th scope="col">Authority</th>
+                <th scope="col">Claim</th>
+                <th scope="col">Evidence</th>
+              </tr>
+            </thead>
+            <tbody>
+              {row.observations.map((item) => (
+                <tr key={`${item.runId} ${item.eventTime}`}>
+                  <td>{item.eventTime}</td>
+                  <td><code>{item.runId}</code></td>
+                  <td>{item.authority}</td>
+                  <td>{item.claimStatus}</td>
+                  <td><Receipts ids={item.evidenceReceipts} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p>No observation in the window.</p>}
+      </section>
+      {[["Cadence checks", row.cadenceChecks], ["Volume checks", row.volumeChecks]].map(([title, checks]) =>
+        Array.isArray(checks) && checks.length ? (
+          <section key={title as string} aria-label={title as string}>
+            <h2>{title as string}</h2>
+            <ul>
+              {(checks as Schemas["MovementCheck"][]).map((check, index) => (
+                <li key={index} data-check={check.status}>
+                  {check.eventTime ?? "In the window"}: {words(check.status)}
+                  {check.reasonCode ? ` (${words(check.reasonCode)})` : ""}
+                  {check.measured !== undefined && <>. Measured {check.measured} {check.unit}, allowed {check.effectiveMin ?? check.min ?? 0} to {check.effectiveMax ?? check.max ?? "any"}</>}
+                  {check.elapsedSeconds !== undefined && <>. {check.elapsedSeconds} seconds since the previous delivery, at most {check.maximumSeconds}</>}
+                  {check.measurementReceiptId && <> · <Receipt id={check.measurementReceiptId} /></>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null)}
+    </>
+  );
+}
+
+export function FindingHistory({ findingId }: { findingId: string }) {
+  const { data: revisions, error } = useApi<FindingRevision[]>(`/api/v1/findings/${findingId}`);
+  if (error) return <Failure message={error} />;
+  if (!revisions) return <Loading what="the finding's history" />;
+  return (
+    <ol className="history">
+      {revisions.map((item) => (
+        <li key={item.id} data-status={item.status}>
+          <strong>{item.status}</strong> as {words(item.code)} in{" "}
+          <Link to={`/reports/${item.reportId}`}>report {item.reportId.slice(0, 8)}</Link>
+          {item.reason ? `: ${item.reason}` : ""}
+          {item.id === findingId ? " (this revision)" : ""}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function EvidenceView({ receiptId }: { receiptId: string }) {
+  const { data, error } = useApi<Record<string, unknown>>(`/api/v1/evidence/${receiptId}`);
+  if (error) return <Failure message={error} />;
+  if (!data) return <Loading what="the evidence" />;
+  return (
+    <>
+      <p>The normalized record GLineage keeps for receipt <code>{receiptId}</code>.</p>
+      <pre className="document" tabIndex={0} aria-label="Normalized evidence">{JSON.stringify(data, null, 2)}</pre>
+    </>
+  );
+}

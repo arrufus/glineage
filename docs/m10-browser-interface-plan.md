@@ -1,6 +1,6 @@
 # M10 · Browser interface · Plan
 
-**Status** In progress. Steps 1 to 3 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 4 of 7 are done · 1 December 2026
 
 M10 gives stakeholders a browser interface to GLineage. A steward signs in, opens a report, follows a finding to its evidence and history, and sees the graph coloured by finding. The interface reads and explains reconciliation, and it never computes a finding of its own: every screen shows documents the API returns, which are the documents the CLI prints. Registry writes stay in the CLI and API, where CI files keep them repeatable. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m10--browser-interface) defines the milestone, and its exit is:
 
@@ -179,9 +179,59 @@ Steps 1 and 2 can run in parallel. Step 3 needs both. Steps 4 and 5 follow step 
 
       It also starts a second service with development tokens for local sign-in. It runs against the installed package, or against an image with `GLINEAGE_TEST_IMAGE`.
     - **Local sign-in works through the image's published port.** Run against the image, the role picker still sees the browser's loopback address, which confirms [design choice 3](#design-choices).
+- **Step 4 is done.** The first increment's screens read and trace the MVP's findings in the browser:
+    - **Reports.** The issued reports, a preview form, and each report's overview: coverage, finding counts, filters and rows.
+    - **Edge detail.** Each finding with its reason, evidence and history. The agreement revision, coverage and its interruptions, observations, and cadence and volume checks with their figures. Every receipt opens its normalized evidence.
+    - **Finding history.** Each revision links to the report that issued or withdrew it.
+    - **The graph,** with the table of every edge and candidate.
+    - **Agreements,** listed by status, each with its revisions and their provenance.
+    - **Operations, diagnostics and issue,** for those granted them.
+- **Choices made in the build of step 4.**
+    - **Addresses.** Each page has an address, so a link can be shared. Each page also has the one grant it needs.
+        - An edge is addressed by query parameters, as the neighbourhood read is, because endpoint IDs contain `://`.
+        - Opening an address signs in first and then returns to it, query included.
+        - An address the grants don't allow says so, and an unknown one says it isn't found.
+    - **Filters.** Coverage and finding counts always describe the whole report, so the filters change only the rows shown.
+        - The finding filter is the API's own `?finding=`, so its rows are the API's.
+        - The environment filter runs in the browser and keeps the rows whose provider or consumer is in the chosen environment. A report's own environment chooses the report, so the API has no row filter for it.
+        - While a filter reads, the page stays in place, so the keyboard focus isn't lost.
+    - **The overview shows each row's primary reason,** because AC-25 compares reasons as well as counts.
+    - **The graph draws one line for each provider and consumer.**
+        - Each line takes the highest-precedence primary finding among its rows.
+        - The summary counts edges as the report does, one per dataset, and says how many lines draw them.
+        - Inferred candidates are dashed in a lighter grey and not counted.
+    - **Every colour has at least 3:1 contrast with white,** the candidate grey included. The legend, the summary and the table say the same in words.
+    - **The neighbourhood comes from the report the graph shows, not from the neighbourhood read.**
+        - That keeps every line coloured by that report's findings. The neighbourhood read spans environments and carries no findings.
+        - The read stays for the CLI and for later screens.
+    - **How a large graph opens.** Above 40 endpoints, the graph opens on the endpoint with the most rows that have a finding other than *Governed flow*. A tie goes to the first name.
+        - "Widen by one step" adds the next ring of endpoints, which is how paging moves outward ([design choice 6](#design-choices)). "Narrow by one step" removes it.
+        - Choosing an endpoint, or selecting one in the graph, centres on it.
+        - `?limit=` sets the threshold for one view, which the tests use.
+    - **Cytoscape loads only with a graph page.** Its 448 kB bundle stays out of the other pages, which load 320 kB.
+    - **The Content Security Policy is unchanged.** Cytoscape adds an inline stylesheet to give its container a position, unless an element with its stylesheet's ID exists. The interface adds an empty marker with that ID and sets the position in its own stylesheet.
+    - **The preview and issue forms take a lookback,** as the CLI's `--lookback-seconds` does. A reissue needs the same request as the report it follows, lookback included, to continue its series.
+    - **Two contract corrections.**
+        - Agreement closures always carried their `status` and, for a supersession, `successorRevisionId`, but the contract didn't say so. OpenAPI now documents them as `AgreementClosure`, and the agreement list's test checks a termination's.
+        - A finding revision's `anyOf`, which says it names an edge or an agreement, generates as `unknown`. The client gives it a hand-written type, as it does the report list's page.
+    - **Operations shows each scope's coverage invalidations** beside its freshness, from operator status.
+    - **The browser tests seed their own records.** [interface_scenario.py](../tools/interface_scenario.py) seeds the development service over HTTP, so the tests run the same against an image. It follows the M4 coverage check and adds:
+        - an undeclared flow into a staging environment
+        - a second hop from billing to a ledger
+        - a transit hand-off without a delivery ID, which leaves an inferred candidate
+        - a late delivery and the withdrawal of a run, after the first report is issued
+
+      The browser test then reissues the report through the issue screen.
+    - **Keyboard-only journeys.** The tests move by pressing Tab until the target has focus, and act with Enter and typing. They choose an option in a select by typing its label.
 - **Tests.**
     - [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 16. All 636 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
-    - [e2e/sign-in.spec.ts](../ui/e2e/sign-in.spec.ts) has 6 browser tests for AC-24. They pass against a local service and against an image built from this tree.
+    - The browser has 15 tests, and they pass against a local service and against an image built from this tree:
+        - [e2e/sign-in.spec.ts](../ui/e2e/sign-in.spec.ts): 6 tests for AC-24
+        - [e2e/reports.spec.ts](../ui/e2e/reports.spec.ts): AC-25 and AC-26
+        - [e2e/graph.spec.ts](../ui/e2e/graph.spec.ts): 2 tests for AC-27
+        - [e2e/screens.spec.ts](../ui/e2e/screens.spec.ts): 5 tests for agreements, preview, the graph screen, operations and diagnostics
+
+      Each journey runs by keyboard alone. axe checks every screen, and every figure is compared with the API document it came from.
 
 ## Acceptance
 

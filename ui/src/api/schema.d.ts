@@ -1088,7 +1088,14 @@ export interface components {
             purpose?: string;
             proposal?: components["schemas"]["AgreementProvenance"];
             activation?: components["schemas"]["AgreementProvenance"];
-            closures?: components["schemas"]["AgreementProvenance"][];
+            closures?: components["schemas"]["AgreementClosure"][];
+        };
+        /** @description A suspension, termination or supersession, with the command that recorded it. */
+        AgreementClosure: components["schemas"]["AgreementProvenance"] & {
+            /** @enum {unknown} */
+            status: "suspended" | "terminated" | "superseded";
+            /** @description The revision that superseded this one. */
+            successorRevisionId?: string;
         };
         AgreementProvenance: {
             /** Format: uuid */

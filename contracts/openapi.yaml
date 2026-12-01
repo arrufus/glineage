@@ -1607,7 +1607,16 @@ components:
         activation: { $ref: '#/components/schemas/AgreementProvenance' }
         closures:
           type: array
-          items: { $ref: '#/components/schemas/AgreementProvenance' }
+          items: { $ref: '#/components/schemas/AgreementClosure' }
+    AgreementClosure:
+      description: A suspension, termination or supersession, with the command that recorded it.
+      allOf:
+        - { $ref: '#/components/schemas/AgreementProvenance' }
+        - type: object
+          required: [status, effectiveAt]
+          properties:
+            status: { enum: [suspended, terminated, superseded] }
+            successorRevisionId: { type: string, description: The revision that superseded this one. }
     AgreementProvenance:
       type: object
       required: [receiptId, checkpoint, receivedAt, subject, partyIds]

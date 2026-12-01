@@ -5,6 +5,11 @@ export type Session = Schemas["Session"];
 export type IssuedReportSummary = Schemas["IssuedReportSummary"];
 /** A page of issued reports. The contract extends its generic Page, whose items it leaves untyped. */
 export type ReportPage = { checkpoint: number; items: IssuedReportSummary[]; cursor?: string };
+/** A finding revision. The contract's anyOf, which says it names an edge or an agreement, generates as unknown. */
+export type FindingRevision = {
+  id: string; reportId: string; edge?: Schemas["Edge"]; agreement?: Schemas["AgreementReference"];
+  code: Schemas["FindingCode"]; status: "issued" | "withdrawn"; supersedesId?: string; reason?: string;
+};
 /** The JSON body a GET path returns, from the OpenAPI contract. */
 export type Returned<P extends keyof paths> = paths[P] extends {
   get: { responses: { 200: { content: { "application/json": infer Body } } } };

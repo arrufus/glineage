@@ -1,0 +1,179 @@
+"""The records the browser tests read, seeded over the HTTP API so they work against an image too.
+
+The scenario follows the M4 coverage check and adds what the screens need:
+
+- CRM feeds billing three datasets under agreements, each with a different coverage outcome.
+- An undeclared flow crosses into a staging environment, and a second hop from billing to a ledger gives the graph a
+  neighbourhood to widen.
+- A transit store hands one delivery on without a delivery ID, which leaves an inferred candidate.
+
+The first report is issued, then a late delivery interrupts a checkpoint and an operator withdraws the staging run.
+The browser test reissues the report, which withdraws two findings and keeps the first report as issued.
+"""
+
+from datetime import datetime, timedelta, timezone
+from itertools import count
+import time
+from uuid import uuid4
+
+from check_m1 import LINEAGE
+from glineage.contracts import RUN_SCHEMA_URL
+from glineage.sdk import share_facet
+
+
+PRODUCER = "https://glineage.example/interface-tests"
+SOURCE = "airflow-fixture"
+WAREHOUSE, RELAY, JOBS = "warehouse://demo", "warehouse://relay", "demo-ui"
+CRM, BILLING, ANALYTICS, LEDGER = "store://crm", "app://billing", "app://analytics", "app://ledger"
+WRITER, HUB, READER = "app://relay-writer", "store://relay-hub", "app://relay-reader"
+CUSTOMERS, INVOICES, SETTLEMENT = "crm.customers", "crm.invoices", "crm.settlement"
+LOOKBACK = 14400
+
+# Development principals besides check_m1's operator, reader and producer.
+PRINCIPALS = {
+    "provider": {"permissions": ["agreement:write"], "partyIds": ["crm-team"]},
+    "monitor": {"permissions": ["coverage:write"], "sourceId": SOURCE},
+    "issuer": {"permissions": ["graph:read", "report:issue"]},
+    "maintainer": {"permissions": ["evidence:correct"]},
+    "watcher": {"permissions": ["operator:read", "diagnostics:read"]},
+}
+SETTINGS = {
+    "GLINEAGE_DEFAULT_ENVIRONMENT": "production", "GLINEAGE_HEARTBEAT_SECONDS": "86400",
+    "GLINEAGE_VOLUME_TOLERANCE": "0", "GLINEAGE_LOW_COVERAGE_THRESHOLD": "0.8", "GLINEAGE_TRANSIT_WINDOW_SECONDS": "86400",
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(f"The browser test scenario is wrong: {message}")
+
+
+def stamp(value):
+    return value.isoformat().replace("+00:00", "Z")
+
+
+def dataset(namespace, name, *, rows=None, delivery=None, direction="input"):
+    item = {"namespace": namespace, "name": name}
+    if rows is not None:
+        item["inputFacets"] = {"inputStatistics": {
+            "_producer": PRODUCER,
+            "_schemaURL": "https://openlineage.io/spec/facets/1-0-0/InputStatisticsInputDatasetFacet.json",
+            "rowCount": rows,
+        }}
+    if delivery is not None:
+        item[f"{direction}Facets"] = {"glineage_share": share_facet(PRODUCER, direction, delivery_id=delivery)}
+    return item
+
+
+def run(job, at, inputs=(), outputs=()):
+    return {"schemaURL": RUN_SCHEMA_URL, "producer": PRODUCER, "eventType": "COMPLETE", "eventTime": stamp(at),
+            "run": {"runId": str(uuid4())}, "job": {"namespace": JOBS, "name": job},
+            "inputs": list(inputs), "outputs": list(outputs)}
+
+
+def seed(client, headers):
+    """Seed the scenario and return the facts the browser tests compare with."""
+    numbers = count(1)
+
+    def post(path, principal, body):
+        response = client.post(path, headers=headers[principal], json=body)
+        require(response.status_code < 300, f"{path} returned {response.status_code}: {response.text}")
+        return response.json()
+
+    def registry(kind, data, principal="operator"):
+        return post("/api/v1/registry/commands", principal,
+                    {"version": 1, "kind": kind, "commandId": f"{kind}-{next(numbers)}", "data": data})
+
+    def coverage(kind, scope, **values):
+        return post("/api/v1/coverage/commands", "monitor",
+                    {"commandId": f"{kind}-{next(numbers)}", "kind": kind, "scopeId": scope, **values})
+
+    def until_ready(read):
+        deadline = time.monotonic() + 30
+        while (result := read()).get("status") == "pending":
+            require(time.monotonic() < deadline, "projection did not catch up")
+            time.sleep(0.2)
+        return result
+
+    def request(at, checkpoint):
+        return {"reportEnd": at, "lookbackSeconds": LOOKBACK, "minCheckpoint": checkpoint}
+
+    # Event times in the past let the service keep its real receipt clock, as the M4 check does.
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    through = now - timedelta(hours=1)
+    start = through - timedelta(hours=4)
+
+    for endpoint, kind, environment, party, transit in (
+        (CRM, "data_store", "production", "crm-team", False), (BILLING, "application", "production", "billing-team", False),
+        (LEDGER, "application", "production", "finance-team", False),
+        (ANALYTICS, "application", "staging", "analytics-team", False),
+        (WRITER, "application", "production", "billing-team", False), (HUB, "data_store", "production", "billing-team", True),
+        (READER, "application", "production", "finance-team", False),
+    ):
+        registry("register_endpoint", {"endpointId": endpoint, "endpointType": kind, "environment": environment,
+                                       "partyId": party, "transit": transit})
+    for namespace, name, endpoint in ((WAREHOUSE, "crm.*", CRM), (WAREHOUSE, "billing.*", BILLING), (RELAY, "handoff.*", HUB)):
+        registry("register_mapping", {"entityKind": "dataset", "namespace": namespace, "name": name, "endpointId": endpoint})
+    jobs = {"billing": BILLING, "analytics": ANALYTICS, "ledger": LEDGER, "relay-writer": WRITER, "relay-reader": READER}
+    for job, endpoint in jobs.items():
+        registry("register_mapping", {"entityKind": "job", "namespace": JOBS, "name": job, "endpointId": endpoint})
+    registry("register_source", {"sourceId": SOURCE, "environment": "production",
+                                 "jobScopes": [{"namespace": JOBS, "name": job} for job in jobs]})
+
+    agreements = {}
+    for name in (CUSTOMERS, INVOICES, SETTLEMENT):
+        agreement = name.replace(".", "-")
+        agreements[name] = agreement
+        selection = {"namespace": WAREHOUSE, "name": name}
+        data = {"agreementId": agreement, "revisionId": "v1", "providerId": CRM, "consumerId": BILLING,
+                "purpose": f"Bill from CRM {name.split('.')[1]}", "selectors": [selection], "validFrom": stamp(start),
+                "cadenceSeconds": 14400, "cadenceTolerance": 0}
+        if name == SETTLEMENT:
+            data["volumeLimits"] = {"unit": "rows", "basis": "delivery", "min": 0, "max": 10}
+        registry("propose_agreement", data, "provider")
+        registry("activate_agreement", {"agreementId": agreement, "revisionId": "v1", "effectiveAt": stamp(start)}, "provider")
+        registry("register_scope", {"scopeId": name, "sourceId": SOURCE, "endpointId": CRM, "direction": "outbound",
+                                    "dataset": selection, "counterpartyEndpointIds": [BILLING], "effectiveFrom": stamp(start)})
+
+    producer = lambda event: post(LINEAGE, "producer", event)  # noqa: E731
+    producer(run("billing", through - timedelta(minutes=10), [dataset(WAREHOUSE, SETTLEMENT, rows=12)]))
+    gap = {"start": stamp(start + timedelta(hours=1)), "end": stamp(start + timedelta(hours=2))}
+    coverage("gap", INVOICES, interval=gap, reason="The controlled invoice source could not account for this hour")
+    for name in (CUSTOMERS, INVOICES, SETTLEMENT):
+        coverage("checkpoint", name, interval={"start": stamp(start), "end": stamp(through)})
+        coverage("heartbeat", name)
+    staging = producer(run("analytics", through + timedelta(minutes=10), [dataset(WAREHOUSE, "crm.contacts")]))
+    producer(run("ledger", through + timedelta(minutes=15), [dataset(WAREHOUSE, "billing.invoices")]))
+    # The reader names no delivery, so the hand-off through the transit store can only be inferred.
+    producer(run("relay-writer", through + timedelta(minutes=20),
+                 outputs=[dataset(RELAY, "handoff.daily", delivery="handoff-1", direction="output")]))
+    last = producer(run("relay-reader", through + timedelta(minutes=25), [dataset(RELAY, "handoff.daily")]))
+
+    at = stamp(datetime.now(timezone.utc).replace(microsecond=0))
+    issued = until_ready(lambda: post("/api/v1/reports", "issuer", request(at, last["checkpoint"])))
+    first = client.get(f"/api/v1/reports/{issued['reportId']}", headers=headers["reader"]).raise_for_status().json()
+    primary = {row["edge"]["dataset"]["name"]: row["primary"] for row in first["rows"]}
+    require(primary == {CUSTOMERS: "dormant_agreement", INVOICES: "unverified_agreement", SETTLEMENT: "drift",
+                        "crm.contacts": "undeclared_flow", "billing.invoices": "undeclared_flow"}, f"first report {primary}")
+    require(len(first["inferredCandidates"]) == 1, "expected one inferred candidate")
+
+    # A late delivery contradicts the customers checkpoint, and the staging run turns out to be a mistake.
+    late = producer(run("billing", start + timedelta(minutes=15), [dataset(WAREHOUSE, CUSTOMERS)]))
+    withdrawn = post("/api/v1/operator/event-corrections", "maintainer", {
+        "commandId": "withdraw-staging-run", "action": "withdraw", "supersedesReceiptId": staging["receiptId"],
+        "reason": "The analytics run read a test copy, not CRM contacts"})
+    # Waiting for projection here means the browser's reissue evaluates the correction.
+    preview = until_ready(lambda: post("/api/v1/reports/preview", "reader", request(at, withdrawn["checkpoint"])))
+    rows = {row["edge"]["dataset"]["name"]: row for row in preview["rows"]}
+    require("crm.contacts" not in rows and rows[CUSTOMERS]["primary"] == "unverified_agreement"
+            and rows[CUSTOMERS]["coverage"]["interruptions"][0]["receiptId"] == late["receiptId"],
+            "a reissue should drop the withdrawn run and show the interruption")
+    dormant = next(row for row in first["rows"] if row["edge"]["dataset"]["name"] == CUSTOMERS)["findingDetails"][0]["id"]
+
+    rejected = client.post(LINEAGE, headers=headers["producer"], json={"eventType": "COMPLETE"})
+    require(rejected.status_code >= 400 and rejected.json().get("receiptId"), "a rejected submission should have a receipt")
+    return {
+        "reportEnd": at, "lookbackSeconds": LOOKBACK, "first": first["reportId"],
+        "dormantFinding": dormant, "lateReceipt": late["receiptId"], "withdrawnReceipt": staging["receiptId"],
+        "rejectedReceipt": rejected.json()["receiptId"], "agreements": agreements,
+    }
