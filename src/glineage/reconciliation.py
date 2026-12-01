@@ -6,10 +6,12 @@ from decimal import Decimal
 
 from .agreements import contract_key, load_revisions, permits_contract, project_revision
 from .aliases import canonical, load_aliases
+from .contract_join import load_catalog
 from .coverage import EARLIEST, Interval, coverage_counts, edge_completeness, edge_document, load_coverage
 from .models import Instant, ServiceError, selector_matches
 from .movement_checks import cadence_window, evaluate_checks
 from .query import _OBSERVATIONS, _snapshot
+from .schema_checks import SchemaChecks, load_columns_read
 
 
 FINDING_ORDER = (
@@ -17,6 +19,13 @@ FINDING_ORDER = (
     "dormant_agreement", "unverified_agreement", "governed_flow",
 )
 _DEFAULT_LOOKBACK = 604_800
+# Keyed by whether movement checks and schema checks drifted.
+_DRIFT_REASONS = {
+    (True, False): "Measured cadence or volume exceeds the agreement tolerance",
+    (False, True): "An observed schema drops or retypes a contract attribute",
+    (True, True): "Measured cadence or volume exceeds the agreement tolerance, and an observed schema drops or retypes "
+                  "a contract attribute",
+}
 
 
 @dataclass(frozen=True)
@@ -271,7 +280,7 @@ def _edge_at(edge, environments):
     return {**edge_document(edge), "providerEnvironment": environments[edge[0]], "consumerEnvironment": environments[edge[1]]}
 
 
-def _row(edge, observed, inferred, revisions, scope, environments, superseded, scopes, declared):
+def _row(edge, observed, inferred, revisions, scope, environments, superseded, scopes, declared, schema_checks):
     provider, _, namespace, name = edge
     current, previous = _authority(revisions, scope.end)
     duration = cadence_window(current or previous, scope.settings)
@@ -306,20 +315,32 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
                 if at < start:
                     recent_outside.append(_assessed_observation(raw, revisions))
     cadence, volume = evaluate_checks(qualified, start, current, edge, context, scope.settings)
+    schema = []
+    for raw, assessment in zip(in_window, assessed, strict=True):
+        covering, _ = _authority(revisions, Instant(raw["event_second"], raw["event_fraction"]))
+        if covering:
+            schema.extend((check, assessment) for check in schema_checks.checks(covering, raw["data"], namespace, name))
     drifts = [(check, observation) for check, observation in cadence + volume if check["status"] == "drift"]
-    if drifts:
+    schema_drifts = [(check, observation) for check, observation in schema if check["status"] == "drift"]
+    if drifts or schema_drifts:
         supporting = []
         for check, observation in drifts:
             supporting.extend(check.get("previousEvidenceReceipts", []))
             supporting.extend(check.get("coverage", {}).get("evidenceReceipts", []))
             if "measurementReceiptId" in check:
                 supporting.append(check["measurementReceiptId"])
+        for check, _ in schema_drifts:
+            supporting.extend((check["schemaReceiptId"], check["contract"]["receiptId"]))
         matched = []
-        for _, observation in drifts:
+        for _, observation in drifts + schema_drifts:
             if observation not in matched:
                 matched.append(observation)
-        findings["drift"] = _finding("drift", "Measured cadence or volume exceeds the agreement tolerance", matched,
-                                    checks=[check for check, _ in drifts],
+        details = {}
+        if drifts:
+            details["checks"] = [check for check, _ in drifts]
+        if schema_drifts:
+            details["schemaChecks"] = [check for check, _ in schema_drifts]
+        findings["drift"] = _finding("drift", _DRIFT_REASONS[bool(drifts), bool(schema_drifts)], matched, **details,
                                     evidenceReceipts=list(dict.fromkeys([*_receipts(matched), *supporting])))
 
     inferred_inactivity = [row["data"] for row in inferred if Instant(row["event_second"], row["event_fraction"]) >= inactive_since]
@@ -346,6 +367,8 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
         row["cadenceChecks"] = [check for check, _ in cadence]
     if volume:
         row["volumeChecks"] = [check for check, _ in volume]
+    if schema:
+        row["schemaChecks"] = [check for check, _ in schema]
     possible = [item["data"] for item in inferred if Instant(item["event_second"], item["event_fraction"]) >= min(start, inactive_since)]
     if possible:
         row["inferredObservations"] = possible
@@ -373,6 +396,10 @@ def evaluate(store, scope):
         declared, unmatched = _declared_edges(cursor, active, scope.end, environments, scope.environment)
         scopes = load_coverage(cursor, checkpoint, scope.end, aliases)
         observations = _observations(cursor, scope, _horizon(scope, revisions, scopes))
+        columns_read = frozenset()
+        if any(revision.data.get("contractRefs") for revision in revisions):
+            columns_read = load_columns_read(cursor, checkpoint, [row for row in observations if row["strength"] == "confirmed"])
+        schema_checks = SchemaChecks(load_catalog(cursor, aliases, revisions), columns_read)
         superseded = {}
         for row in cursor.execute(
             "SELECT data FROM contract_supersession WHERE position <= %s ORDER BY position", (checkpoint,)
@@ -392,7 +419,7 @@ def evaluate(store, scope):
     for edge in sorted(declared | confirmed.keys() | inferred.keys()):
         matching = [revision for revision in by_endpoints[edge[:2]] if revision.matches(*edge[2:])]
         row = _row(edge, confirmed.get(edge, []), inferred.get(edge, []), matching, scope, environments,
-                   superseded, scopes, edge in declared)
+                   superseded, scopes, edge in declared, schema_checks)
         if row:
             rows.append(row)
             used_endpoints.update(edge[:2])

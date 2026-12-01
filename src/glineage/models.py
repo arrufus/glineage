@@ -248,6 +248,9 @@ class SourceCommand(InputModel):
     jobScopes: list[NameScope]
     jobEndpointIds: list[Identifier] = Field(default_factory=list)
     delegatedEndpointIds: list[Identifier] = Field(default_factory=list)
+    # Set only for an integration whose input schema facets list just the columns a job read. Reports read the
+    # registration as of their checkpoint, so a change applies to later reports.
+    inputSchemaShowsColumnsRead: bool = False
 
 
 REGISTRY_MODELS = {

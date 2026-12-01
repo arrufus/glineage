@@ -2,7 +2,7 @@
 
 A provider registers each version of a data contract with GLineage. GLineage keeps the document in its ledger with a SHA-256 digest and parses it with an adapter for its format. It keeps the parsed datasets and properties through raw reduction and replay. An agreement can then cite the contract version it relies on and say which observed dataset each contract dataset describes.
 
-M7 adds no findings, so a report reads the same before and after a registration. [M8](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) compares observed schemas and attributes with the parsed contract, and [M9](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) uses its classifications. The [M7 plan](m7-contract-registry-plan.md) records the design and its decisions.
+M7 adds no findings, so a registration changes no finding in a report. [M8](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) compares observed schemas and attributes with the parsed contract, and [M9](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) uses its classifications. The [M7 plan](m7-contract-registry-plan.md) records the design and its decisions.
 
 ## Run the end-to-end check
 
@@ -19,7 +19,7 @@ Add `--pause` to wait for **Enter** before each scene when you show the check to
     - Sending the same files again returns the original receipt. So does the same document under a new command ID.
     - Edited content under 2.1.0 is refused with `contract_version_conflict`.
     - Version 2.2.0 is refused twice: once for a declared digest that doesn't match, and once because another party's steward sent it. The provider's corrected command then registers it.
-    - A report preview is unchanged.
+    - The report preview's findings are unchanged. From M8, its schema check moves from `contract_not_registered` to `no_schema_evidence`, because the fixture's run reports no schema.
 2. **Join the contract to observed data.** The contract derives `postgres://crm-db:5432` / `crm.public.customer`, but the Airflow run reports `postgresql://warehouse` / `crm.public.customer`. The agreement therefore maps the contract's `customers` dataset to the observed name. A mapping to a dataset that the registered version doesn't define is refused.
 3. **A second format (AC-22).** A document in the `GLINEAGE-TEST` format registers through the same command. Then every case in both adapters' [interface suites](../conformance/contracts/) goes through the service. Valid documents parse to their expected records, and invalid ones are refused with the expected code and JSON pointer. Every parsed record names its adapter and version.
 4. **Replay (the contract part of AC-21).** Raw reduction removes the run's two request bodies. A rebuild matches the active projection, and the service restarts. The contract list, every registered document, the report preview and the report issued before any registration are all unchanged.

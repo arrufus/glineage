@@ -70,8 +70,9 @@ def preview(run_cli, report_end, checkpoint):
 
 
 def without_checkpoint(report):
-    """A report's content without the checkpoint it was read at, which a registration advances."""
-    return {key: value for key, value in report.items() if key != "checkpoint"}
+    """A report's content without the checkpoint a registration advances, or the schema checks it informs (M8)."""
+    rows = [{key: value for key, value in row.items() if key != "schemaChecks"} for row in report["rows"]]
+    return {**{key: value for key, value in report.items() if key != "checkpoint"}, "rows": rows}
 
 
 def setup(client, headers, run_cli, directory, report_end):
@@ -277,8 +278,10 @@ def smoke(dsn, pause=False):
             print("   Edited 2.1.0         Refused: contract_version_conflict. A change needs a new version.")
             print("   2.2.0                Refused for a stale digest and for another party, then registered.")
             after = preview(run_cli, report_end, latest["checkpoint"])
-            require(without_checkpoint(after) == without_checkpoint(baseline), "Registering a contract changed a report")
-            print("   The report is unchanged, because M7 adds no findings.")
+            require(without_checkpoint(after) == without_checkpoint(baseline), "Registering a contract changed a finding")
+            require([check["reasonCode"] for row in after["rows"] for check in row["schemaChecks"]] == ["no_schema_evidence"],
+                    "The schema check must be unknown for want of a schema once the contract is registered")
+            print("   The report's findings are unchanged. Registering a contract raises no finding.")
 
             scene("2. Join the contract to what producers emit")
             derived = check_mapping(run_cli, directory, registered)
@@ -297,7 +300,7 @@ def smoke(dsn, pause=False):
             scene("4. Parsed contracts survive raw reduction, rebuild and restart (AC-21)")
             listing, documents = retained(run_cli)
             current = preview(run_cli, report_end, listing["checkpoint"])
-            require(without_checkpoint(current) == without_checkpoint(baseline), "Contract registrations changed a report")
+            require(without_checkpoint(current) == without_checkpoint(baseline), "Contract registrations changed a finding")
             reduced = run_cli("maintainer", "operator", "reduce-raw", "--before", "2099-01-01T00:00:00Z")
             # Only the two run events kept raw bodies. Registry commands, contracts among them, keep none.
             require(reduced["removed"] == 2, f"Raw reduction removed {reduced['removed']} bodies, not the two run events")

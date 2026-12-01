@@ -163,11 +163,12 @@ def test_incremental_projection_matches_a_rebuild(service):
 
 
 def _findings(report):
-    """A report's content without the checkpoint it was read at, which a registration advances."""
-    return {key: value for key, value in report.items() if key != "checkpoint"}
+    """A report's content without the checkpoint a registration advances, or the schema checks it informs (M8)."""
+    rows = [{key: value for key, value in row.items() if key != "schemaChecks"} for row in report["rows"]]
+    return {**{key: value for key, value in report.items() if key != "checkpoint"}, "rows": rows}
 
 
-def test_registering_a_contract_changes_no_report(service, airflow_events):
+def test_registering_a_contract_changes_no_finding(service, airflow_events):
     declare(service, contractRefs=[{"type": "GLINEAGE-TEST", "id": "crm-customer", "version": "2.1.0"}])
     flow(service, airflow_events, "2026-11-23T11:00:00Z")
     service.advance()
@@ -177,6 +178,10 @@ def test_registering_a_contract_changes_no_report(service, airflow_events):
     after = service.report()
     assert after["checkpoint"] > before["checkpoint"]
     assert _findings(after) == _findings(before)
+    # The schema check stays unknown. The registered contract derives another identity, and the agreement maps none.
+    assert [[check["reasonCode"] for check in report["rows"][0]["schemaChecks"]] for report in (before, after)] == [
+        ["contract_not_registered"], ["dataset_not_joined"],
+    ]
 
 
 def test_migrations_upgrade_a_database_written_before_m7(empty_schema, airflow_events, tmp_path, monkeypatch):

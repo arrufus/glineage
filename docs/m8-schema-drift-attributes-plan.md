@@ -1,6 +1,6 @@
 # M8 · Schema drift and out-of-scope attributes · Plan
 
-**Status** In progress. Steps 1 and 2 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 3 of 7 are done · 1 December 2026
 
 M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
 
@@ -31,7 +31,7 @@ The product owner also confirmed the plan's six [design choices](#design-choices
 - Schema checks, and *Drift* raised by a missing or retyped attribute
 - Attribute checks against `permittedAttributes`, and the *Out-of-scope attributes* finding
 - A new report rule version, so that reissuing starts a new series
-- Migration `0009`, which rebuilds the projection with column evidence
+- Migration `0009`, which rebuilds the projection with column evidence, and `0010`, an index for reading source registrations
 - OpenAPI, CLI and conformance updates, and an end-to-end check, `tools/check_m8.py`
 
 **Not in M8**
@@ -145,7 +145,7 @@ Reports move from rule version `mvp-draft-4` to `phase2-draft-1` ([reconciliatio
 
 ## Storage, projection and replay
 
-M8 adds no tables. Migration `0009` sets the projection generation to zero, as migrations `0005` and `0006` do ([0006_review_fixes.sql:57](../src/glineage/migrations/0006_review_fixes.sql#L57)). The projector then rebuilds every observation with column evidence on startup ([projection.py:392](../src/glineage/projection.py#L392)). The evidence comes only from normalized events, so a rebuild after raw reduction produces the same evidence. The schema and attribute checks are evaluated at report time from the projection and the registry at the report's checkpoint, as the existing checks are.
+M8 adds no tables. Migration `0010` adds an index, so a report reads each source's registration at its checkpoint without scanning the ledger. Migration `0009` sets the projection generation to zero, as migrations `0005` and `0006` do ([0006_review_fixes.sql:57](../src/glineage/migrations/0006_review_fixes.sql#L57)). The projector then rebuilds every observation with column evidence on startup ([projection.py:392](../src/glineage/projection.py#L392)). The evidence comes only from normalized events, so a rebuild after raw reduction produces the same evidence. The schema and attribute checks are evaluated at report time from the projection and the registry at the report's checkpoint, as the existing checks are.
 
 The rebuild runs in one transaction when the upgraded service first projects. Step 7 measures how long it takes on the reference workload. The guide will state that time, and it will say to take the usual backup first.
 
@@ -187,7 +187,18 @@ Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are don
     - A range's candidates are the covered versions that define the joined dataset. A mapped dataset that no covered version defines gives `dataset_not_joined`, which names it.
     - An ambiguous derived join in any covered version makes the reference `join_ambiguous`, because the data might match that version. A mapping resolves the ambiguity.
     - Contracts follow their provider through an alias. If an alias merges two providers that registered the same version, the first registration keeps it, as registration does.
-- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests and [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10. All 509 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
+- **Step 3 is done.** [schema_checks.py](../src/glineage/schema_checks.py) compares each confirmed observation's schema with the contract dataset it joins. A report row lists every check in `schemaChecks`, and a check that drifts raises *Drift*. Reports keep rule version `mvp-draft-4` until step 5.
+- **Choices made in the build of step 3.**
+    - `inputSchemaShowsColumnsRead` arrived in step 3, not step 4, because step 3's tests need a flagged source. It applies only to an input schema. A provider's output schema describes the dataset it wrote.
+    - Only the outermost missing or added structure is listed. An observed field counts as added only where the contract lists the attributes beside it, so a structure the contract leaves undescribed adds nothing.
+    - A property whose presence can't be checked is listed in `presenceUnchecked` with its reason: `fields_not_listed`, `fields_truncated` or `schema_shows_columns_read`.
+    - A missing and an added path that differ only in case are paired in `caseHints`.
+    - A type with nested parentheses or angle brackets, such as `struct<id:int>`, compares as written after lower-casing and collapsing whitespace. Array brackets keep the element's alias, so `int4[]` matches `integer[]`.
+    - Every check carries `contractRef`, the reference as the agreement declares it without its mappings, so an unknown check names the reference it couldn't join. The join's detail, such as both digests, sits beside `reasonCode`.
+    - A schema drift adds the schema's receipt and the contract's registration receipt to the finding's evidence. The finding's reason names schema drift, movement drift or both. A finding from movement alone reads as before.
+    - The index is a new migration, `0010`, because the migration runner refuses a changed migration that a database has already applied.
+- **Registering a contract now changes a report's schema checks.** The M7 report test and `check_m7` now compare findings, which a registration still doesn't change, and `check_m7` asserts the schema check it then shows. The [M7 guide](m7-contracts.md) says so.
+- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10 and [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules. All 535 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
 
 ## Acceptance
 
