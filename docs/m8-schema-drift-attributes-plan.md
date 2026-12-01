@@ -1,6 +1,6 @@
 # M8 · Schema drift and out-of-scope attributes · Plan
 
-**Status** In progress. Step 1 of 7 is done · 1 December 2026
+**Status** In progress. Steps 1 and 2 of 7 are done · 1 December 2026
 
 M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
 
@@ -181,7 +181,13 @@ Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are don
     - A push whose lineage lists no output field records `lineageOmitsDataset`.
     - An observation that groups several transit paths combines them. It lists every attribute any path traced, and sets a flag when any path does. A path with no lineage leaves the evidence incomplete.
     - Transit pairing and column evidence read the same parse of the `columnLineage` facet, so they can't disagree about what it says.
-- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests. All 499 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
+- **Step 2 is done.** [contract_join.py](../src/glineage/contract_join.py) joins an observation's dataset for each contract reference on its covering revision. It reads registered versions from the projection at the report's checkpoint. It returns the versions to check, highest first, each with its contract dataset and how it joined, or one of the four [unknown reasons](#joining-an-observation-to-a-contract). Reports don't show joins yet. Step 3's schema checks carry them.
+- **Choices made in the build of step 2.**
+    - Under a range, a declared digest selects the covered version with that document. When no covered version has it, the result is `contract_digest_mismatch`, which lists each covered version's digest.
+    - A range's candidates are the covered versions that define the joined dataset. A mapped dataset that no covered version defines gives `dataset_not_joined`, which names it.
+    - An ambiguous derived join in any covered version makes the reference `join_ambiguous`, because the data might match that version. A mapping resolves the ambiguity.
+    - Contracts follow their provider through an alias. If an alias merges two providers that registered the same version, the first registration keeps it, as registration does.
+- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests and [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10. All 509 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
 
 ## Acceptance
 
