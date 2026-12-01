@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "commandId": "pilot-orders-reporting-propose-v1",
+  "kind": "propose_agreement",
+  "data": {
+    "agreementId": "pilot-orders-reporting",
+    "revisionId": "v1",
+    "providerId": "store://pilot-warehouse",
+    "consumerId": "app://pilot-reporting",
+    "purpose": "Daily order reporting",
+    "selectors": [{"namespace": "postgresql://warehouse.example.com:5432", "name": "analytics.public.orders"}],
+    "permittedAttributes": ["order_id", "total", "ordered_at"],
+    "validFrom": "2026-11-01T00:00:00Z",
+    "contractRefs": [{
+      "type": "ODCS", "id": "pilot-orders", "version": "1.0.0",
+      "datasets": [{"contractDataset": "orders", "namespace": "postgresql://warehouse.example.com:5432",
+                    "name": "analytics.public.orders"}]
+    }]
+  }
+}

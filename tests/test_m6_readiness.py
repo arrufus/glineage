@@ -1,7 +1,7 @@
 """M6 pilot readiness: the low-severity M5 review findings L1 to L9 and the transit path bound."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import importlib
 import json
@@ -9,11 +9,18 @@ import re
 import sys
 from uuid import uuid4
 
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+import jwt
+from jwt.algorithms import RSAAlgorithm
 import pytest
 
 from conftest import CONFORMANCE, ROOT
 from glineage import api, transit
+from glineage.agreements import AGREEMENT_MODELS
+from glineage.classification import CLASSIFICATION_MODELS
+from glineage.contract_adapters.odcs import OdcsAdapter
+from glineage.contract_registry import CONTRACT_MODELS
 from glineage.auth import PERMISSIONS, Actor, AuthConfig, Authenticator
 from glineage.contracts import (
     FACET_SCHEMA_URL, FACET_SCHEMAS, FACET_VERSIONS, SCHEMAS, ContractError, validate_facet, validate_run_event,
@@ -365,10 +372,12 @@ def _tool(name):
 
 
 @integration
-def test_pilot_check_reads_a_service_and_flags_premature_attestation(empty_schema):
+def test_pilot_check_reads_a_service_and_flags_premature_attestation(empty_schema, tmp_path):
     auth = authentication({"monitor": {"permissions": ["coverage:write"], "sourceId": "airflow-fixture"},
                            "operations": {"permissions": ["operator:read"]}})
-    harness = Harness(empty_schema, auth)
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "ui" / "index.html").write_text("<!doctype html><title>GLineage</title>")
+    harness = Harness(empty_schema, auth, interface_root=tmp_path / "ui")
     check_pilot = _tool("check_pilot")
     tokens = {role: f"m1-disposable-test-credential-{actor}"
               for role, actor in (("operator", "operations"), ("reader", "reader"), ("producer", "producer"))}
@@ -379,13 +388,20 @@ def test_pilot_check_reads_a_service_and_flags_premature_attestation(empty_schem
         scope(harness)
         record(harness, "checkpoint", interval=("07:00", "11:00"), at="11:04")
         harness.advance()
-        results = {item["check"]: item for item in check_pilot.run_checks(client, tokens, ["share", "absent"])}
+        results = {item["check"]: item for item in check_pilot.run_checks(
+            client, tokens, ["share", "absent"], ["https://login.pilot.example"])}
         # The test harness runs projection by hand, so the projector reports itself disabled.
         assert results.pop("projector")["detail"]["state"] == "disabled"
         assert not results.pop("scope absent registered")["passed"]
+        # This service trusts no provider for people and has set no classification list.
+        assert not results.pop("sign-in offers https://login.pilot.example")["passed"]
+        assert results.pop("classification list set")["detail"] == "no list, so rows can't rank"
         assert all(item["passed"] for item in results.values()), results
         assert {"schema /spec/facets/0-1-0/GLineageFacets.json", "schema /spec/facets/0-2-0/GLineageFacets.json",
-                "reader grants", "producer cannot read the graph", "scope share attests after durable receipts"} <= results.keys()
+                "reader grants", "producer cannot read the graph", "scope share attests after durable receipts",
+                "interface served with its policy", "no local sign-in", "cited contracts registered",
+                "contract check coverage"} <= results.keys()
+        assert results["contract check coverage"]["detail"]["edgesWithContractChecks"] == 0
 
         clock(harness, "11:35")
         ingest(harness, event("07:15", inputs=[data(CUSTOMER)]))
@@ -474,12 +490,40 @@ def test_token_issuer_mints_tokens_its_auth_file_accepts_and_rotation_revokes_th
 
 def test_pilot_registration_templates_are_valid_and_consistent():
     pilot = ROOT / "examples" / "pilot"
-    commands = {}
-    for path in sorted(pilot.glob("0*.json")):
+    models = {**REGISTRY_MODELS, **AGREEMENT_MODELS, **CONTRACT_MODELS, **CLASSIFICATION_MODELS}
+    commands, endpoints = {}, []
+    for path in sorted([*pilot.glob("0*.json"), *pilot.glob("1*.json")]):
         document = json.loads(path.read_text(encoding="utf-8"))
+        if document["kind"] == "register_contract":
+            # The CLI adds the document and its media type from --document, as the runbook registers it.
+            document["data"].update(mediaType="application/yaml",
+                                    document=pilot.joinpath("orders-contract.odcs.yaml").read_text(encoding="utf-8"))
         RegistryCommand.model_validate(document)
-        commands[document["kind"]] = REGISTRY_MODELS[document["kind"]].model_validate(document["data"])
-    assert list(commands) == ["register_endpoint", "register_mapping", "register_source", "register_scope"]
+        commands[document["kind"]] = models[document["kind"]].model_validate(document["data"])
+        if document["kind"] == "register_endpoint":
+            endpoints.append(commands["register_endpoint"])
+    assert list(commands) == ["register_endpoint", "register_mapping", "register_source", "register_scope", "register_contract",
+                              "set_classification_scale", "propose_agreement", "activate_agreement"]
+    # M11: the agreement cites the registered contract, maps a dataset it defines, and permits attributes it lists.
+    provider, consumer = endpoints
+    proposal, contract = commands["propose_agreement"], commands["register_contract"]
+    assert (proposal.providerId, proposal.consumerId, contract.providerId) == (provider.endpointId, consumer.endpointId,
+                                                                               provider.endpointId)
+    assert provider.partyId == _tool("token_issuer").PROVIDER_PARTY
+    reference, = proposal.contractRefs
+    assert (reference.type, reference.id, reference.version) == (contract.type, contract.id, contract.version)
+    parsed = OdcsAdapter().parse(pilot.joinpath("orders-contract.odcs.yaml").read_bytes(), "application/yaml")
+    (contract_dataset, properties), = [(item.name, {"".join(part.path) for part in item.properties}) for item in parsed.datasets]
+    mapping, = reference.datasets
+    assert mapping.contractDataset == contract_dataset and set(proposal.permittedAttributes) < properties
+    activation = commands["activate_agreement"]
+    assert (activation.agreementId, activation.revisionId) == (proposal.agreementId, proposal.revisionId)
+    groups = json.loads(pilot.joinpath("people-groups.json").read_text(encoding="utf-8"))
+    realm = json.loads(pilot.joinpath("keycloak-realm.json").read_text(encoding="utf-8"))
+    assert {group["name"] for group in realm["groups"]} == set(groups)
+    assert {group for user in realm["users"] for group in user["groups"]} == set(groups)
+    AuthConfig.model_validate({"mode": "jwt", "issuers": [{"issuer": "https://people.example", "audience": "glineage",
+                                                           "jwks": {"keys": []}, "groupClaim": "groups", "groups": groups}]})
     source, monitored = commands["register_source"], commands["register_scope"]
     example = json.loads(ROOT.joinpath("examples/pilot-auth.example.json").read_text(encoding="utf-8"))
     assert {grant.get("sourceId") for grant in example["principals"].values()} - {None} == {source.sourceId}
@@ -490,3 +534,88 @@ def test_pilot_registration_templates_are_valid_and_consistent():
         event = json.loads(pilot.joinpath(name).read_text(encoding="utf-8"))
         validate_run_event(event)
         assert [event["job"]["namespace"]] == [item.namespace for item in source.jobScopes]
+        assert [(item["namespace"], item["name"]) for item in event["inputs"]] == [
+            (selector.namespace, selector.name) for selector in proposal.selectors]
+
+
+def test_token_issuer_adds_a_provider_for_people_and_keeps_minting(tmp_path, monkeypatch):
+    """M11 step 3: the pilot's auth file trusts a provider that signs people in, beside the pilot's own issuer."""
+    issuer = _tool("token_issuer")
+    people = "http://127.0.0.1:8080/realms/glineage-pilot"
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwks = {"keys": [{**RSAAlgorithm.to_jwk(key.public_key(), as_dict=True), "kid": "people-1", "use": "sig", "alg": "RS256"}]}
+    documents = {f"{people}/.well-known/openid-configuration": {"issuer": people, "jwks_uri": f"{people}/certs"},
+                 f"{people}/certs": jwks}
+    monkeypatch.setattr(issuer, "_fetch", lambda url: documents[url])
+
+    def authenticator():
+        return Authenticator(AuthConfig.model_validate_json((tmp_path / "auth.json").read_bytes()))
+
+    issuer.init(tmp_path, "https://issuer.pilot.example", "glineage-pilot")
+    issuer.add_people(tmp_path, people, "glineage", "glineage-ui", "Pilot sign-in",
+                      ROOT / "examples" / "pilot" / "people-groups.json")
+    config = json.loads((tmp_path / "auth.json").read_text(encoding="utf-8"))
+    assert [entry["issuer"] for entry in config["issuers"]] == ["https://issuer.pilot.example", people]
+    assert "principals" not in config and "issuer" not in config
+    verifier = authenticator()
+    assert verifier.authenticate(f"Bearer {issuer.token(tmp_path, 'pilot-producer', 1)[0]}").source_id == "pilot-source"
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=5)
+    person = jwt.encode({"iss": people, "aud": "glineage", "sub": "a-person", "exp": expiry,
+                         "groups": ["glineage-report-issuers"]}, key, algorithm="RS256", headers={"kid": "people-1"})
+    assert verifier.authenticate(f"Bearer {person}").permissions == {"graph:read", "report:issue"}
+    assert verifier.browser_sign_in == [{"issuer": people, "label": "Pilot sign-in", "clientId": "glineage-ui",
+                                         "scope": "openid", "parameters": {}}]
+
+    # Rotation and a second run both keep the other issuer as it was.
+    earlier = f"Bearer {issuer.token(tmp_path, 'pilot-reader', 1)[0]}"
+    issuer.rotate(tmp_path)
+    issuer.add_people(tmp_path, people, "glineage", "glineage-ui", "Pilot sign-in",
+                      ROOT / "examples" / "pilot" / "people-groups.json")
+    rotated = authenticator()
+    assert len(json.loads((tmp_path / "auth.json").read_text(encoding="utf-8"))["issuers"]) == 2
+    with pytest.raises(ServiceError):
+        rotated.authenticate(earlier)
+    assert rotated.authenticate(f"Bearer {issuer.token(tmp_path, 'pilot-reader', 1)[0]}").subject == "pilot-reader"
+    assert rotated.authenticate(f"Bearer {person}").subject == "a-person"
+    documents[f"{people}/.well-known/openid-configuration"] = {"issuer": "http://elsewhere", "jwks_uri": f"{people}/certs"}
+    with pytest.raises(issuer.IssuerError, match="calls itself"):
+        issuer.add_people(tmp_path, people, "glineage", "glineage-ui", "Pilot sign-in",
+                          ROOT / "examples" / "pilot" / "people-groups.json")
+
+
+def test_pilot_check_names_unregistered_contracts_and_counts_evaluated_checks():
+    """M11 step 3: the contract checks read a report preview."""
+    check_pilot = _tool("check_pilot")
+    agreement = {"agreementId": "orders", "revisionId": "v1", "activationReceiptId": str(uuid4())}
+    report = {"classificationScale": {"labels": ["public", "internal"]}, "rows": [
+        {"schemaChecks": [{"status": "unknown", "reasonCode": "contract_not_registered", "agreement": agreement,
+                           "contractRef": {"type": "ODCS", "id": "orders", "version": "1.0.0"}}]},
+        {"schemaChecks": [{"status": "drift", "agreement": agreement, "contractRef": {"type": "ODCS", "id": "crm"}}],
+         "attributeChecks": [{"status": "unknown", "reasonCode": "no_column_evidence", "agreement": agreement}]},
+        {},
+    ]}
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return report
+
+    class Client:
+        def post(self, path, headers, json):
+            assert (path, json) == ("/api/v1/reports/preview", {"environment": "pilot"})
+            return Response()
+
+    results = []
+
+    def check(name, passed, detail):
+        results.append((name, passed, detail))
+        return passed
+
+    check_pilot._contract_checks(check, Client(), "t", "pilot")
+    found = {name: (passed, detail) for name, passed, detail in results}
+    assert found["classification list set"] == (True, ["public", "internal"])
+    assert found["cited contracts registered"] == (False, ["ODCS orders"])
+    assert found["contract check coverage"] == (True, {"edgesWithContractChecks": 2, "schemaEvaluated": 1,
+                                                       "attributesEvaluated": 0,
+                                                       "unknown": ["contract_not_registered", "no_column_evidence"]})

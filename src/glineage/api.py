@@ -429,6 +429,8 @@ def create_app(
                   "developmentSignIn": auth.mode == "development"}
         if actor.source_id is not None:
             result["sourceId"] = actor.source_id
+        if actor.name is not None:
+            result["name"] = actor.name
         return result
 
     @app.get("/api/v1/reports")

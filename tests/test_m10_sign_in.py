@@ -71,6 +71,16 @@ def test_a_token_is_checked_against_the_issuer_it_names():
     assert refused(auth, token(issuer="https://elsewhere.example", sub="alice")) == (401, "invalid_credentials")
 
 
+def test_a_person_is_named_by_their_token_and_a_machine_by_its_subject():
+    auth = authenticator()
+    named = actor(auth, token(sub="7f3c1e9a-opaque", groups=["readers"], name="Alice Example", preferred_username="alice"))
+    assert (named.subject, named.name) == ("7f3c1e9a-opaque", "Alice Example")
+    assert actor(auth, token(sub="bob", groups=["readers"], preferred_username="bob.k")).name == "bob.k"
+    assert actor(auth, token(sub="dana", groups=["readers"], name=7)).name is None
+    machine = actor(auth, token(BETA_KEY, "beta-1", BETA, "glineage-machines", sub="pilot-producer"))
+    assert machine.name is None
+
+
 def test_subjects_belong_to_their_issuer():
     # The people issuer can't grant itself a machine client's grants by naming its subject.
     assert refused(authenticator(), token(sub="pilot-producer")) == (403, "forbidden")

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "commandId": "pilot-orders-reporting-activate-v1",
+  "kind": "activate_agreement",
+  "data": {"agreementId": "pilot-orders-reporting", "revisionId": "v1", "effectiveAt": "2026-11-01T00:00:00Z"}
+}

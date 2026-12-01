@@ -6,6 +6,10 @@ GLineage verifies RS256 tokens from one issuer against the public keys in its au
   token DIR S   Print a signed token for subject S. The expiry goes to standard error.
   rotate DIR    Replace the signing key and the key in the auth file. Every earlier token stops working once the
                 service restarts with the new auth file.
+  add-people DIR ISSUER
+                Trust an OpenID Connect provider that signs people in to the browser interface, with grants from
+                their groups. The auth file moves to its issuers form, and this issuer keeps its own principals.
+                Run it again to refresh the provider's keys or groups.
 
 Anyone who can read DIR/signing-key.pem can mint a token for any role. Keep DIR on the machine where you mint tokens,
 outside the repository and any synced folder, and copy only DIR/auth.json to the service host.
@@ -13,6 +17,7 @@ outside the repository and any synced folder, and copy only DIR/auth.json to the
 
 import argparse
 from datetime import datetime, timedelta, timezone
+from urllib.request import urlopen
 from hashlib import sha256
 import json
 import os
@@ -85,12 +90,57 @@ def init(directory, issuer=REHEARSAL_ISSUER, audience=REHEARSAL_AUDIENCE, provid
     return auth_file
 
 
+def _own(config, signing_key=None):
+    """The part of an auth file that describes this issuer: the file itself in the single-issuer form, or the entry in
+    the issuers form that trusts this issuer's key."""
+    if "issuers" not in config:
+        return config
+    if signing_key is not None and signing_key.exists():
+        private = serialization.load_pem_private_key(signing_key.read_bytes(), password=None)
+        kid = _key_id(private.public_key())
+        for entry in config["issuers"]:
+            if kid in {key.get("kid") for key in entry["jwks"]["keys"]}:
+                return entry
+    return config["issuers"][0]
+
+
 def rotate(directory):
     signing_key, auth_file = _paths(directory)
     if not auth_file.exists():
         raise IssuerError(f"{auth_file} does not exist. Run init first")
     config = json.loads(auth_file.read_text(encoding="utf-8"))
-    config["jwks"] = {"keys": [_new_key(signing_key)]}
+    _own(config, signing_key)["jwks"] = {"keys": [_new_key(signing_key)]}
+    _write_auth(auth_file, config)
+    return auth_file
+
+
+def _fetch(url):
+    with urlopen(url, timeout=15) as response:  # noqa: S310 - an operator-supplied https or loopback address
+        return json.loads(response.read())
+
+
+def add_people(directory, issuer, audience, client_id, label, groups_file, group_claim="groups", scope="openid",
+               parameters=None):
+    """Trust a provider that signs people in, with group grants from groups_file, and offer it on the sign-in page."""
+    signing_key, auth_file = _paths(directory)
+    if not auth_file.exists():
+        raise IssuerError(f"{auth_file} does not exist. Run init first")
+    config = json.loads(auth_file.read_text(encoding="utf-8"))
+    if "issuers" not in config:
+        own = {key: config.pop(key) for key in ("issuer", "audience", "jwks", "principals")}
+        config["issuers"] = [own]
+    discovery = _fetch(issuer.rstrip("/") + "/.well-known/openid-configuration")
+    if discovery.get("issuer") != issuer:
+        raise IssuerError(f"The provider calls itself {discovery.get('issuer')}, not {issuer}. Give its exact issuer")
+    groups = json.loads(Path(groups_file).read_text(encoding="utf-8"))
+    people = {
+        "issuer": issuer, "audience": audience, "jwks": _fetch(discovery["jwks_uri"]), "principals": {},
+        "groupClaim": group_claim, "groups": groups,
+        "signIn": {"clientId": client_id, "label": label, "scope": scope, "parameters": parameters or {}},
+    }
+    if people["issuer"] == _own(config, signing_key)["issuer"]:
+        raise IssuerError("The provider can't be this token issuer")
+    config["issuers"] = [entry for entry in config["issuers"] if entry["issuer"] != issuer] + [people]
     _write_auth(auth_file, config)
     return auth_file
 
@@ -100,7 +150,7 @@ def token(directory, subject, hours):
     signing_key, auth_file = _paths(directory)
     if not signing_key.exists() or not auth_file.exists():
         raise IssuerError(f"{directory} has no signing key and auth file. Run init first")
-    config = json.loads(auth_file.read_text(encoding="utf-8"))
+    config = _own(json.loads(auth_file.read_text(encoding="utf-8")), signing_key)
     if subject not in config["principals"]:
         raise IssuerError(f"{subject} is not a principal in {auth_file}. Choose one of {', '.join(config['principals'])}")
     private = serialization.load_pem_private_key(signing_key.read_bytes(), password=None)
@@ -135,17 +185,33 @@ def main(argv=None):
     minted.add_argument("directory", type=Path)
     minted.add_argument("subject")
     minted.add_argument("--hours", type=_hours, default=12, help="Token lifetime in hours (default 12)")
+    people = actions.add_parser("add-people", help="Trust a provider that signs people in to the browser interface")
+    people.add_argument("directory", type=Path)
+    people.add_argument("issuer", help="The provider's issuer, exactly as its tokens carry it in iss")
+    people.add_argument("--audience", default="glineage", help="The aud its access tokens carry for GLineage")
+    people.add_argument("--client-id", default="glineage-ui", help="The interface's public client at the provider")
+    people.add_argument("--label", default="Pilot sign-in", help="The sign-in button's label")
+    people.add_argument("--groups", type=Path, default=ROOT / "examples" / "pilot" / "people-groups.json",
+                        help="A JSON file of the grants each group carries")
+    people.add_argument("--group-claim", default="groups", help="The claim that holds a person's groups")
+    people.add_argument("--scope", default="openid", help="The scope the interface asks for")
+    people.add_argument("--parameter", action="append", default=[], metavar="NAME=VALUE",
+                        help="An extra authorization parameter, such as audience=glineage")
     options = parser.parse_args(argv)
     try:
         if options.action == "init":
             print(init(options.directory, options.issuer, options.audience, options.provider_party))
         elif options.action == "rotate":
             print(rotate(options.directory))
+        elif options.action == "add-people":
+            parameters = dict(item.split("=", 1) for item in options.parameter)
+            print(add_people(options.directory, options.issuer, options.audience, options.client_id, options.label,
+                             options.groups, options.group_claim, options.scope, parameters))
         else:
             value, expires = token(options.directory, options.subject, options.hours)
             print(value)
             print(f"Token for {options.subject} expires {expires.isoformat(timespec='seconds')}", file=sys.stderr)
-    except (IssuerError, OSError, ValueError, KeyError) as error:
+    except (IssuerError, OSError, ValueError, KeyError) as error:  # OSError includes an unreachable provider
         print(f"token_issuer: {error}", file=sys.stderr)
         return 1
     return 0

@@ -70,6 +70,8 @@ class Actor:
     permissions: frozenset[str]
     source_id: str | None
     party_ids: frozenset[str] = frozenset()
+    # What a person's token calls them, for display. Subjects from providers are often opaque identifiers.
+    name: str | None = None
 
 
 def _actor(subject, grant):
@@ -112,7 +114,9 @@ class _Issuer:
             return None
         permissions = set(own.permissions if own else ()) | {item for grant in grants for item in grant.permissions}
         parties = set(own.party_ids if own else ()) | {item for grant in grants for item in grant.partyIds}
-        return Actor(subject, frozenset(permissions), own.source_id if own else None, frozenset(parties))
+        name = next((value for value in (claims.get("name"), claims.get("preferred_username"))
+                     if isinstance(value, str) and 0 < len(value) <= 200), None)
+        return Actor(subject, frozenset(permissions), own.source_id if own else None, frozenset(parties), name)
 
 
 class Authenticator:

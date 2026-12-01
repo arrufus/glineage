@@ -1504,6 +1504,11 @@ components:
       required: [subject, permissions, partyIds, developmentSignIn]
       properties:
         subject: { type: string }
+        name:
+          type: string
+          description: >-
+            What the token calls the person, from its name or preferred_username claim, for display. Absent when the
+            token gives neither, as for machine clients.
         permissions:
           type: array
           items: { type: string }

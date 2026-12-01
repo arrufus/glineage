@@ -1,0 +1,37 @@
+# A fictional contract for the pilot rehearsal: the warehouse's orders table, which the reporting job reads.
+# The agreement in 09-proposal.json maps its dataset to the name the source reports, because the source writes
+# postgresql:// where the contract's postgres server derives postgres://.
+apiVersion: v3.2.0
+kind: DataContract
+id: pilot-orders
+version: 1.0.0
+status: active
+name: Warehouse orders
+servers:
+  - server: warehouse
+    type: postgres
+    host: warehouse.example.com
+    port: 5432
+    database: analytics
+    schema: public
+schema:
+  - name: orders
+    physicalName: orders
+    physicalType: table
+    description: One row for each order.
+    properties:
+      - name: orderId
+        physicalName: order_id
+        physicalType: bigint
+        classification: internal
+      - name: customerEmail
+        physicalName: customer_email
+        physicalType: varchar
+        classification: confidential
+      - name: total
+        physicalName: total
+        physicalType: numeric
+        classification: internal
+      - name: orderedAt
+        physicalName: ordered_at
+        physicalType: timestamp

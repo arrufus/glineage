@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "pilot-orders-contract-1.0.0",
+  "kind": "register_contract",
+  "data": {
+    "providerId": "store://pilot-warehouse",
+    "type": "ODCS",
+    "id": "pilot-orders",
+    "version": "1.0.0"
+  }
+}

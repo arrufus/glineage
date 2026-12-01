@@ -1,6 +1,6 @@
 # M6 · Pilot readiness runbook
 
-**Status** Engineering complete. Pilot decisions, deployment and schema publication are open · 27 November 2026
+**Status** Updated for `0.2.0rc1` in M11: contracts, the classification list and people's sign-in. Pilot decisions, deployment and schema publication are open · 1 December 2026
 
 This runbook takes GLineage from the M6 build to a connected pilot source. Work through the parts in order. Each part says who does it, what must be in place first, the exact commands, and what you should see. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m6--pilot-readiness-and-release-gates) defines the milestone. [What M6 changed](#what-m6-changed) lists the code changes.
 
@@ -155,7 +155,9 @@ To check that the stack itself works, run step 2 on a fresh stack with `--profil
 
 **Who** You. **Needs** Docker, and nothing else listening on port 8000.
 
-This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools/token_issuer.py), the issuer that part 4 sets up for the pilot, with a throwaway key and rehearsal settings. The tool creates a signing key, an auth file that trusts it, and tokens for the six pilot subjects. The registration files in [examples/pilot/](../examples/pilot/) describe a fictional Airflow source that reads warehouse tables. Use a new terminal, so that no variable from a real pilot is set.
+This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools/token_issuer.py), the issuer that part 4 sets up for the pilot, with a throwaway key and rehearsal settings. The tool creates a signing key, an auth file that trusts it, and tokens for the six pilot subjects. The registration files in [examples/pilot/](../examples/pilot/) describe a fictional Airflow source that reads warehouse tables, with a contract and an agreement for the table it reads. People sign in to the browser through a throwaway [Keycloak](https://www.keycloak.org/), as the pilot's self-hosted provider would. Use a new terminal, so that no variable from a real pilot is set.
+
+**Also needs** Port 8080 free for Keycloak, and a browser.
 
 1. Create a throwaway issuer and its auth file.
 
@@ -169,7 +171,7 @@ This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools
 2. Build the image, then start PostgreSQL and the service on a private Docker network.
 
    ```sh
-   docker build -t glineage:0.1.0rc1 .
+   docker build -t glineage:0.2.0rc1 .
    docker network create glineage-rehearsal
    docker run -d --name glineage-rehearsal-db --network glineage-rehearsal \
      -e POSTGRES_DB=glineage -e POSTGRES_USER=glineage -e POSTGRES_PASSWORD=glineage \
@@ -181,7 +183,7 @@ This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools
      -e GLINEAGE_DB_POOL_SIZE=20 \
      -e WEB_CONCURRENCY=4 \
      -v "$PILOT_DIR/auth.json:/etc/glineage/auth.json:ro" \
-     glineage:0.1.0rc1
+     glineage:0.2.0rc1
    until curl -fs http://127.0.0.1:8000/readyz; do sleep 1; done; echo
    ```
 
@@ -196,6 +198,7 @@ This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools
    export GLINEAGE_READER_TOKEN="$(issue pilot-reader)"
    export GLINEAGE_PRODUCER_TOKEN="$(issue pilot-producer)"
    export GLINEAGE_MONITOR_TOKEN="$(issue pilot-monitor)"
+   export GLINEAGE_STEWARD_TOKEN="$(issue pilot-steward)"
    ```
 
    Each command also prints its token's expiry, 12 hours away.
@@ -215,48 +218,79 @@ This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools
 
    Each command prints a line such as `Receipt 544869be-9bcb-48ad-9e3a-acc206e70862 at checkpoint 1`. The ID differs every time, and the checkpoint rises from 1 to 6.
 
-5. Send one run event as the producer, the way Airflow's HTTP transport does.
+5. Register the orders table's contract, the classification list and the agreement, as the provider's steward. The agreement cites the contract and maps its dataset to the name the source reports.
+
+   ```sh
+   export GLINEAGE_TOKEN="$GLINEAGE_STEWARD_TOKEN"
+   uv run --locked glineage contract register examples/pilot/07-contract.json --document examples/pilot/orders-contract.odcs.yaml
+   uv run --locked glineage classification scale set examples/pilot/08-classification-list.json
+   uv run --locked glineage agreement propose examples/pilot/09-proposal.json
+   uv run --locked glineage agreement activate examples/pilot/10-activation.json
+   unset GLINEAGE_TOKEN
+   ```
+
+   Each prints a receipt line, and the checkpoint rises from 7 to 10.
+
+6. Send one run event as the producer, the way Airflow's HTTP transport does.
 
    ```sh
    curl -sS --fail-with-body -H "Authorization: Bearer $GLINEAGE_PRODUCER_TOKEN" -H "Content-Type: application/json" \
      --data-binary @examples/pilot/sample-event.json "$GLINEAGE_URL/api/v1/lineage"; echo
    ```
 
-   It prints a JSON receipt with `"checkpoint":7`.
+   It prints a JSON receipt with `"checkpoint":11`.
 
-6. Attest a complete interval as the monitor.
+7. Attest a complete interval as the monitor.
 
    ```sh
    GLINEAGE_TOKEN="$GLINEAGE_MONITOR_TOKEN" uv run --locked glineage coverage checkpoint examples/pilot/checkpoint.json
    ```
 
-   It prints a receipt line ending in `at checkpoint 8`.
+   It prints a receipt line ending in `at checkpoint 12`.
 
-7. Run the readiness check.
-
-   ```sh
-   uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads
-   ```
-
-   Every line starts with `pass` and the exit status is 0.
-
-8. See the check catch a monitor that attested too early. This event happened inside the interval the monitor has already attested, so its arrival contradicts the checkpoint.
+8. Start Keycloak with the rehearsal's realm, and let GLineage trust it for people. [keycloak-realm.json](../examples/pilot/keycloak-realm.json) defines the interface's client, a group for each role and three throwaway users. `add-people` moves the auth file to its issuers form, keeps the pilot issuer's principals, and adds Keycloak's keys and the group grants in [people-groups.json](../examples/pilot/people-groups.json). The service reads its auth file at startup, so it restarts.
 
    ```sh
-   curl -sS --fail-with-body -H "Authorization: Bearer $GLINEAGE_PRODUCER_TOKEN" -H "Content-Type: application/json" \
-     --data-binary @examples/pilot/late-event.json "$GLINEAGE_URL/api/v1/lineage"; echo
-   uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads
+   docker run -d --name glineage-rehearsal-idp -p 127.0.0.1:8080:8080 \
+     -v "$PWD/examples/pilot/keycloak-realm.json:/opt/keycloak/data/import/glineage-pilot.json:ro" \
+     quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3 \
+     start-dev --import-realm --hostname http://127.0.0.1:8080
+   until curl -fs http://127.0.0.1:8080/realms/glineage-pilot/.well-known/openid-configuration >/dev/null; do sleep 2; done
+   uv run --locked --extra server python tools/token_issuer.py add-people "$PILOT_DIR" http://127.0.0.1:8080/realms/glineage-pilot
+   docker restart glineage-rehearsal
+   until curl -fs http://127.0.0.1:8000/readyz; do sleep 1; done; echo
    ```
 
-   The last line is now `FAIL  scope pilot-warehouse-reads attests after durable receipts` with `"late_delivery": 1`, and the exit status is 1. Projection runs in the background, so if the line still says `pass`, run the check again a few seconds later.
+   Keycloak takes up to a minute to start. `add-people` prints the auth file's path, and the last command prints `{"status":"ready"}`.
 
-9. Remove the rehearsal.
+9. Sign in through the browser. Open `http://127.0.0.1:8000/ui/` and choose **Sign in with Pilot sign-in**. Sign in to Keycloak as `rehearsal-reader` with the password `rehearsal`. The interface shows **Reports**, **Graph**, **Agreements** and **Contracts**. **Contracts** lists `pilot-orders` 1.0.0, and **Agreements** lists `pilot-orders-reporting` as active. Choose **Sign out**. `rehearsal-issuer` also sees **Issue a report**, and `rehearsal-operator` sees only **Operations** and **Diagnostics**.
 
-   ```sh
-   docker rm -f glineage-rehearsal glineage-rehearsal-db
-   docker network rm glineage-rehearsal
-   rm -rf "$PILOT_DIR"
-   ```
+10. Run the readiness check.
+
+    ```sh
+    uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads \
+      --sign-in http://127.0.0.1:8080/realms/glineage-pilot
+    ```
+
+    Every line starts with `pass` and the exit status is 0. The `contract check coverage` line counts the edges whose contract checks had observations in the last seven days, the report's default window. The sample event is older than that, so it counts none. On the pilot, it gives the share of edges where each check had evidence.
+
+11. See the check catch a monitor that attested too early. This event happened inside the interval the monitor has already attested, so its arrival contradicts the checkpoint.
+
+    ```sh
+    curl -sS --fail-with-body -H "Authorization: Bearer $GLINEAGE_PRODUCER_TOKEN" -H "Content-Type: application/json" \
+      --data-binary @examples/pilot/late-event.json "$GLINEAGE_URL/api/v1/lineage"; echo
+    uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads
+    ```
+
+    The last line is now `FAIL  scope pilot-warehouse-reads attests after durable receipts` with `"late_delivery": 1`, and the exit status is 1. Projection runs in the background, so if the line still says `pass`, run the check again a few seconds later.
+
+12. Remove the rehearsal.
+
+    ```sh
+    docker rm -f glineage-rehearsal glineage-rehearsal-db glineage-rehearsal-idp
+    docker network rm glineage-rehearsal
+    rm -rf "$PILOT_DIR"
+    ```
 
 ## Part 4 · Set up the token issuer
 
@@ -340,7 +374,7 @@ Docker runs PostgreSQL and the service on a private network. PostgreSQL publishe
 
    ```sh
    export PILOT_DIR=~/glineage-pilot
-   docker build -t glineage:0.1.0rc1 .
+   docker build -t glineage:0.2.0rc1 .
    docker network create glineage-pilot
    docker volume create glineage-pilot-db
    ```
@@ -367,7 +401,7 @@ Docker runs PostgreSQL and the service on a private network. PostgreSQL publishe
      -e GLINEAGE_DB_POOL_SIZE=20 \
      -e WEB_CONCURRENCY=4 \
      -v "$PILOT_DIR/auth.json:/etc/glineage/auth.json:ro" \
-     glineage:0.1.0rc1
+     glineage:0.2.0rc1
    echo 'export GLINEAGE_URL=http://127.0.0.1:8000' > "$PILOT_DIR/pilot.env"
    ```
 
@@ -389,7 +423,7 @@ Go on to [Check the service](#check-the-service).
 1. Build the image for the host, and push it to a registry the host can pull from. Add `--platform linux/amd64` when this machine and the host differ, such as an Apple silicon laptop and an x86 host.
 
    ```sh
-   docker build -t glineage:0.1.0rc1 .
+   docker build -t glineage:0.2.0rc1 .
    ```
 
 2. Copy `$PILOT_DIR/auth.json` to `/etc/glineage/auth.json` on the host. Copy no other file from `$PILOT_DIR`. On the host, make the file readable by all with `chmod 644 /etc/glineage/auth.json`, because the service runs as another user inside its container.
@@ -419,7 +453,7 @@ Go on to [Check the service](#check-the-service).
    docker run -d --name glineage --restart unless-stopped -p 127.0.0.1:8000:8000 \
      --env-file /etc/glineage/glineage.env \
      -v /etc/glineage/auth.json:/etc/glineage/auth.json:ro \
-     glineage:0.1.0rc1
+     glineage:0.2.0rc1
    ```
 
    Point the TLS endpoint at port 8000. The service speaks plain HTTP, so do not expose port 8000 beyond the host.
@@ -435,6 +469,32 @@ Go on to [Check the service](#check-the-service).
    ```sh
    grep -n '[<>]' "$PILOT_DIR/pilot.env"
    ```
+
+### Sign people in
+
+People sign in to the browser interface through an OpenID Connect provider, which the auth file trusts beside the pilot's token issuer. Use the enterprise provider if its team can register a client for GLineage in time. Otherwise run Keycloak beside the service, as part 3 rehearses. The [M10 guide](m10-browser-interface.md#the-identity-provider) lists what the provider needs.
+
+**With the enterprise provider.** Ask its team for a public client with the authorization code flow and PKCE, with:
+- the redirect URI `https://<GLineage host>/ui/callback`
+- the web origin `https://<GLineage host>`
+- access tokens for the audience `glineage`, with the person's groups in a `groups` claim
+- one group for each role in [people-groups.json](../examples/pilot/people-groups.json), or your own group names in a copy of that file
+
+**With Keycloak.** Run `quay.io/keycloak/keycloak:26.8.2`, pinned by digest as part 3 runs it, in production mode, `start` rather than `start-dev`. It needs its own HTTPS host name and its own PostgreSQL database. Import a copy of [keycloak-realm.json](../examples/pilot/keycloak-realm.json) with three changes:
+- the redirect URI and web origin naming the GLineage host
+- no `users` section
+- the pilot's people added in Keycloak's administration console, each in the groups for their role
+
+Keycloak's [server guide](https://www.keycloak.org/server/configuration-production) covers production mode.
+
+Then add the provider to the auth file and restart the service. The command fetches the provider's signing keys, so run it again whenever the provider rotates them.
+
+```sh
+export PEOPLE_ISSUER="https://<provider host>/realms/glineage-pilot"   # the provider's issuer, exactly as its tokens carry it
+uv run --locked --extra server python tools/token_issuer.py add-people "$PILOT_DIR" "$PEOPLE_ISSUER"
+```
+
+Copy `$PILOT_DIR/auth.json` to the service host again and restart the service. The file now uses the issuers form, and `token` and `rotate` keep working on it. Part 8's check confirms that the sign-in page offers the provider.
 
 ### Check the service
 
@@ -514,7 +574,27 @@ unset GLINEAGE_TOKEN
 
 **Check** Each command prints a line that starts with `Receipt` and ends with `at checkpoint` and a number. To list the registered endpoints, run `GLINEAGE_TOKEN="$GLINEAGE_READER_TOKEN" uv run --locked glineage graph endpoints`.
 
-To change a registration later, edit the file and give it a new `commandId`. Re-sending a changed file with its old `commandId` fails with `409 command_conflict`. Agreements are registered the same way, by the provider steward with `glineage agreement propose` and `glineage agreement activate`. [examples/proposal.json](../examples/proposal.json) and [examples/activation.json](../examples/activation.json) show the files, and the [M2 guide](m2-agreements-reports.md) explains them.
+To change a registration later, edit the file and give it a new `commandId`. Re-sending a changed file with its old `commandId` fails with `409 command_conflict`.
+
+**Contracts, the classification list and agreements.** The provider's steward registers these with a steward token. The rehearsal's files show each one:
+
+| File | Command | Change |
+| --- | --- | --- |
+| `07-contract.json` with `orders-contract.odcs.yaml` | `register_contract` | The provider's ODCS contract document and its `type`, `id` and `version`. Add one pair per contract version. The [M7 guide](m7-contracts.md) explains them. |
+| `08-classification-list.json` | `set_classification_scale` | The pilot's classification labels, lowest first. The [M9 guide](m9-classification-adoption.md#set-the-classification-list) explains it. |
+| `09-proposal.json` | `propose_agreement` | The agreement: its endpoints, selectors, `permittedAttributes` and `contractRefs`. A mapping in `contractRefs` names the contract dataset for each observed dataset, where the contract's servers don't derive the same name. The [M8 guide](m8-contract-checks.md) explains the checks they drive. |
+| `10-activation.json` | `activate_agreement` | The same agreement and revision, and when it takes effect |
+
+```sh
+export GLINEAGE_TOKEN="$(issue pilot-steward)"
+uv run --locked glineage contract register "$PILOT_DIR/commands/07-contract.json" --document "$PILOT_DIR/commands/orders-contract.odcs.yaml"
+uv run --locked glineage classification scale set "$PILOT_DIR/commands/08-classification-list.json"
+uv run --locked glineage agreement propose "$PILOT_DIR/commands/09-proposal.json"
+uv run --locked glineage agreement activate "$PILOT_DIR/commands/10-activation.json"
+unset GLINEAGE_TOKEN
+```
+
+Register a contract before the agreement that cites it, so the mapping's contract dataset is checked when the agreement is proposed. The [M2 guide](m2-agreements-reports.md) explains agreements.
 
 ## Part 7 · Connect the producer and the monitor
 
@@ -586,10 +666,11 @@ The first line mints a 12-hour producer token for the check, separate from Airfl
 
 ```sh
 export GLINEAGE_PRODUCER_TOKEN="$(issue pilot-producer)"
-uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads --results "$PILOT_DIR/pilot-check.json"
+uv run --locked python tools/check_pilot.py --scope pilot-warehouse-reads --sign-in "$PEOPLE_ISSUER" \
+  --results "$PILOT_DIR/pilot-check.json"
 ```
 
-Repeat `--scope` for each registered scope. The check only reads. It needs `GLINEAGE_OPERATOR_TOKEN`. When `GLINEAGE_READER_TOKEN` and `GLINEAGE_PRODUCER_TOKEN` are set, it also checks that each role is limited to its grants. It prints one line per check and exits 0 only when every line starts with `pass`.
+Repeat `--scope` for each registered scope. `PEOPLE_ISSUER` is the provider that signs people in, from [Sign people in](#sign-people-in). The check only reads. It needs `GLINEAGE_OPERATOR_TOKEN`. When `GLINEAGE_READER_TOKEN` and `GLINEAGE_PRODUCER_TOKEN` are set, it also checks that each role is limited to its grants. With the reader token, it previews a report and checks the contract work. It prints one line per check and exits 0 only when every line starts with `pass`.
 
 | Check | A failure means |
 | --- | --- |
@@ -600,6 +681,12 @@ Repeat `--scope` for each registered scope. The check only reads. It needs `GLIN
 | `projector` | Projection is not running. `lastError` gives the reason. |
 | `reader grants`, `producer cannot read the graph` | A role holds more permissions than it should. Correct `principals` in the auth file and restart. |
 | `scope … registered` | A scope from `--scope` is missing. Repeat part 6. |
+| `interface served with its policy` | `/ui/` isn't served with its Content Security Policy. Check that the image was built from this checkout. |
+| `no local sign-in` | The service runs with development tokens. Remove `GLINEAGE_ENABLE_DEV_TOKENS` and restart. |
+| `sign-in offers …` | The auth file doesn't offer people's provider. Run `add-people` again, as [Sign people in](#sign-people-in) shows, and restart. |
+| `classification list set` | No classification list is set, so rows can't rank by classification. Set it as part 6 shows. |
+| `cited contracts registered` | An agreement cites a contract that isn't registered. The detail names it. Register it as part 6 shows. |
+| `contract check coverage` | Never fails. It counts the edges whose schema and attribute checks had evidence, and names the reasons where they hadn't, such as `no_column_evidence`. Few evaluated edges mean the pilot source sends too little schema or column evidence. |
 | `scope … attests after durable receipts` | A delivery arrived after the monitor attested its interval, so the monitor attested too early. Fix the monitor, then repair the invalidation as the [M4 guide](m4-coverage.md) describes. A repair does not clear this check: it reports whether the monitor ever attested early, so it keeps failing for that scope. |
 
 Run the check once after part 7, then daily through the pilot. A pass on every day of the pilot confirms that the monitor attests only after durable receipts.

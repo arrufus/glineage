@@ -1,0 +1,5 @@
+{
+  "glineage-readers": {"permissions": ["graph:read"]},
+  "glineage-report-issuers": {"permissions": ["graph:read", "report:issue"]},
+  "glineage-operators": {"permissions": ["operator:read", "diagnostics:read"]}
+}

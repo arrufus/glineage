@@ -223,7 +223,7 @@ function Shell({ session, path, navigate, onSignOut }: {
           </nav>
         )}
         <p className="who">
-          Signed in as <strong>{session.subject}</strong>{" "}
+          Signed in as <strong>{session.name ?? session.subject}</strong>{" "}
           <button type="button" onClick={onSignOut}>Sign out</button>
         </p>
       </header>

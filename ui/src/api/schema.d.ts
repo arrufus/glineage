@@ -1003,6 +1003,8 @@ export interface components {
         };
         Session: {
             subject: string;
+            /** @description What the token calls the person, from its name or preferred_username claim, for display. Absent when the token gives neither, as for machine clients. */
+            name?: string;
             permissions: string[];
             partyIds: string[];
             sourceId?: string;

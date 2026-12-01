@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "commandId": "pilot-classification-list",
+  "kind": "set_classification_scale",
+  "data": {"labels": ["public", "internal", "confidential", "restricted"], "reason": "The pilot's governance policy"}
+}

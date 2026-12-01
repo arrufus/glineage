@@ -1,0 +1,62 @@
+{
+  "realm": "glineage-pilot",
+  "displayName": "GLineage pilot rehearsal",
+  "enabled": true,
+  "sslRequired": "external",
+  "accessTokenLifespan": 900,
+  "groups": [
+    {"name": "glineage-readers"},
+    {"name": "glineage-report-issuers"},
+    {"name": "glineage-operators"}
+  ],
+  "clients": [
+    {
+      "clientId": "glineage-ui",
+      "name": "GLineage",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:8000/ui/callback"],
+      "webOrigins": ["http://127.0.0.1:8000"],
+      "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://127.0.0.1:8000/ui/"},
+      "protocolMappers": [
+        {
+          "name": "GLineage audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.custom.audience": "glineage", "access.token.claim": "true", "id.token.claim": "false"}
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {"claim.name": "groups", "full.path": "false", "access.token.claim": "true", "id.token.claim": "false",
+                     "userinfo.token.claim": "false"}
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "rehearsal-reader", "enabled": true, "emailVerified": true,
+      "firstName": "Rehearsal", "lastName": "Reader", "email": "reader@rehearsal.invalid",
+      "credentials": [{"type": "password", "value": "rehearsal", "temporary": false}],
+      "groups": ["glineage-readers"]
+    },
+    {
+      "username": "rehearsal-issuer", "enabled": true, "emailVerified": true,
+      "firstName": "Rehearsal", "lastName": "Issuer", "email": "issuer@rehearsal.invalid",
+      "credentials": [{"type": "password", "value": "rehearsal", "temporary": false}],
+      "groups": ["glineage-report-issuers"]
+    },
+    {
+      "username": "rehearsal-operator", "enabled": true, "emailVerified": true,
+      "firstName": "Rehearsal", "lastName": "Operator", "email": "operator@rehearsal.invalid",
+      "credentials": [{"type": "password", "value": "rehearsal", "temporary": false}],
+      "groups": ["glineage-operators"]
+    }
+  ]
+}
