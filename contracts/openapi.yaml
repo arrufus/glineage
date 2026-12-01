@@ -327,6 +327,28 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/classifications:
+    get:
+      operationId: readClassification
+      x-permission: graph:read
+      description: >-
+        One dataset's classification at the checkpoint, with the contracts that describe it, every override recorded
+        for it, and the classification list. Contracts count only from the dataset's provider, which follows aliases.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { in: query, name: providerId, required: true, schema: { type: string, minLength: 1 } }
+        - { in: query, name: namespace, required: true, schema: { type: string, maxLength: 2048 } }
+        - { in: query, name: name, required: true, schema: { type: string, minLength: 1, maxLength: 2048 } }
+      responses:
+        '200':
+          description: The classification and its sources, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassificationRead' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/operator/contract-documents:
     get:
       operationId: readContractDocument
@@ -711,6 +733,80 @@ components:
             - { $ref: '#/components/schemas/ClassificationLabel' }
             - { type: 'null' }
         reason: { type: string, minLength: 1, maxLength: 4096 }
+    ClassificationProvenance:
+      type: object
+      required: [receiptId, checkpoint, receivedAt, subject, reason]
+      properties:
+        receiptId: { type: string, format: uuid }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        receivedAt: { type: string, format: date-time }
+        subject: { type: string, description: The principal that sent the command. }
+        reason: { type: string }
+    ClassificationOverride:
+      allOf:
+        - { $ref: '#/components/schemas/ClassificationProvenance' }
+        - type: object
+          required: [classification]
+          properties:
+            classification:
+              description: The label the override set, or null where it cleared the override.
+              type: [string, 'null']
+    Classification:
+      description: >-
+        A dataset's classification at a checkpoint. An override comes first. Otherwise the label is the highest-ranked
+        one among the provider's contracts that describe the dataset, each at its newest version that does. A
+        contract dataset's label is the highest-ranked label among its properties.
+      type: object
+      required: [rank, source]
+      properties:
+        label: { type: string, description: Absent when the dataset is unclassified. }
+        rank:
+          type: integer
+          minimum: 0
+          description: >-
+            The label's position on the classification list, counting from 1. A label off the list ranks one above
+            the list. An unclassified dataset ranks 0.
+        onList: { type: boolean }
+        source: { enum: [override, contract, none] }
+        override: { $ref: '#/components/schemas/ClassificationOverride' }
+        contracts:
+          type: array
+          items:
+            type: object
+            required: [type, id, version, receiptId, dataset, join]
+            properties:
+              type: { type: string }
+              id: { type: string }
+              version: { type: string }
+              receiptId: { type: string, format: uuid }
+              dataset: { type: string }
+              join: { enum: [mapping, derived] }
+              label: { type: string, description: Absent when no property of the contract dataset is classified. }
+              properties:
+                description: The properties that carry the label.
+                type: array
+                items: { $ref: '#/components/schemas/AttributePath' }
+    ClassificationRead:
+      type: object
+      required: [checkpoint, providerId, dataset, classification, overrides]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        providerId: { type: string }
+        dataset: { $ref: '#/components/schemas/Dataset' }
+        classification: { $ref: '#/components/schemas/Classification' }
+        overrides:
+          description: Every override and clearing recorded for the dataset by the checkpoint, oldest first.
+          type: array
+          items: { $ref: '#/components/schemas/ClassificationOverride' }
+        scale:
+          allOf:
+            - { $ref: '#/components/schemas/ClassificationProvenance' }
+            - type: object
+              required: [labels]
+              properties:
+                labels:
+                  type: array
+                  items: { type: string }
     AgreementProposal:
       type: object
       required: [agreementId, revisionId, providerId, consumerId, purpose, selectors, validFrom]

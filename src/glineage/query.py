@@ -5,7 +5,9 @@ import binascii
 from contextlib import contextmanager
 import json
 
-from .agreements import contract_key, load_revisions
+from .agreements import contract_key, load_revisions, project_revision
+from .aliases import canonical, load_aliases
+from .classification import load_classification_resolver
 from .contracts import ContractError, parse_json_document
 from .evidence import encode_json
 from .models import Instant, ServiceError, stable_key
@@ -152,6 +154,24 @@ def _receipt(receipt_id, position, received_at):
 def _contract_identity(row):
     return {"providerId": row["provider_id"], "type": row["contract_type"], "id": row["contract_id"],
             "version": row["contract_version"], "mediaType": row["media_type"], "digest": row["digest"]}
+
+
+def read_classification(store, provider, namespace, name, minimum=None):
+    """A dataset's classification at the checkpoint, its sources, every override recorded for it, and the list."""
+    with _snapshot(store, minimum) as (cursor, checkpoint):
+        aliases = load_aliases(cursor, checkpoint)
+        revisions = [project_revision(revision, aliases) for revision in load_revisions(cursor, checkpoint)]
+        resolver = load_classification_resolver(cursor, checkpoint, aliases, revisions)
+    provider = canonical(provider, aliases)
+    result = {
+        "checkpoint": checkpoint, "providerId": provider, "dataset": {"namespace": namespace, "name": name},
+        "classification": resolver.resolve(provider, namespace, name),
+        "overrides": [{"classification": item.data.get("classification"), **item.provenance()}
+                      for item in resolver.registry.history.get((namespace, name), [])],
+    }
+    if scale := resolver.scale():
+        result["scale"] = scale
+    return result
 
 
 def list_contracts(store, filters, minimum=None, after=None):

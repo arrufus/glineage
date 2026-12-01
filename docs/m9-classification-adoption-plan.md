@@ -1,6 +1,6 @@
 # M9 · Classification and contract adoption · Plan
 
-**Status** In progress. Step 1 of 7 is done · 1 December 2026
+**Status** In progress. Steps 1 and 2 of 7 are done · 1 December 2026
 
 M9 gives every dataset in a report a classification that GLineage can rank by, and shows which consumers have adopted which contract version. The classification comes from the contract, through its adapter, unless the registry overrides it. A classification on an event is a claim that GLineage records and checks. It never changes the classification. Reports list the most sensitive flows first, so the first list a steward reads is short. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) defines the milestone, and its exit is:
 
@@ -150,7 +150,18 @@ Step 1 comes first, and step 2 follows it. Step 5 depends on nothing in steps 1 
     - A dataset override's receipt names the dataset as its `resourceId`. A list's receipt names none.
     - A label is 1 to 512 characters and must contain a character other than whitespace. A reason is 1 to 4,096 characters.
     - `check_m8` checked that `0009` and `0010` were the last migrations applied. It now checks that they were applied, so later migrations don't break it.
-- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 15 tests. All 574 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
+- **A fix to step 1.** The projector refuses ledger kinds it doesn't know, and step 1 didn't add the two new ones, so the first classification command stopped projection. Step 1's tests never advanced projection, so they missed it. The projector now passes over both commands, which change no projected record, and a test advances projection and rebuilds after them.
+- **Step 2 is done.** [classification.py](../src/glineage/classification.py) resolves a dataset's classification at a checkpoint: its override, or else the highest-ranked label among its provider's contracts. `/api/v1/classifications` reads one dataset's classification with its sources, every override recorded for it, and the list. OpenAPI documents the read. Reports don't show classification yet. Step 4 adds it.
+- **Choices made in the build of step 2.**
+    - Contracts count only from the dataset's provider, following aliases. Any party can register a contract for its own endpoint, so another party's contract that derives the same identity doesn't classify the dataset.
+    - A mapping counts once its revision is activated. Either party may propose an agreement, but only the provider's party activates it. A mapping applies only to the versions its reference covers, as in M8's join.
+    - Each contract counts at its newest version that describes the dataset. A newer version that drops the dataset doesn't take away the classification an older one gives.
+    - Versions order by Semantic Versioning precedence when every registered version of the contract is one, and otherwise by registration.
+    - Where labels tie on rank, the first source wins, ordered by contract type, ID and dataset name, so the result doesn't depend on registration order. Within a contract dataset, the first property with the highest rank gives the label.
+    - The read needs `providerId`, because contracts belong to a provider. Overrides are keyed by dataset alone.
+    - A classification lists every contract dataset that describes the dataset, including those with no classified property.
+    - The read's OpenAPI arrives with the read rather than in step 6, so tests validate its documents now.
+- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests and [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9. All 584 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
 
 ## Acceptance
 

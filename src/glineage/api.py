@@ -30,7 +30,8 @@ from .models import (
 from .operations import ready, status
 from .projection import Projector, ProjectorHealth, rebuild_projection, verify_projection_settings
 from .query import (
-    ProjectionPending, graph_page, list_contracts, read_agreement, read_contract_document, read_diagnostic, read_evidence,
+    ProjectionPending, graph_page, list_contracts, read_agreement, read_classification, read_contract_document, read_diagnostic,
+    read_evidence,
 )
 from .reconciliation import preview
 from .report_history import finding_history, issue_report, read_report
@@ -46,6 +47,8 @@ _INGEST_MESSAGES = {
 _QUERY_MINIMUM = Annotated[int | None, Query(alias="minCheckpoint", ge=0, le=MAX_CHECKPOINT)]
 _ENVIRONMENT = Annotated[Identifier | None, Query()]
 _PROVIDER = Annotated[Identifier, Query(alias="providerId")]
+_DATASET_NAMESPACE = Annotated[str, Query(alias="namespace", max_length=2048)]
+_DATASET_NAME = Annotated[str, Query(alias="name", min_length=1, max_length=2048)]
 _TYPE = Annotated[Identifier, Query(alias="type")]
 _ID = Annotated[Identifier, Query(alias="id")]
 _VERSION = Annotated[Identifier, Query(alias="version")]
@@ -316,6 +319,12 @@ def create_app(
         actor_for(request, "graph:read")
         filters = {"providerId": provider_id, "type": contract_type, "id": contract_id, "version": version}
         return list_contracts(store, filters, minimum, cursor)
+
+    @app.get("/api/v1/classifications")
+    def classification(request: Request, provider_id: _PROVIDER, namespace: _DATASET_NAMESPACE, name: _DATASET_NAME,
+                       minimum: _QUERY_MINIMUM = None):
+        actor_for(request, "graph:read")
+        return read_classification(store, provider_id, namespace, name, minimum)
 
     @app.get("/api/v1/operator/contract-documents")
     def contract_document(request: Request, provider_id: _PROVIDER, contract_type: _TYPE, contract_id: _ID,
