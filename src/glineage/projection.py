@@ -281,6 +281,32 @@ def _derive(cursor, checkpoint, resolve, window, runs, lookups):
     return rows, list(diagnostics.values())
 
 
+def _certain_keys(cursor, checkpoint, resolve, lookups):
+    """The transit index's source for the delivery IDs each leg's current deliveries carry, keyed by
+    (run_key, passage_key, role). It assembles each run as derivation does, so a run that can't be projected, or a
+    batch run that hasn't completed, carries none."""
+    def certain(runs):
+        carried = {}
+        records = cursor.execute(_EFFECTIVE_UPDATES, (checkpoint, checkpoint, runs, runs)).fetchall()
+        for run_key, group in groupby(records, key=lambda row: row["run_key"]):
+            rows = list(group)
+            job = rows[0]["payload"]["event"]["job"]
+            policy = lookups.policy(job["namespace"], job["name"], int(rows[0]["payload"]["admission"]["mappingCheckpoint"]))
+            try:
+                deliveries = assemble([Update.from_row(record) for record in rows], resolve, policy, lambda *_, **__: None)
+                _check_projectable(deliveries)
+            except Exception:  # noqa: BLE001 - derivation excludes the run, so it carries nothing
+                continue
+            for delivery in deliveries:
+                for dataset in delivery.datasets.values():
+                    if dataset.endpoint.get("transit") and isinstance(dataset.delivery_id, str):
+                        role = "in" if dataset.direction == "inputs" else "out"
+                        passage = stable_key("passage", dataset.endpoint["endpointId"], *dataset.identity)
+                        carried.setdefault((run_key, passage, role), set()).add(stable_key("delivery", dataset.delivery_id))
+        return carried
+    return certain
+
+
 def _materialize(cursor, checkpoint, resolve, window, lookups, runs=None, *, keep=None, staged=False):
     if runs == []:
         return
@@ -316,7 +342,11 @@ def _stage(cursor, checkpoint, window, *, create):
     resolve = lookups.resolver(checkpoint)
     entries = _read_entries(cursor, 0, checkpoint)
     _store_entries(cursor, entries, resolve, True)
-    index_transit_legs(cursor, checkpoint, resolve, None, _table("projection_transit_leg", True))
+    index_transit_legs(cursor, checkpoint, resolve, None, _table("projection_transit_leg", True),
+                       _certain_keys(cursor, checkpoint, resolve, lookups))
+    # Coverage notices query the staged index for every entry. A temporary table has no statistics until analyzed,
+    # and without them PostgreSQL would scan the whole index for each query.
+    cursor.execute(sql.SQL("ANALYZE {}").format(_table("projection_transit_leg", True)))
     _materialize(cursor, checkpoint, resolve, window, lookups, staged=True)
     _notices(cursor, entries, window, lookups, staged=True)
     project_signals(cursor, entries, lambda through: (entry for entry in entries if entry["position"] <= through),
@@ -430,7 +460,7 @@ def project_batch(store, batch_size=64):
         dirty = _store_entries(cursor, pending, resolve, False)
         if dirty:
             legs = _table("projection_transit_leg", False)
-            index_transit_legs(cursor, checkpoint, resolve, dirty, legs)
+            index_transit_legs(cursor, checkpoint, resolve, dirty, legs, _certain_keys(cursor, checkpoint, resolve, lookups))
             # Re-derive the batch's runs and only the runs their transit deliveries can reach.
             affected, inputs = transit_scope(cursor, legs, dirty, window)
             changed = sorted(affected)

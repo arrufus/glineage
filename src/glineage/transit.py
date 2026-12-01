@@ -1,5 +1,6 @@
 """Derive confirmed and inferred movement through explicitly registered transit endpoints."""
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -95,25 +96,51 @@ def _transit_legs(delivery, emit):
             yield Leg(delivery, origin, output, origin.endpoint, output.endpoint, typed, indirect)
 
 
+class _Writers:
+    """The upstream legs that write one passage, indexed by delivery ID and by time, so pairing a reader looks up its
+    candidates instead of scanning every writer on the passage. A rebuild derives a whole ledger at once, and a scan
+    would make it grow with the square of the hand-offs."""
+
+    def __init__(self, legs, indices):
+        self.by_id = defaultdict(list)
+        timed = sorted((legs[index].delivery.update.at, index) for index in indices)
+        self.all = timed
+        self.unkeyed = [item for item in timed if legs[item[1]].form.delivery_id is None]
+        self.keyed = [item for item in timed if legs[item[1]].form.delivery_id is not None]
+        for index in indices:
+            if (identifier := legs[index].form.delivery_id) is not None:
+                self.by_id[identifier].append(index)
+
+    @staticmethod
+    def between(timed, earliest, latest):
+        """The (time, index) pairs at or after earliest and at or before latest."""
+        return timed[bisect_left(timed, earliest, key=lambda item: item[0]):bisect_right(timed, latest, key=lambda item: item[0])]
+
+
 def _correlate(leg, producers, legs, window):
     instant = leg.delivery.update.at
     earliest = instant.minus(window)
     delivery_id = leg.origin.delivery_id
+    run_key = leg.delivery.update.run_key
+    writers = producers.get(leg.input_passage)
     exact, possible = defaultdict(list), defaultdict(list)
-    incompatible = False
-    for index in producers[leg.input_passage]:
-        candidate = legs[index]
-        at = candidate.delivery.update.at
-        other_id = candidate.form.delivery_id
-        if at > instant or candidate.delivery.update.run_key == leg.delivery.update.run_key:
-            continue
-        if delivery_id is not None and other_id is not None:
-            if delivery_id == other_id:
-                exact[candidate.delivery_key].append(index)
-            elif at >= earliest:
-                incompatible = True
-        elif at >= earliest:
-            possible[candidate.delivery_key].append(index)
+
+    def eligible(index):
+        candidate = legs[index].delivery.update
+        return candidate.at <= instant and candidate.run_key != run_key
+
+    if writers is not None:
+        if delivery_id is not None:
+            # A writer with the same ID pairs at any distance. One without an ID pairs within the window.
+            for index in writers.by_id.get(delivery_id, ()):
+                if eligible(index):
+                    exact[legs[index].delivery_key].append(index)
+            unmarked = writers.unkeyed
+        else:
+            unmarked = writers.all
+        for _, index in writers.between(unmarked, earliest, instant):
+            if eligible(index):
+                possible[legs[index].delivery_key].append(index)
     if len(exact) == 1:
         return next(iter(exact.values())), None
     if exact:
@@ -122,6 +149,10 @@ def _correlate(leg, producers, legs, window):
         return sorted(in_window), "transit_delivery_ambiguous"
     if possible:
         return sorted(index for group in possible.values() for index in group), "transit_delivery_id_missing"
+    # Only a writer with another ID within the window tells a conflicting delivery from one with no writer.
+    incompatible = writers is not None and delivery_id is not None and any(
+        eligible(index) and legs[index].form.delivery_id != delivery_id
+        for _, index in writers.between(writers.keyed, earliest, instant))
     return [], "transit_delivery_id_conflict" if incompatible else "transit_handoff_unresolved"
 
 
@@ -165,10 +196,11 @@ def derive(deliveries, window, emit):
             else:
                 yield Movement((leg,), "confirmed")
 
-    producers = defaultdict(list)
+    passages = defaultdict(list)
     for index, leg in enumerate(transit):
         if leg.consumer.get("transit"):
-            producers[leg.passage].append(index)
+            passages[leg.passage].append(index)
+    producers = {passage: _Writers(transit, indices) for passage, indices in passages.items()}
 
     links, linked = {}, set()
     for index, leg in enumerate(transit):

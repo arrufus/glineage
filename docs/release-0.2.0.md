@@ -33,9 +33,13 @@ A final release's wheel, source archive and image also carry build provenance. C
 ## Upgrade from 0.1.0rc1
 
 1. **Back up** the database, as the [M5 backup check](m5-release.md#verify-a-backup-and-restore) describes. A 0.1.0rc1 service refuses a database with migrations it doesn't know, so rolling back means restoring that backup.
-2. **Start 0.2.0.** It applies migrations `0007` to `0011` on startup:
+2. **Start 0.2.0.** It applies migrations `0007` to `0012` on startup:
     - `0007` and `0008` add the contract registry and its projection.
-    - `0009` rebuilds the projection with column evidence. Reads that ask for a later checkpoint wait until the rebuild finishes. The [M8 guide](m8-contract-checks.md#upgrade-back-up-and-roll-back) gives its timings. Upgrade at a quiet time.
+    - `0009` and `0012` each ask for one projection rebuild, which runs once:
+        - `0009` adds column evidence.
+        - `0012` adds what transit legs need to pair by delivery ID.
+
+      Reads that ask for a later checkpoint wait until the rebuild finishes. On a laptop, a ledger of 28 days at the pilot profile's rates rebuilt in under 14 minutes. Upgrade at a quiet time.
     - `0010` and `0011` add indexes.
 3. **Keep your auth file.** The single-issuer form still works. To sign people in through a browser, use the issuers form the [M10 guide](m10-browser-interface.md#sign-people-in-through-your-identity-provider) describes. Two new grants control the new commands:
     - `contract:write`, for registering contracts, tied to the provider's party

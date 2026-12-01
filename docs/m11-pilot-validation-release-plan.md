@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 2 and 3 are done, and step 4 is done except publishing the candidate. Step 1 has fixed what needed no redesign, and its transit redesign awaits confirmation. The pilot owner's decisions are open · 1 December 2026
+**Status** In progress. Steps 2 and 3 are done, and step 4 is done except publishing the candidate. Step 1 is done. The pilot owner's decisions are open · 1 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -92,7 +92,7 @@ The product owner also confirmed the plan's eleven [design choices](#design-choi
 
   It assembles the artifacts with their checksums and manifest, as M5's packaging tool does, adding the browser and contract results. A candidate is attached to a GitHub pre-release only ([design choice 9](#design-choices)).
 - **Upgrade guide and release notes.** They cover the upgrade from `0.1.0rc1`:
-    - migrations `0007` to `0011`, and the rebuild `0009` starts, timed after step 1
+    - migrations `0007` to `0012`, and the one rebuild that `0009` and `0012` start, timed after step 1
     - the two auth file forms
     - facet schema `0-2-0`, with `0-1-0` accepted through `0.2.x`
     - rule versions: reports issued under `mvp-draft-4` stay as issued, and a reissue starts a series under `phase2-draft-2`
@@ -141,7 +141,7 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
 
 **Progress, 1 December 2026.**
 
-- **Step 1 is in progress.** It has measured the cause and fixed what needed no redesign. The rest needs a redesign of transit scoping, which this note proposes for confirmation, as the [risks](#risks) say.
+- **Step 1 is done.** It measured the cause, fixed what needed no redesign, and then redesigned transit scoping, which the product owner confirmed on 1 December 2026, as the [risks](#risks) required.
     - **A long-ledger generator.** [long_ledger.py](../tools/long_ledger.py) builds a ledger at the pilot profile's rates, hour by hour, with a tenth of the peak hour each hour by default. It ingests in process with the service's clock following the events. Then it times live projection catching up, in the projector's batches, and a full rebuild, optionally under a profiler.
     - **What the current code took.** On a laptop with PostgreSQL 16.14 in Docker:
 
@@ -168,11 +168,37 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
       | 24, without transit hand-offs | 11,583 | 18 s | 15 s |
 
       Without transit, a day rebuilds at about 760 entries a second. If that rate holds, 28 days rebuild in about 8 minutes, within the proposed 30. With transit, the fixes cut a day's rebuild by a fifth, and transit scoping still takes over 95% of the time.
-    - **The redesign, for confirmation.** Link transit legs by delivery ID wherever both carry one, and keep the time window only where one doesn't. A reader with an ID depends only on writers with the same ID. The one exception: when no writer matches, the reader's reason depends on whether a writer with a different ID came within the window. Telling which readers that can affect needs two facts the transit leg index doesn't hold:
-        - whether each leg has a delivery without an ID
-        - whether its run has been corrected
+    - **Transit legs now link by delivery ID** where both sides carry one, and by the transit window only where one doesn't. A reader whose IDs no writer certainly carries still links with every writer in its window, because a writer with another ID then decides the reason the reader gives. Migration `0012` adds three facts to each leg in the transit index, and its upgrade rebuilds the projection once, as `0009`'s does:
+        - `unkeyed`: whether any form the leg has ever had lacked an ID. One form without an ID makes the leg link by window in every state its run can reach, including after a correction.
+        - `certain_keys`: the IDs its run's current deliveries carry, as the derivation assembles them.
+        - `settled`, for a reader: whether an earlier delivery from another run certainly carries every ID the reader has mentioned. Only a reader that isn't settled links with every writer in its window. When live projection re-indexes a writer, it also updates the readers that mention the IDs the writer carried before or carries now.
 
-      So the redesign adds both, with a migration whose upgrade rebuilds the projection once, as `0009` does. The work is a migration, transit scoping in [passages.py](../src/glineage/passages.py), and tests. The tests compare tight scoping with the current wide scoping, on generated ledgers mixing IDs, missing IDs, conflicts and corrections. Live projection and a rebuild must stay identical, as they are checked now. Hand-offs without delivery IDs stay window-bound, as M6 bounded them.
+      Linking distinguishes a writer's pairing from a reader's reason. A writer's result depends only on the readers that can pair with it, so the readers whose reasons it changes don't widen what is derived with it.
+    - **What still grew with the ledger.** With the redesign, a rebuild of two days still took 168 s, and its lookups slowed as the ledger grew. A rebuild stages the transit index in a temporary table, and autovacuum never processes temporary tables. So the GIN indexes on delivery IDs kept each new entry in a pending list that every lookup scanned. A lookup that took 3 ms with the list merged took 160 ms without. Now:
+        - the GIN indexes take entries directly, with `fastupdate` off
+        - a rebuild analyzes the staged index before coverage notices query it
+        - linking by ID and linking by window are separate queries, each on its own index, and window queries use partial indexes of the legs without an ID and the readers that aren't settled
+        - derivation finds a reader's writers through an index of the passage's writers by ID and by time, not by scanning them all
+
+      The same two-day rebuild then took 70 s under the profiler, with linking down from 48 s to 9 s.
+    - **The tests found an existing bug, now fixed.** Live projection could keep a "transit output unmatched" diagnostic that a rebuild doesn't give. When a delivery was withdrawn, a reader could start pairing with an earlier writer. But only a changed reader brought in the writers it could pair with, not a reader that another run's change reached. Now every affected reader does. The committed code failed the same two test histories.
+    - **Tests.** [test_m11_transit_scope.py](../tests/test_m11_transit_scope.py) generates seeded hand-off histories that mix:
+        - writers with and without IDs
+        - readers whose IDs match, differ or are missing
+        - late writers, repeated IDs, withdrawals and replacements
+        - a monitored scope with checkpoints
+
+      For each history, three things must agree, coverage notices included: live projection in batches of random size, a rebuild, and a rebuild in which every run is in every transit scope. 400 seeds passed, and 200 passed again after the index changes. The suite keeps 10, among them the two that found the bug. A second test checks two things. A keyed hand-off's scope holds only its own pair. And when a writer arrives later carrying a reader's ID, live projection records that the reader is now settled. Leaving that update out fails this test and three of the kept histories. A third test checks that derivation's index of writers pairs exactly as a scan of every writer does. 40 seeds passed, and the suite keeps three.
+    - **Timings with the redesign:**
+
+      | Hours | Ledger entries | Live catch-up | Rebuild |
+      | --- | --- | --- | --- |
+      | 24 | 12,735 | 19 s | 18 s |
+      | 168 | 89,055 | 141 s | 143 s |
+      | 672, 28 days | 356,175 | not timed | 809 s |
+
+      A day's rebuild fell from 672 s to 18 s, and 28 days rebuild in under 14 minutes, within the proposed 30. Live catch-up takes the same time for each entry: every 5,000 entries of the week took 7 to 8.4 s, from the first to the last. A rebuild still grows a little faster than the ledger, from 1.4 ms an entry for a day to 1.6 ms for a week and 2.3 ms for 28 days. The day's and the week's rebuilds matched live projection. The 28-day ledger was rebuilt without catching up first, so there was nothing to compare it with.
+    - **What producers need.** A hand-off pairs by ID only if every event that lists the dataset carries it. Part 7 of the [runbook](m6-pilot-readiness.md#producer) now says so. Hand-offs without IDs still pair by window, bounded as M6 bounded them.
 - **Step 2 is done.** When the API refuses a token, as it does once one expires, the interface drops the token and shows the sign-in page. The page says the sign-in has expired. Signing in again, through the provider or locally, returns to the same address, query included. The browser still gets no refresh token and renews nothing silently. A browser test signs in through the test identity provider, has the API refuse the token, and signs in again to the same page. axe checks the sign-in page.
 - **Step 3 is done.**
     - **The runbook** deploys `0.2.0rc1`. Part 3's rehearsal now also:
@@ -201,7 +227,7 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
 
       The packaging tool counts passed tests from pytest's JUnit report, pins facet schema `0-2-0` and the interface's lockfile, and labels a candidate as such.
     - **[The release notes and upgrade guide](release-0.2.0.md)** are the GitHub release's text. They cover what 0.2.0 adds, installing and checking it, upgrading from `0.1.0rc1`, and its limits.
-    - **Not done.** The candidate isn't tagged or pushed yet. That waits for the product owner's go-ahead, and for step 1's fixes.
+    - **Not done.** The candidate isn't tagged or pushed yet. That waits for the product owner's go-ahead.
 - **A conflict for the product owner.** Decision 5 says to claim the PyPI name now. Design choice 9 says candidates go only to GitHub. PyPI gives a name to whoever uploads first, so claiming it needs an upload. `glineage` was still free on PyPI and TestPyPI on 1 December 2026. Three ways forward:
     - **Upload `0.2.0rc1` to PyPI as a pre-release.** pip skips pre-releases unless asked. This is the recommendation: the name is claimed by a real, qualified build, and choice 9 changes for this one candidate.
     - **Upload a placeholder `0.0.0`.** It claims the name, but PyPI then carries a package that does nothing.

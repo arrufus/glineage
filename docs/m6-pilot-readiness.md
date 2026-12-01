@@ -642,6 +642,10 @@ GLINEAGE_TOKEN="$GLINEAGE_OPERATOR_TOKEN" uv run --locked glineage --json operat
 
 If `ingest.rejected` went up, look for the failed OpenLineage request in the Airflow task log. A rejection response holds a `code`, which [Troubleshooting](#troubleshooting) explains, and a `receiptId` for the stored diagnostic.
 
+**Hand-offs through a transit store.** Where the pilot hands data on through a registered transit endpoint, such as a file drop, have both sides name each delivery. The writer's output and the reader's input then carry the same `deliveryId` in their `glineage_share` facet.
+- **Put the ID on every event that lists the dataset.** If any event about the dataset lacks it, the delivery pairs by time instead: with every other hand-off on that dataset within the transit window, one day by default.
+- **Why it matters.** Pairing by time makes a pairing inferred rather than confirmed. It also makes projection derive the hand-off with all the others in the window, which is slow at the pilot's volume.
+
 ### Monitor
 
 GLineage does not include a monitor for Airflow. The pilot source team runs one, using the monitor token. For each interval it attests, the monitor must do the following.
