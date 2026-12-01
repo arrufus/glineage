@@ -5,7 +5,7 @@ from hashlib import sha256
 from typing import Literal
 
 import jwt
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .models import Identifier, InputModel, ServiceError
 
@@ -24,13 +24,34 @@ class Grant(InputModel):
     partyIds: list[Identifier] = Field(default_factory=list)
 
 
+class TrustedIssuer(InputModel):
+    """One token issuer GLineage trusts, and the grants its subjects and groups carry. Subjects and groups belong to
+    their issuer, so a subject from one issuer never takes the grants of the same subject from another."""
+    issuer: Identifier
+    audience: Identifier
+    jwks: dict
+    principals: dict[Identifier, Grant] = Field(default_factory=dict)
+    groupClaim: Identifier | None = None
+    groups: dict[Identifier, Grant] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def check_groups(self):
+        if self.groups and self.groupClaim is None:
+            raise ValueError("Group grants need the groupClaim that names a token's groups")
+        if any(grant.sourceId is not None for grant in self.groups.values()):
+            raise ValueError("A group grant can't name a source. Bind sources to a client's subject.")
+        return self
+
+
 class AuthConfig(InputModel):
     mode: Literal["development", "jwt"]
-    principals: dict[Identifier, Grant]
+    principals: dict[Identifier, Grant] = Field(default_factory=dict)
     tokens: dict[str, Identifier] = Field(default_factory=dict)
+    # One issuer, whose subjects are the principals above. The issuers list replaces these with several.
     issuer: Identifier | None = None
     audience: Identifier | None = None
     jwks: dict | None = None
+    issuers: list[TrustedIssuer] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -41,41 +62,99 @@ class Actor:
     party_ids: frozenset[str] = frozenset()
 
 
+def _actor(subject, grant):
+    return Actor(subject, frozenset(grant.permissions), grant.sourceId, frozenset(grant.partyIds))
+
+
+def _signing_keys(jwks):
+    try:
+        keys = jwt.PyJWKSet.from_dict(jwks).keys
+    except (jwt.PyJWTError, ValueError, TypeError) as error:
+        raise ValueError("Invalid JSON Web Key Set") from error
+    result = {}
+    for key in keys:
+        if key.key_type != "RSA" or key.public_key_use not in ("sig", None) or key.algorithm_name != "RS256":
+            continue
+        if not key.key_id or key.key_id in result:
+            raise ValueError("Issuer signing keys require unique key IDs")
+        result[key.key_id] = key
+    if not result:
+        raise ValueError("JWKS requires an RS256 signing key")
+    return result
+
+
+@dataclass(frozen=True)
+class _Issuer:
+    audience: str
+    keys: dict
+    actors: dict
+    group_claim: str | None
+    groups: dict
+
+    def actor(self, subject, claims):
+        """The subject's own grants joined with those of every group it belongs to, or None when it has none."""
+        own = self.actors.get(subject)
+        value = claims.get(self.group_claim) if self.group_claim else None
+        names = [value] if isinstance(value, str) else [item for item in value if isinstance(item, str)] if isinstance(
+            value, list) else []
+        grants = [self.groups[name] for name in dict.fromkeys(names) if name in self.groups]
+        if own is None and not grants:
+            return None
+        permissions = set(own.permissions if own else ()) | {item for grant in grants for item in grant.permissions}
+        parties = set(own.party_ids if own else ()) | {item for grant in grants for item in grant.partyIds}
+        return Actor(subject, frozenset(permissions), own.source_id if own else None, frozenset(parties))
+
+
 class Authenticator:
     def __init__(self, config: AuthConfig):
         self.mode = config.mode
-        self.issuer = config.issuer
-        self.audience = config.audience
-        self.actors = {
-            subject: Actor(subject, frozenset(grant.permissions), grant.sourceId, frozenset(grant.partyIds))
-            for subject, grant in config.principals.items()
-        }
+        self.actors = {}
         self.tokens: dict[bytes, str] = {}
-        self.keys: dict[str, jwt.PyJWK] = {}
+        self.issuers: dict[str, _Issuer] = {}
+        self._local: dict[str, str] = {}
+        legacy = config.issuer is not None or config.audience is not None or config.jwks is not None
         if config.mode == "development":
-            if not config.tokens or config.issuer or config.audience or config.jwks is not None:
+            if not config.tokens or legacy or config.issuers:
                 raise ValueError("Development authentication requires local tokens and no issuer settings")
-            for token, subject in config.tokens.items():
+            self.actors = {subject: _actor(subject, grant) for subject, grant in config.principals.items()}
+            for token, subject in sorted(config.tokens.items()):
                 if len(token) < 24 or not token.isascii() or any(char.isspace() for char in token):
                     raise ValueError("Local tokens require at least 24 non-whitespace ASCII characters")
                 if subject not in self.actors:
                     raise ValueError("Local token refers to an unconfigured principal")
                 self.tokens[sha256(token.encode("ascii")).digest()] = subject
-        else:
-            if not config.issuer or not config.audience or not config.jwks or config.tokens:
+                self._local.setdefault(subject, token)
+            return
+        if config.tokens:
+            raise ValueError("Issuer authentication takes no local tokens")
+        if legacy and config.issuers:
+            raise ValueError("Name one issuer with issuer, audience and jwks, or several in issuers, not both")
+        if legacy:
+            if not config.issuer or not config.audience or not config.jwks:
                 raise ValueError("Issuer authentication requires issuer, audience and JWKS settings")
-            try:
-                keys = jwt.PyJWKSet.from_dict(config.jwks).keys
-            except (jwt.PyJWTError, ValueError, TypeError) as error:
-                raise ValueError("Invalid JSON Web Key Set") from error
-            for key in keys:
-                if key.key_type != "RSA" or key.public_key_use not in ("sig", None) or key.algorithm_name != "RS256":
-                    continue
-                if not key.key_id or key.key_id in self.keys:
-                    raise ValueError("Issuer signing keys require unique key IDs")
-                self.keys[key.key_id] = key
-            if not self.keys:
-                raise ValueError("JWKS requires an RS256 signing key")
+            trusted = [TrustedIssuer(issuer=config.issuer, audience=config.audience, jwks=config.jwks,
+                                     principals=config.principals)]
+        else:
+            if not config.issuers:
+                raise ValueError("Issuer authentication requires issuer, audience and JWKS settings")
+            if config.principals:
+                raise ValueError("With an issuers list, each issuer names its own principals")
+            trusted = config.issuers
+        for item in trusted:
+            if item.issuer in self.issuers:
+                raise ValueError("Each issuer may appear once")
+            self.issuers[item.issuer] = _Issuer(
+                item.audience, _signing_keys(item.jwks),
+                {subject: _actor(subject, grant) for subject, grant in item.principals.items()},
+                item.groupClaim, dict(item.groups),
+            )
+
+    def local_principals(self):
+        """In development mode, each principal that has a local token, for local sign-in. Empty otherwise."""
+        return {subject: self.actors[subject] for subject in sorted(self._local)}
+
+    def local_token(self, subject):
+        return self._local.get(subject)
 
     def authenticate(self, authorization: str | None) -> Actor:
         parts = authorization.split() if authorization else []
@@ -86,25 +165,31 @@ class Authenticator:
             subject = self.tokens.get(sha256(token.encode("ascii")).digest())
             if subject is None:
                 raise ServiceError(401, "invalid_credentials", "A valid bearer token is required")
+            actor = self.actors.get(subject)
         else:
             try:
+                # The issuer the token names chooses the keys, audience and grants it is checked against.
+                issuer = jwt.decode(token, options={"verify_signature": False}).get("iss")
+                trust = self.issuers.get(issuer) if isinstance(issuer, str) else None
+                if trust is None:
+                    raise jwt.InvalidTokenError("Untrusted issuer")
                 header = jwt.get_unverified_header(token)
                 kid = header.get("kid")
-                if not isinstance(kid, str) or kid not in self.keys:
+                if not isinstance(kid, str) or kid not in trust.keys:
                     raise jwt.InvalidTokenError("Unknown signing key")
                 verified = jwt.decode(
                     token,
-                    self.keys[kid].key,
+                    trust.keys[kid].key,
                     algorithms=["RS256"],
-                    audience=self.audience,
-                    issuer=self.issuer,
+                    audience=trust.audience,
+                    issuer=issuer,
                     options={"require": ["sub", "iss", "aud", "exp"]},
                 )
                 subject = verified["sub"]
-            except (jwt.InvalidTokenError, ValueError, OverflowError, TypeError) as error:
+            except (jwt.InvalidTokenError, ValueError, OverflowError, TypeError, AttributeError) as error:
                 raise ServiceError(401, "invalid_credentials", "A valid bearer token is required") from error
+            actor = trust.actor(subject, verified)
 
-        actor = self.actors.get(subject)
         if actor is None:
             raise ServiceError(403, "forbidden", "The principal has no configured grants")
         return actor

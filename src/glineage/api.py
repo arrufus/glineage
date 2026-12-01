@@ -2,9 +2,10 @@
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from importlib.resources import files
 from math import isfinite
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -14,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import TypeAdapter, ValidationError
 from psycopg import DataError, OperationalError
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .agreements import AGREEMENT_MODELS
 from .auth import AuthConfig, Authenticator
@@ -25,8 +26,8 @@ from .contract_registry import CONTRACT_MODELS, prepare as prepare_contract
 from .contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
 from .db import migrate
 from .models import (
-    CoverageCommand, EventCorrection, Identifier, Instant, MAX_CHECKPOINT, REGISTRY_MODELS, RegistryCommand, ReportRequest,
-    ServiceError,
+    CoverageCommand, EventCorrection, Identifier, InputModel, Instant, MAX_CHECKPOINT, REGISTRY_MODELS, RegistryCommand,
+    ReportRequest, ServiceError,
 )
 from .operations import ready, status
 from .projection import Projector, ProjectorHealth, rebuild_projection, verify_projection_settings
@@ -49,6 +50,32 @@ _QUERY_MINIMUM = Annotated[int | None, Query(alias="minCheckpoint", ge=0, le=MAX
 _ENVIRONMENT = Annotated[Identifier | None, Query()]
 _PROVIDER = Annotated[Identifier, Query(alias="providerId")]
 _DATASET_NAMESPACE = Annotated[str, Query(alias="namespace", max_length=2048)]
+# The built browser interface. CI and the image build it from ui/. A source checkout has none until it is built.
+_INTERFACE = Path(str(files("glineage").joinpath("ui")))
+_NOT_BUILT = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>GLineage interface not built</title>
+<h1>The browser interface isn't built</h1>
+<p>This installation doesn't include the GLineage browser interface. Packaged releases and the quickstart image include
+it. In a source checkout, build it from <code>ui/</code> first. The API works without it.</p>
+</html>
+"""
+
+
+def _interface_headers(auth):
+    """Headers for every interface response. Scripts, styles and connections come only from GLineage's own origin,
+    and connections also reach the issuers that sign people in. Nothing may frame the interface."""
+    origins = sorted({f"{parts.scheme}://{parts.netloc}" for parts in map(urlsplit, auth.issuers)
+                      if parts.scheme in ("http", "https") and parts.netloc})
+    policy = "; ".join([
+        "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:", "font-src 'self'",
+        " ".join(["connect-src 'self'", *origins]), "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+    ])
+    return {"Content-Security-Policy": policy, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "Cross-Origin-Opener-Policy": "same-origin"}
+
+
+class LocalSignIn(InputModel):
+    subject: Identifier
 _CURSOR = Annotated[str | None, Query(min_length=1, max_length=512)]
 _TIME = Annotated[str | None, Query(max_length=64)]
 AgreementStatus = Literal["proposed", "scheduled", "active", "suspended", "terminated", "expired", "superseded"]
@@ -123,6 +150,7 @@ def create_app(
     run_projector=True,
     pool_size=_DEFAULT_POOL_SIZE,
     contract_adapters=DEFAULT_ADAPTERS,
+    interface_root=None,
 ) -> FastAPI:
     environment_default = TypeAdapter(Identifier).validate_python(default_environment)
     if max_event_bytes <= 0:
@@ -323,6 +351,66 @@ def create_app(
         actor_for(request, "graph:read")
         filters = {"providerId": provider_id, "type": contract_type, "id": contract_id, "version": version}
         return list_contracts(store, filters, minimum, cursor)
+
+    interface = Path(interface_root) if interface_root is not None else _INTERFACE
+    interface_headers = _interface_headers(auth)
+
+    @app.middleware("http")
+    async def protect_interface(request: Request, call_next):
+        response = await call_next(request)
+        # Every interface response, including errors, carries the policy that keeps the page's scripts its own.
+        if request.url.path == "/ui" or request.url.path.startswith("/ui/"):
+            response.headers.update(interface_headers)
+        return response
+
+    @app.get("/ui", include_in_schema=False)
+    def interface_root_page():
+        return RedirectResponse("/ui/", status_code=307)
+
+    @app.get("/ui/{path:path}", include_in_schema=False)
+    def interface_page(path: str):
+        index = interface / "index.html"
+        if not index.is_file():
+            return HTMLResponse(_NOT_BUILT, status_code=404)
+        parts = PurePosixPath(path).parts
+        if any(part in (".", "..") or part.startswith(".") for part in parts):
+            return HTMLResponse("Not found", status_code=404)
+        target = interface.joinpath(*parts) if parts else index
+        if parts and target.is_file():
+            # Built assets carry a content hash in their names, so they never change under one name.
+            cache = "public, max-age=31536000, immutable" if parts[0] == "assets" else "no-cache"
+            return FileResponse(target, headers={"Cache-Control": cache})
+        if parts and "." in parts[-1]:
+            return HTMLResponse("Not found", status_code=404)
+        # Any other path is a route inside the interface, which the page itself resolves.
+        return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+    def local_sign_in(request):
+        if auth.mode != "development":
+            raise ServiceError(404, "local_sign_in_unavailable", "Local sign-in needs a service with development tokens")
+        # The address the browser used, not the peer: inside a container, requests arrive from its network. A loopback
+        # name also refuses pages that reach the service through a name of their own.
+        if request.url.hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise ServiceError(403, "local_sign_in_refused",
+                               "Local sign-in works only when the service is addressed as 127.0.0.1, localhost or ::1")
+
+    @app.get("/api/v1/local-sign-in")
+    def local_principals(request: Request):
+        local_sign_in(request)
+        return {"principals": [{"subject": subject, "permissions": sorted(actor.permissions),
+                                "partyIds": sorted(actor.party_ids)} for subject, actor in auth.local_principals().items()]}
+
+    @app.post("/api/v1/local-sign-in")
+    async def local_token(request: Request):
+        local_sign_in(request)
+        try:
+            chosen = LocalSignIn.model_validate(_json(await _body(request, 4096)))
+        except ValidationError as error:
+            raise _validation_error(error) from error
+        token = auth.local_token(chosen.subject)
+        if token is None:
+            raise ServiceError(404, "principal_not_found", "No local principal has that subject", path="/subject")
+        return {"subject": chosen.subject, "token": token}
 
     @app.get("/api/v1/session")
     def session(request: Request):

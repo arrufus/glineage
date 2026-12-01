@@ -1,6 +1,6 @@
 # M10 · Browser interface · Plan
 
-**Status** In progress. Step 1 of 7 is done · 1 December 2026
+**Status** In progress. Steps 1 and 2 of 7 are done · 1 December 2026
 
 M10 gives stakeholders a browser interface to GLineage. A steward signs in, opens a report, follows a finding to its evidence and history, and sees the graph coloured by finding. The interface reads and explains reconciliation, and it never computes a finding of its own: every screen shows documents the API returns, which are the documents the CLI prints. Registry writes stay in the CLI and API, where CI files keep them repeatable. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m10--browser-interface) defines the milestone, and its exit is:
 
@@ -132,7 +132,27 @@ Steps 1 and 2 can run in parallel. Step 3 needs both. Steps 4 and 5 follow step 
     - **The report list is newest issued first,** by issuance time and then ID. Its filters match environment and report end exactly. Each item names the principal that issued it. Its counts come from the findings the database extracts, not whole documents.
     - **An agreement's status comes from its deciding revision:** the one active at `at`, or else the one proposed last. Endpoints and the provider and consumer filters follow aliases, as reports do.
     - **Any signed-in principal can read its own session.** The OpenAPI entry has no `x-permission`, because an M6 test allows only permission names there. `developmentSignIn` is true when the service runs with development tokens, which it allows only with `GLINEAGE_ENABLE_DEV_TOKENS=1`.
-- **Tests.** [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests. All 620 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
+- **Step 2 is done.**
+    - **Issuers.** The auth file can list several trusted issuers, each with its audience, key set, principals, and optionally a group claim and group grants. [auth.py](../src/glineage/auth.py) checks each token against the issuer it names.
+    - **Local sign-in.** `GET` and `POST /api/v1/local-sign-in` give the quickstart's role picker its principals and tokens.
+    - **The interface.** The API serves `/ui`, with security headers on every response. OpenAPI documents local sign-in.
+- **Choices made in the build of step 2.**
+    - **Subjects and groups belong to their issuer.** A subject from one issuer never takes the grants of the same subject under another, so a person can't take a machine client's grants by having its name. The original single-issuer fields still work, with the top-level principals as that issuer's. The two forms can't be mixed, so with an issuers list the top-level principals stay empty.
+    - A token's `iss` chooses which issuer's keys, audience and grants apply. A token naming an issuer that isn't trusted is refused as invalid.
+    - **A group grant can't name a source.** Sources bind to a client's subject, because people don't send events.
+    - The group claim may hold a list of names or a single name. Other values give no groups, and names without grants are ignored. A principal left with no grants is refused.
+    - **Local sign-in needs development tokens and a loopback name.** It is unavailable (404) without development tokens. It is refused (403) unless the browser addressed the service as `127.0.0.1`, `localhost` or `::1`. That also refuses a page that reaches the service through a domain name of its own pointing at it, as a DNS rebinding attack would. The API sends no cross-origin headers, so other sites can't read the tokens.
+    - **Serving `/ui`.** `/ui` redirects to `/ui/`.
+        - Files are served as built. Any other path inside the interface returns its page, which resolves the route. A missing file that looks like an asset is not found, and so are paths with dot segments and hidden files.
+        - Assets are cached as immutable, because their names carry a content hash. The page itself is revalidated.
+        - An installation without the built interface serves a page that says so.
+    - **The headers on every `/ui` response:**
+        - A Content Security Policy that allows scripts, styles and fonts only from GLineage's own origin, and images also from `data:`. It allows connections to GLineage and the trusted issuers' origins, and forbids framing, base changes and posting forms elsewhere.
+        - `nosniff`, no referrer and a same-origin opener policy.
+
+      API responses don't change.
+    - The guide in step 7 documents the issuers form of the auth file. The pilot template keeps the single-issuer form.
+- **Tests.** [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 14. All 634 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
 
 ## Acceptance
 

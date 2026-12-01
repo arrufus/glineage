@@ -252,6 +252,67 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/local-sign-in:
+    get:
+      operationId: listLocalPrincipals
+      security: []
+      description: >-
+        The principals a development service can sign a browser in as. Available only with development tokens, and only
+        when the browser addresses the service as 127.0.0.1, localhost or ::1.
+      responses:
+        '200':
+          description: The principals that have a local token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [principals]
+                properties:
+                  principals:
+                    type: array
+                    items:
+                      type: object
+                      required: [subject, permissions, partyIds]
+                      properties:
+                        subject: { type: string }
+                        permissions:
+                          type: array
+                          items: { type: string }
+                        partyIds:
+                          type: array
+                          items: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: signInLocally
+      security: []
+      description: >-
+        The local token of one principal, for the quickstart's role picker. The same conditions apply as for the list.
+        The token is the one in the development auth file.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [subject]
+              properties:
+                subject: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: The principal's token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subject, token]
+                properties:
+                  subject: { type: string }
+                  token: { type: string }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/session:
     get:
       operationId: readSession
