@@ -1,6 +1,6 @@
 # M8 · Schema drift and out-of-scope attributes · Plan
 
-**Status** In progress. Steps 1 to 6 of 7 are done · 1 December 2026
+**Status** Complete. All seven steps are done · 1 December 2026
 
 M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
 
@@ -218,6 +218,12 @@ Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are don
     - `register_source` had no OpenAPI schema for its data. `SourceRegistration` now documents every field, and a test keeps it equal to the command model.
     - The CLI line for a conforming schema check appears only when the schema adds attributes. Attributes without a type to compare don't make a line.
     - Tests validate real check, report and observation documents against the components, and check that each component declares every field the code writes. Another test keeps `FindingCode`'s order equal to the precedence reports use.
+- **Step 7 is done.**
+    - **Check.** [check_m8.py](../tools/check_m8.py) runs five scenes through the installed CLI and HTTP API, and takes `--pause` for a demonstration. It covers a report issued before M8, then AC-17, AC-18 and AC-22's findings, and then the rest of AC-21 through a reissue, raw reduction, a rebuild and a restart.
+    - **The report before M8.** The check issues it with the service as M7 shipped it, running in the check's own process on a schema with migrations up to `0008`. It uses the same stand-in for M7 as [test_m8_rule_version.py](../tests/test_m8_rule_version.py): no column evidence, no schema or attribute checks, and rule version `mvp-draft-4`. The upgraded service, local or the quickstart image, then applies `0009` and `0010` to that schema.
+    - **CI.** Both jobs run `check_m8` after `check_m7`.
+    - **Guide.** The [M8 contract checks guide](m8-contract-checks.md) covers the end-to-end check, reading schema and attribute checks, giving them evidence, the source setting, rule versions, and upgrade and rollback. The README links to it.
+    - **Upgrade rebuild.** On an Apple silicon laptop with PostgreSQL 16.14 in Docker, the rebuild that `0009` starts was timed on two ledgers. The local reference workload has 592 ledger entries and 288 observations, and its rebuild took 3.8 s. A ledger the size of the proposed pilot profile has 5,296 entries and 2,640 observations, and its rebuild took 99 s. Neither workload carries column lineage, and turning column evidence off didn't change either time. Rebuild time grows faster than the ledger, which matches M6's finding that projection slows as the ledger grows. That finding needs investigating before the pilot, as M6 said. Loading the pilot-sized ledger also missed the transit catch-up budget with one service process, as M6 recorded.
 - **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10, [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules, [test_m8_attribute_checks.py](../tests/test_m8_attribute_checks.py) has 13, [test_m8_rule_version.py](../tests/test_m8_rule_version.py) has 2 and [test_m8_conformance.py](../tests/test_m8_conformance.py) has 2. Step 6 also adds 3 CLI tests and 2 contract tests, and the static case test checks both new cases. All 559 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
 
 ## Acceptance

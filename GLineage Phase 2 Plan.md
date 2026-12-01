@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 is complete, and M8 is planned · 30 November 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 and M8 are complete · 1 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -113,6 +113,25 @@ M6, M7 and M10 can start together. M10's first increment works on the MVP's find
 - **Version ranges.** Under a version range, an observation conforms if it matches any registered version in the range, and otherwise reports against the highest. This replaces step 2's "highest permitted version", which would report an older permitted shape as drift.
 
 The [M8 plan](docs/m8-schema-drift-attributes-plan.md) sets out the design and the work steps. It also records six design choices, which the product owner confirmed the same day.
+
+**Progress, 1 December 2026.** M8 is complete.
+
+- **Evidence.** Observations record column evidence from column lineage on reads, pushes and transit paths.
+- **Schema checks.** Reports join each observation to the contract its agreement cites and compare the schema it carries. A missing or retyped attribute produces *Drift*, an added attribute is a warning, and no schema is *unknown*.
+- **Attribute checks.** Reports compare the attributes a run moved with the agreement's permitted list. An attribute outside it produces *Out-of-scope attributes*, fourth in precedence. A source registration can say that its input schemas list only the columns read.
+- **Rules and migrations.** Reports use rule version `phase2-draft-1`, and reports issued under `mvp-draft-4` stay as issued. Migration `0009` rebuilds the projection with column evidence, and `0010` adds an index for reading source registrations.
+- **Interfaces.** OpenAPI, the CLI and two conformance cases cover the new checks.
+
+The [M8 contract checks guide](docs/m8-contract-checks.md) covers reading the checks, giving them evidence, the source setting and the upgrade.
+
+**Verified.** All 559 tests passed against PostgreSQL 16.14, 69 of them new in M8. `tools/check_m8.py` passed against a local service and against the quickstart image, through the installed CLI and HTTP API. It covers:
+
+- AC-17
+- AC-18
+- the rest of AC-21: issued contract findings and their histories survive raw reduction, rebuild and restart, a report issued under M7's rules is unchanged after the upgrade, and reissuing it starts a series under `phase2-draft-1`
+- AC-22's findings that name the adapter and version
+
+`check_m1` to `check_m4` and `check_m7` also passed, and CI runs `check_m8` in both jobs.
 
 ### M9 · Classification and contract adoption
 
