@@ -3,6 +3,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 
+from .columns import column_evidence
 from .deliveries import Dataset, Delivery
 from .models import stable_key
 
@@ -62,26 +63,12 @@ class Movement:
 
 
 def _lineage(output):
-    facet = output.facets.get("columnLineage")
-    if not isinstance(facet, dict):
-        return {}
-    fields = facet.get("fields")
-    field_lists = [item.get("inputFields") for item in fields.values() if isinstance(item, dict)] if isinstance(fields, dict) else []
-    references = [(entry, True) for group in field_lists if isinstance(group, list) for entry in group]
-    if isinstance(facet.get("dataset"), list):
-        references.extend((entry, False) for entry in facet["dataset"])
-
     result = defaultdict(set)
-    for entry, field_level in references:
-        if not isinstance(entry, dict) or not all(isinstance(entry.get(key), str) for key in ("namespace", "name")):
-            continue
-        identity = entry["namespace"], entry["name"]
-        transformations = entry.get("transformations")
-        types = {item.get("type") for item in transformations
-                 if isinstance(item, dict) and isinstance(item.get("type"), str)} if isinstance(transformations, list) else set()
-        if field_level and "DIRECT" in types:
+    for entry in output.column_lineage.entries() if output.column_lineage else ():
+        identity = entry.namespace, entry.name
+        if entry.output_field is not None and "DIRECT" in entry.types:
             result[identity].add("direct")
-        elif types == {"INDIRECT"}:
+        elif entry.types == {"INDIRECT"}:
             result[identity].add("indirect")
         else:
             result[identity].add("untyped")
@@ -294,6 +281,8 @@ def observations(movements):
             result["reportedPeriods"] = [periods[key] for key in sorted(periods)]
         if paths:
             result["transitPaths"] = paths
+        if evidence := column_evidence(group):
+            result["columnEvidence"] = evidence
         if strength == "confirmed" and len(forms) == 1 and len(owners[(*final.delivery_key, final.passage)]) == 1:
             if final.form.direction == "outputs" and final.form.row_count is not None:
                 result["rowCount"] = final.form.row_count

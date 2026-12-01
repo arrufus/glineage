@@ -1,6 +1,6 @@
 # M8 · Schema drift and out-of-scope attributes · Plan
 
-**Status** Planned. Every decision is made and the build has not started · 30 November 2026
+**Status** In progress. Step 1 of 7 is done · 1 December 2026
 
 M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
 
@@ -170,6 +170,18 @@ Each step ends with its tests passing against PostgreSQL 16.14.
 | 7 · End-to-end check and guide | `tools/check_m8.py`, a `docs/m8-contract-checks.md` guide, the README link, CI and Phase 2 plan progress | `check_m8` runs AC-17, AC-18, the rest of AC-21 and the findings part of AC-22 through the installed CLI and HTTP API, locally and against the quickstart image. | `check_m8`, `check_m7` and `check_m1` to `check_m4` pass, and CI is green. |
 
 Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are done.
+
+**Progress, 1 December 2026.**
+
+- **Step 1 is done.** [columns.py](../src/glineage/columns.py) works out each observation's `columnEvidence`, and each dataset's provenance gains `schemaReceiptId`. Migration `0009` resets the projection generation, so observations projected before M8 gain the evidence when the upgraded service first projects.
+- **The evidence.** `columnEvidence` lists `attributes`, each with its `name`, `transformations` and `receipts`. It adds `lineageOmitsDataset` or `lineageIncomplete` where they apply. It is absent when the run reports no column lineage, which step 4 reads as `no_column_evidence`.
+- **Choices made in the build.**
+    - A transit trace follows field-level lineage only, as [column evidence](#column-evidence-on-observations) describes. A dataset-level entry on a transit leg selects rows but delivers no field.
+    - A traced attribute gathers the transformation types and receipts of every entry it passed through.
+    - A push whose lineage lists no output field records `lineageOmitsDataset`.
+    - An observation that groups several transit paths combines them. It lists every attribute any path traced, and sets a flag when any path does. A path with no lineage leaves the evidence incomplete.
+    - Transit pairing and column evidence read the same parse of the `columnLineage` facet, so they can't disagree about what it says.
+- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests. All 499 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
 
 ## Acceptance
 

@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import cached_property
+from typing import NamedTuple
 
 from .models import Instant, stable_key
 from .storage import receipt_body
@@ -107,6 +109,7 @@ class Dataset:
         schema = self.facets.get("schema")
         if isinstance(schema, dict) and isinstance(schema.get("fields"), list):
             result["schema"] = {"fields": _schema_fields(schema["fields"])}
+            result["schemaReceiptId"] = self.dataset_facet_receipts["schema"]
         version = self.facets.get("version")
         if isinstance(version, dict) and isinstance(version.get("datasetVersion"), str):
             result["version"] = version["datasetVersion"]
@@ -114,6 +117,16 @@ class Dataset:
         if row_count is not None:
             result["rowCount"] = row_count
         return result
+
+    @cached_property
+    def column_lineage(self):
+        """The dataset's columnLineage facet, parsed once the delivery is assembled. None without the facet."""
+        parsed = _column_lineage(self.facets.get("columnLineage"))
+        if parsed is None:
+            return None
+        receipt = self.dataset_facet_receipts["columnLineage"]
+        position = next(position for position, item in self.mentions.items() if item == receipt)
+        return ColumnLineage((position, receipt), *parsed)
 
     @property
     def row_count(self):
@@ -142,6 +155,50 @@ def _stat_count(statistics, key):
     if type(count) in (int, Decimal) and 0 <= count <= 2**63 - 1 and count == int(count):
         return int(count)
     return None
+
+
+class LineageEntry(NamedTuple):
+    """One input field a columnLineage facet names. A dataset-level entry has no output field."""
+    output_field: str | None
+    namespace: str
+    name: str
+    field: str | None
+    types: frozenset
+
+
+@dataclass(frozen=True)
+class ColumnLineage:
+    receipt: tuple  # (ledger position, receipt ID) of the update whose facet this is
+    fields: dict  # output field name -> the LineageEntry items of its inputFields
+    dataset: tuple  # dataset-level LineageEntry items, which affect the whole output
+
+    def entries(self):
+        for group in self.fields.values():
+            yield from group
+        yield from self.dataset
+
+
+def _lineage_entry(output_field, entry):
+    if not isinstance(entry, dict) or not all(isinstance(entry.get(key), str) for key in ("namespace", "name")):
+        return None
+    transformations = entry.get("transformations") if isinstance(entry.get("transformations"), list) else ()
+    types = frozenset(item["type"] for item in transformations if isinstance(item, dict) and isinstance(item.get("type"), str))
+    field_name = entry.get("field") if isinstance(entry.get("field"), str) else None
+    return LineageEntry(output_field, entry["namespace"], entry["name"], field_name, types)
+
+
+def _column_lineage(facet):
+    """Parse a columnLineage facet, skipping malformed parts. An output field counts only with an inputFields list."""
+    if not isinstance(facet, dict):
+        return None
+    fields = {}
+    for output_field, item in (facet["fields"].items() if isinstance(facet.get("fields"), dict) else ()):
+        if isinstance(item, dict) and isinstance(item.get("inputFields"), list):
+            entries = (_lineage_entry(output_field, part) for part in item["inputFields"])
+            fields[output_field] = tuple(entry for entry in entries if entry is not None)
+    dataset = facet.get("dataset")
+    entries = (_lineage_entry(None, part) for part in dataset) if isinstance(dataset, list) else ()
+    return fields, tuple(entry for entry in entries if entry is not None)
 
 
 _SCHEMA_DEPTH = 32

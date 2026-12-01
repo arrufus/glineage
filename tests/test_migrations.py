@@ -12,7 +12,7 @@ pytestmark = pytest.mark.integration
 
 MIGRATIONS = ["0001_ledger.sql", "0002_ingest_projection.sql", "0003_agreements_reports.sql", "0004_projection_replay.sql",
               "0005_coverage.sql", "0006_review_fixes.sql", "0007_contract_registry.sql",
-              "0008_contract_projection.sql"]
+              "0008_contract_projection.sql", "0009_column_evidence.sql"]
 
 
 def test_clean_postgres_install_and_idempotent_retry(empty_schema):

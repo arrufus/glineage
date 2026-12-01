@@ -201,6 +201,7 @@ def _check_projectable(deliveries):
         for dataset in delivery.datasets.values():
             json.dumps(dataset.provenance())
             json.dumps(dataset.volume_measurement(delivery.cumulative_statistics))
+            dataset.column_lineage  # noqa: B018 - parse each facet while a failure can still exclude only this run
 
 
 def _failure(run_key, rows, resolve, error):
