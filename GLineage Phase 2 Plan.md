@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 and M8 are complete, and M9 is planned · 1 December 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8 and M9 are complete · 1 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -145,6 +145,24 @@ The [M8 contract checks guide](docs/m8-contract-checks.md) covers reading the ch
 - **Claims.** A claim that differs shows on the observation. It raises no finding.
 
 The [M9 plan](docs/m9-classification-adoption-plan.md) sets out the design and the work steps. It also records ten design choices, which the product owner confirmed the same day.
+
+**Progress, 1 December 2026.** M9 is complete.
+
+- **Classification.** Governance sets an ordered list of labels and overrides single datasets through two registry commands under a new `classification:write` grant. A dataset's classification is its override, or else the highest-ranked label among its provider's contracts. `glineage classification show` and `/api/v1/classifications` read it with its sources.
+- **Claims.** Classification tags on events, from the OpenLineage `tags` facet, are recorded on observations. Reports check them, and they never change a classification.
+- **Ranking.** Report rows and inferred candidates show their classification and rank highest first, so undeclared flows sort by classification. Reports use rule version `phase2-draft-2`.
+- **Adoption.** `glineage contract adoption` and `/api/v1/contracts/adoption` show which consumers pin which version of a contract, at a time and over a period, in agreement with *Version lag*.
+- **Upgrade.** Migration `0011` adds an index and needs no projection rebuild.
+
+The [M9 classification and adoption guide](docs/m9-classification-adoption.md) covers the list, overrides, claims, reports, the adoption view and the upgrade.
+
+**Verified.** All 612 tests passed against PostgreSQL 16.14, 53 of them new in M9. `tools/check_m9.py` passed against a local service and against the quickstart image, through the installed CLI and HTTP API. It covers:
+
+- AC-19
+- AC-20
+- the classification part of AC-21: classifications, claims and adoption survive raw reduction, rebuild and restart, a report issued under M8's rules is unchanged after the upgrade, and reissuing it starts a series under `phase2-draft-2`
+
+`check_m1` to `check_m4`, `check_m7` and `check_m8` also passed, and CI runs `check_m9` in both jobs.
 
 ### M10 · Browser interface
 
