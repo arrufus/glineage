@@ -27,13 +27,15 @@ Registry writes use a versioned JSON file with `version`, `commandId`, `kind` an
 | --- | --- | --- |
 | `register_endpoint` | `endpointId`, `endpointType`, `environment`, `partyId`. Boundary endpoints also carry `direction` and `counterparty`. A transit designation is optional. | Operator |
 | `register_mapping` | `entityKind`, `namespace`, `name`, `endpointId`. `name` may be exact or a prefix with a terminal `*`. | Operator |
-| `register_source` | `sourceId`, `environment`, `jobScopes`, and optional `jobEndpointIds` and `delegatedEndpointIds`. The deployment auth configuration binds principals to source IDs. A monitor-only source can have an empty job scope list. | Operator |
+| `register_source` | `sourceId`, `environment`, `jobScopes`, and optional `jobEndpointIds`, `delegatedEndpointIds` and `inputSchemaShowsColumnsRead`. The deployment auth configuration binds principals to source IDs. A monitor-only source can have an empty job scope list. | Operator |
 | `register_scope` | `scopeId`, `sourceId`, `endpointId`, `direction`, `dataset`, explicit `counterpartyEndpointIds` or an explicit all-counterparties flag, `effectiveFrom`, and optional `effectiveTo` and heartbeat override. | Operator |
 | `set_alias` | `fromEndpointId`, `toEndpointId`. | Operator |
 | `propose_agreement` | `agreementId`, `revisionId`, `providerId`, `consumerId`, `purpose`, `selectors`, `validFrom`, and optional validity end, cadence, volume limits, permitted attributes and contract references. | Authorized provider or consumer party |
 | `activate_agreement`, `amend_agreement`, `suspend_agreement`, `terminate_agreement` | `agreementId`, `revisionId`, optional `effectiveAt` and `expectedPredecessorRevisionId` for amendment. `effectiveAt` defaults to receipt time. | Authorized provider party |
 | `supersede_contract_version` | `providerId`, contract type, ID, version and effective time. | Authorized provider party |
 | `register_contract` | `providerId`, contract type, ID, version, `mediaType`, `document` and an optional `digest`. See the [M7 plan](m7-contract-registry-plan.md#how-registration-works). | `contract:write` and the authorized provider party |
+| `set_classification_scale` | `labels`, lowest first, and `reason`. See the [M9 plan](m9-classification-adoption-plan.md#the-classification-list). | `classification:write` |
+| `set_dataset_classification` | `namespace`, `name`, `classification` and `reason`. A null `classification` clears the override. | `classification:write` |
 
 The [M2 guide](m2-agreements-reports.md) documents the implemented CLI commands. The server checks party and endpoint authority. Producer and monitor credentials carry only their scoped write grants. Graph queries, normalized evidence and issued reports require an explicit reader grant. Operators inspect raw diagnostics. Explicit issuance can be granted to authorized stewards and returns the report ID and checkpoint. The reader grant controls access to report contents.
 
@@ -45,6 +47,8 @@ Each case names its schema versions, rule settings and an ordered sequence of ac
 - [Checkpoint completeness case](../conformance/checkpoint-completeness.case.json) holds the report end at 12:00 UTC. A complete interval through 11:00 produces dormancy. A known gap at a later ledger checkpoint changes the expected result to unverified even with a fresh heartbeat.
 - [Schema drift case](../conformance/schema-drift.case.json) (AC-17, from M8) registers the [ODCS customer contract](../conformance/contracts/odcs/customer-contract.odcs.yaml) and an agreement that cites it. A run whose schema drops `email`, retypes `customer_id` and adds `loyalty_tier` produces drift. The same read without a schema stays governed, and its schema check is unknown.
 - [Out-of-scope attributes case](../conformance/out-of-scope-attributes.case.json) (AC-18, from M8) permits `customer_id` and `address`. A run whose column lineage reads `customer_id`, `address.city` and `email` produces out-of-scope attributes, ranked above the drift its retyped `customer_id` also causes. The same read without column lineage stays governed, and its attribute check is unknown.
+- [Classification case](../conformance/classification.case.json) (AC-19, from M9) registers the ODCS customer contract, sets a classification list and overrides two datasets. A run reads four datasets and claims one is `public`. The report ranks the undeclared flows by classification: an override's `restricted`, an override's `confidential` despite the claim, the contract's `internal`, then the unclassified dataset.
+- [Contract adoption case](../conformance/contract-adoption.case.json) (AC-20, from M9) has three consumers pin version 2.1.0 of the ODCS customer contract. One moves to 2.2.0, then the provider supersedes 2.1.0. The report gives the two remaining consumers *Version lag*, and the runner checks that the adoption view agrees.
 - [Facet examples](../conformance/facet-examples.json) exercise valid and invalid forms at each of the six supported facet definitions.
 
 ## Reproduce the live checks

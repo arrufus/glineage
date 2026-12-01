@@ -39,8 +39,9 @@ def run(service, name, openapi_contract):
         service.time = datetime.fromisoformat(step["at"])
         payload = step["payload"]
         if payload.get("kind") == "register_contract":
-            # The case carries the ODCS conformance contract as registered, byte for byte.
-            assert payload["data"]["document"] == CONTRACT
+            # The case carries the ODCS conformance contract as registered, byte for byte, under the command's version.
+            version = payload["data"]["version"]
+            assert payload["data"]["document"] == CONTRACT.replace("\nversion: 2.1.0\n", f"\nversion: {version}\n")
         if step["op"] == "preview":
             service.advance()
         response = service.request("POST", paths[step["op"]], step["actor"], json=payload)

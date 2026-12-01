@@ -152,3 +152,105 @@ def test_reports_filter_by_the_out_of_scope_attributes_finding(auth_file, monkey
     assert cli.main(["--url", "http://127.0.0.1:8000", "--auth-file", str(auth_file), "--principal", "reader",
                      "report", *arguments, "--finding", "out_of_scope_attributes"]) == 0
     assert sent == [request_line]
+
+
+def _row(dataset, classification, **fields):
+    return {"edge": {"providerId": "store://crm", "consumerId": "app://billing",
+                     "dataset": {"namespace": "postgres://crm-db:5432", "name": dataset}},
+            "primary": "undeclared_flow", "classification": classification,
+            "findingDetails": [{"code": "undeclared_flow", "reason": "No covering agreement"}], **fields}
+
+
+def test_report_display_shows_each_rows_classification_and_claims_that_do_not_match(capsys):
+    def claim(status, label, **checked):
+        return {"eventTime": "2026-11-23T11:00:00Z", "runId": "b8db7701-1b0e-4bff-8d10-80468e5b51f4", "label": label,
+                "receiptId": "b8db7701-1b0e-4bff-8d10-80468e5b51f4", "status": status, **checked}
+
+    cli._show({"reportEnd": "2026-11-23T12:00:00Z", "checkpoint": 9, "rows": [
+        _row("crm.public.orders", {"label": "PII", "rank": 5, "onList": False, "source": "contract"}),
+        _row("crm.public.customer", {"label": "confidential", "rank": 3, "onList": True, "source": "override"},
+             classificationClaims=[claim("differs", "public", classification="confidential"),
+                                   claim("matches", "Confidential", classification="confidential")]),
+        _row("crm.public.notes", {"rank": 0, "source": "none"}, classificationClaims=[claim("unverifiable", "internal")]),
+        # A report issued before M9 has no classification.
+        {key: value for key, value in _row("crm.public.legacy", {}).items() if key != "classification"},
+    ]})
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:] == [
+        "store://crm → app://billing  postgres://crm-db:5432 / crm.public.orders  undeclared_flow · PII (off the list)",
+        "  No covering agreement",
+        "store://crm → app://billing  postgres://crm-db:5432 / crm.public.customer  undeclared_flow · confidential",
+        "  No covering agreement",
+        "  Classification claim at 2026-11-23T11:00:00Z: public, but the dataset is classified confidential",
+        "store://crm → app://billing  postgres://crm-db:5432 / crm.public.notes  undeclared_flow · unclassified",
+        "  No covering agreement",
+        "  Classification claim at 2026-11-23T11:00:00Z: internal, which can't be checked: the dataset is unclassified",
+        "store://crm → app://billing  postgres://crm-db:5432 / crm.public.legacy  undeclared_flow",
+        "  No covering agreement",
+    ]
+
+
+def test_classification_show_prints_the_classification_its_sources_and_its_overrides(capsys):
+    provenance = {"receiptId": "b8db7701-1b0e-4bff-8d10-80468e5b51f4", "checkpoint": 4, "subject": "governance"}
+    cli._show({
+        "checkpoint": 7, "providerId": "store://crm",
+        "dataset": {"namespace": "postgres://crm-db:5432", "name": "crm.public.customer"},
+        "classification": {
+            "label": "confidential", "rank": 3, "onList": True, "source": "override",
+            "override": {"classification": "confidential", "reason": "Emails are hashed", **provenance,
+                         "receivedAt": "2026-11-23T10:00:00Z"},
+            "contracts": [{"type": "ODCS", "id": "crm-customer", "version": "2.1.0", "receiptId": provenance["receiptId"],
+                           "dataset": "customers", "join": "derived", "label": "restricted",
+                           "properties": [["email"], ["address", "postcode"]]},
+                          {"type": "ODCS", "id": "crm-notes", "version": "1.0.0", "receiptId": provenance["receiptId"],
+                           "dataset": "notes", "join": "mapping"}],
+        },
+        "overrides": [{"classification": "public", "reason": "First look", **provenance, "receivedAt": "2026-11-23T09:00:00Z"},
+                      {"classification": None, "reason": "Withdrawn", **provenance, "receivedAt": "2026-11-23T09:30:00Z"}],
+        "scale": {"labels": ["public", "internal", "confidential", "restricted"], "reason": "Policy", **provenance,
+                  "receivedAt": "2026-11-23T08:00:00Z"},
+    })
+    assert capsys.readouterr().out.splitlines() == [
+        "Classification of postgres://crm-db:5432 / crm.public.customer from store://crm at checkpoint 7",
+        "  confidential, rank 3, from the override set by governance: Emails are hashed",
+        "  Contract ODCS crm-customer 2.1.0 · customers (derived): restricted on email, address.postcode",
+        "  Contract ODCS crm-notes 1.0.0 · notes (mapping): no label",
+        "  Override at 2026-11-23T09:00:00Z by governance: public · First look",
+        "  Override at 2026-11-23T09:30:00Z by governance: cleared · Withdrawn",
+        "  List, lowest first: public, internal, confidential, restricted",
+    ]
+
+
+@pytest.mark.parametrize("arguments,kind", [(["classification", "set"], "set_dataset_classification"),
+                                            (["classification", "scale", "set"], "set_classification_scale")])
+def test_classification_commands_send_their_command_file(auth_file, tmp_path, monkeypatch, arguments, kind):
+    sent = []
+
+    def request(url, token, method, path, raw, wait, *, local_auth):
+        sent.append((method, path, json.loads(raw)["kind"]))
+        return 201, {"receiptId": "b8db7701-1b0e-4bff-8d10-80468e5b51f4", "checkpoint": 3}
+
+    command = tmp_path / "command.json"
+    command.write_text(json.dumps({"version": 1, "commandId": "classify-1", "kind": kind, "data": {}}))
+    monkeypatch.setattr(cli, "_call", request)
+    base = ["--url", "http://127.0.0.1:8000", "--auth-file", str(auth_file), "--principal", "provider"]
+    assert cli.main([*base, *arguments, str(command)]) == 0
+    assert sent == [("POST", "/api/v1/registry/commands", kind)]
+    other = "set_classification_scale" if kind == "set_dataset_classification" else "set_dataset_classification"
+    command.write_text(json.dumps({"version": 1, "commandId": "classify-2", "kind": other, "data": {}}))
+    assert cli.main([*base, *arguments, str(command)]) == 1
+
+
+def test_classification_show_asks_for_one_dataset(auth_file, monkeypatch):
+    sent = []
+
+    def request(url, token, method, path, raw, wait, *, local_auth):
+        sent.append((method, path))
+        return 200, {}
+
+    monkeypatch.setattr(cli, "_call", request)
+    assert cli.main(["--url", "http://127.0.0.1:8000", "--auth-file", str(auth_file), "--principal", "reader", "--json",
+                     "classification", "show", "--provider", "store://crm", "--namespace", "postgres://crm-db:5432",
+                     "--name", "crm.public.customer", "--min-checkpoint", "4"]) == 0
+    assert sent == [("GET", "/api/v1/classifications?providerId=store%3A%2F%2Fcrm&namespace=postgres%3A%2F%2Fcrm-db%3A5432"
+                            "&name=crm.public.customer&minCheckpoint=4")]

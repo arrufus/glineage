@@ -918,6 +918,32 @@ components:
                 description: The properties that carry the label.
                 type: array
                 items: { $ref: '#/components/schemas/AttributePath' }
+    ClassificationScaleRecord:
+      description: The classification list, lowest first, and the command that set it.
+      allOf:
+        - { $ref: '#/components/schemas/ClassificationProvenance' }
+        - type: object
+          required: [labels]
+          properties:
+            labels:
+              type: array
+              items: { type: string }
+    ClassificationClaim:
+      description: >-
+        A classification that an observation's event claimed for the dataset, checked against the dataset's
+        classification. A claim never changes the classification.
+      type: object
+      required: [eventTime, runId, label, receiptId, status]
+      properties:
+        eventTime: { type: string, format: date-time }
+        runId: { type: string, format: uuid }
+        label: { type: string, description: The claimed label, as the tag gave it. }
+        receiptId: { type: string, format: uuid }
+        source: { type: string, description: The tag's source, such as USER or INTEGRATION. }
+        status:
+          description: unverifiable when the dataset is unclassified.
+          enum: [matches, differs, unverifiable]
+        classification: { type: string, description: The label the claim was checked against. }
     ClassificationRead:
       type: object
       required: [checkpoint, providerId, dataset, classification, overrides]
@@ -930,15 +956,7 @@ components:
           description: Every override and clearing recorded for the dataset by the checkpoint, oldest first.
           type: array
           items: { $ref: '#/components/schemas/ClassificationOverride' }
-        scale:
-          allOf:
-            - { $ref: '#/components/schemas/ClassificationProvenance' }
-            - type: object
-              required: [labels]
-              properties:
-                labels:
-                  type: array
-                  items: { type: string }
+        scale: { $ref: '#/components/schemas/ClassificationScaleRecord' }
     AgreementProposal:
       type: object
       required: [agreementId, revisionId, providerId, consumerId, purpose, selectors, validFrom]
@@ -1119,6 +1137,9 @@ components:
           type: array
           items: { type: object }
         originDatasets:
+          description: >-
+            The provenance of each dataset the observation shares. A dataset whose event carried a tag with the key
+            classification, for the whole dataset, lists it in classificationClaims with its receipt.
           type: array
           items: { type: object }
         transitPaths:
@@ -1129,6 +1150,10 @@ components:
           items: { $ref: '#/components/schemas/Interval' }
         rowCount: { type: integer, minimum: 0 }
         columnEvidence: { $ref: '#/components/schemas/ColumnEvidence' }
+        classification:
+          description: On a report's inferred candidates, the classification of the candidate's dataset.
+          allOf:
+            - { $ref: '#/components/schemas/Classification' }
     ColumnEvidence:
       type: object
       description: >-
@@ -1625,6 +1650,13 @@ components:
         reportEnd: { type: string, format: date-time }
         checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
         ruleVersion: { type: string }
+        classificationScale: { $ref: '#/components/schemas/ClassificationScaleRecord' }
+        offListLabels:
+          description: >-
+            The classification labels on the report's rows and inferred candidates that the list doesn't hold, each
+            once as first written. They rank above the whole list.
+          type: array
+          items: { type: string }
         request: { $ref: '#/components/schemas/ReportRequest' }
         settings: { type: object }
         coverage:
@@ -1663,6 +1695,24 @@ components:
               attributeChecks:
                 type: array
                 items: { $ref: '#/components/schemas/AttributeCheck' }
+              classification:
+                description: >-
+                  The classification of the row's dataset. Rows rank by its rank, highest first, then by edge. It sits
+                  on the row, not in findings, so a classification change never revises a finding.
+                allOf:
+                  - { $ref: '#/components/schemas/Classification' }
+              attributeClassifications:
+                description: The classification that a contract property gives each attribute the row's checks name.
+                type: array
+                items:
+                  type: object
+                  required: [name, classification]
+                  properties:
+                    name: { type: string }
+                    classification: { type: string }
+              classificationClaims:
+                type: array
+                items: { $ref: '#/components/schemas/ClassificationClaim' }
               inferredObservations:
                 type: array
                 items: { $ref: '#/components/schemas/Observation' }

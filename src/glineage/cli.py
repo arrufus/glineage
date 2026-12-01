@@ -75,6 +75,52 @@ def _contract_query(args, path):
     return "GET", path + ("?" + urlencode(params) if params else ""), None
 
 
+def _classification_query(args):
+    params = {"providerId": args.provider, "namespace": args.namespace, "name": args.name}
+    if args.min_checkpoint is not None:
+        params["minCheckpoint"] = args.min_checkpoint
+    return "GET", "/api/v1/classifications?" + urlencode(params), None
+
+
+def _label(classification):
+    """A classification in a few words: its label, and whether the list holds it."""
+    if "label" not in classification:
+        return "unclassified"
+    return classification["label"] + ("" if classification["onList"] else " (off the list)")
+
+
+def _claim_line(claim):
+    """One line for a claim that doesn't match the classification, or None for one that does."""
+    if claim["status"] == "differs":
+        return (f"Classification claim at {claim['eventTime']}: {claim['label']}, "
+                f"but the dataset is classified {claim['classification']}")
+    if claim["status"] == "unverifiable":
+        return f"Classification claim at {claim['eventTime']}: {claim['label']}, which can't be checked: the dataset is unclassified"
+    return None
+
+
+def _show_classification(result):
+    dataset = result["dataset"]
+    classification = result["classification"]
+    print(f"Classification of {dataset['namespace']} / {dataset['name']} from {result['providerId']} "
+          f"at checkpoint {result['checkpoint']}")
+    line = f"  {_label(classification)}"
+    if "label" in classification:
+        line += f", rank {classification['rank']}, from the {classification['source']}"
+    if override := classification.get("override"):
+        line += f" set by {override['subject']}: {override['reason']}"
+    print(line)
+    for item in classification.get("contracts", []):
+        given = item.get("label", "no label")
+        paths = ", ".join(_path(path) for path in item.get("properties", []))
+        print(f"  Contract {item['type']} {item['id']} {item['version']} · {item['dataset']} ({item['join']}): {given}"
+              + (f" on {paths}" if paths else ""))
+    for item in result["overrides"]:
+        print(f"  Override at {item['receivedAt']} by {item['subject']}: {item['classification'] or 'cleared'} · {item['reason']}")
+    if scale := result.get("scale"):
+        print(f"  List, lowest first: {', '.join(scale['labels'])}")
+
+
 def _adoption_query(args):
     params = {
         key: value for key, value in {
@@ -183,6 +229,9 @@ def _parser():
     operator = groups.add_parser("operator").add_subparsers(dest="action", required=True)
     coverage = groups.add_parser("coverage").add_subparsers(dest="action", required=True)
     contract = groups.add_parser("contract").add_subparsers(dest="action", required=True)
+    classification = groups.add_parser("classification").add_subparsers(dest="action", required=True)
+    scale = classification.add_parser("scale", help="Set the classification list").add_subparsers(dest="scale_action",
+                                                                                                  required=True)
 
     for group, action, kind in (
         (endpoint, "register", "register_endpoint"), (endpoint, "alias", "set_alias"), (endpoint, "map", "register_mapping"),
@@ -191,6 +240,7 @@ def _parser():
         (agreement, "propose", "propose_agreement"), (agreement, "activate", "activate_agreement"),
         (agreement, "amend", "amend_agreement"), (agreement, "suspend", "suspend_agreement"),
         (agreement, "terminate", "terminate_agreement"), (agreement, "supersede", "supersede_contract_version"),
+        (classification, "set", "set_dataset_classification"), (scale, "set", "set_classification_scale"),
     ):
         command = group.add_parser(action)
         command.add_argument("file", type=Path)
@@ -207,6 +257,11 @@ def _parser():
     listed.add_argument("--min-checkpoint", type=int)
     listed.add_argument("--cursor")
     listed.set_defaults(prepare=lambda args: _contract_query(args, _CONTRACTS))
+    shown = classification.add_parser("show", help="Show a dataset's classification, its sources and its overrides")
+    for flag, dest in (("--provider", "provider"), ("--namespace", "namespace"), ("--name", "name")):
+        shown.add_argument(flag, dest=dest, required=True)
+    shown.add_argument("--min-checkpoint", type=int)
+    shown.set_defaults(prepare=_classification_query)
     adoption = contract.add_parser("adoption", help="Show which consumers pin which versions of one contract")
     for flag, dest in (("--provider", "provider"), ("--type", "contract_type"), ("--id", "contract_id")):
         adoption.add_argument(flag, dest=dest, required=True)
@@ -371,6 +426,9 @@ def _show(result):
     if isinstance(result, dict) and "consumers" in result and "changes" in result:
         _show_adoption(result)
         return
+    if isinstance(result, dict) and "classification" in result and "overrides" in result:
+        _show_classification(result)
+        return
     if isinstance(result, dict) and "rows" in result:
         print(f"Report through {result['reportEnd']} at checkpoint {result['checkpoint']}")
         if coverage := result.get("coverage"):
@@ -386,11 +444,15 @@ def _show(result):
         for row in result["rows"]:
             edge = row["edge"]
             dataset = edge["dataset"]
-            print(f"{edge['providerId']} → {edge['consumerId']}  {dataset['namespace']} / {dataset['name']}  {row['primary'] or 'no finding'}")
+            # Reports from M9 rank rows by classification. Earlier reports have none.
+            classified = f" · {_label(row['classification'])}" if "classification" in row else ""
+            print(f"{edge['providerId']} → {edge['consumerId']}  {dataset['namespace']} / {dataset['name']}  "
+                  f"{row['primary'] or 'no finding'}{classified}")
             detail = next((item for item in row.get("findingDetails", []) if item["code"] == row["primary"]), None)
             if detail or row.get("reason"):
                 print(f"  {detail['reason'] if detail else row['reason']}")
-            lines = [*map(_schema_line, row.get("schemaChecks", [])), *map(_attribute_line, row.get("attributeChecks", []))]
+            lines = [*map(_schema_line, row.get("schemaChecks", [])), *map(_attribute_line, row.get("attributeChecks", [])),
+                     *map(_claim_line, row.get("classificationClaims", []))]
             for line in lines:
                 if line:
                     print(f"  {line}")

@@ -1,6 +1,6 @@
 # M9 · Classification and contract adoption · Plan
 
-**Status** In progress. Steps 1 to 5 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 6 of 7 are done · 1 December 2026
 
 M9 gives every dataset in a report a classification that GLineage can rank by, and shows which consumers have adopted which contract version. The classification comes from the contract, through its adapter, unless the registry overrides it. A classification on an event is a claim that GLineage records and checks. It never changes the classification. Reports list the most sensitive flows first, so the first list a steward reads is short. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) defines the milestone, and its exit is:
 
@@ -190,7 +190,18 @@ Step 1 comes first, and step 2 follows it. Step 5 depends on nothing in steps 1 
     - `at` defaults to now and `since` to seven days before it, the default report lookback. A `since` that isn't before `at` is refused with `invalid_adoption_period`.
     - The view covers every consumer of the contract, whatever its environment.
     - As with the classification read, the view's OpenAPI arrives with it, so tests validate its documents now. The CLI prints the consumers and the changes, and `--json` prints the document.
-- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9, [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6, [test_m9_classification_reports.py](../tests/test_m9_classification_reports.py) has 5 and [test_m9_contract_adoption.py](../tests/test_m9_contract_adoption.py) has 8. One of them checks the view and a report agree on version lag at six times across supersessions, an amendment and a termination. All 603 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
+- **Step 6 is done.**
+    - **OpenAPI.** Report rows gain `classification`, `attributeClassifications` and `classificationClaims`, and inferred candidates gain `classification`. The report gains `classificationScale` and `offListLabels`. New components are `ClassificationClaim` and `ClassificationScaleRecord`, which the classification read now shares. A test checks that OpenAPI declares every field of real reports, rows and candidates.
+    - **CLI.** `classification set` and `classification scale set` send their command files, and `classification show` prints a dataset's classification, its sources, its overrides and the list. `report preview` and `report show` print each row's classification after its primary finding. They also print a line for each claim that differs or can't be checked.
+    - **Conformance.** [classification.case.json](../conformance/classification.case.json) and [contract-adoption.case.json](../conformance/contract-adoption.case.json) register the ODCS customer contract and run through HTTP in [test_m9_conformance.py](../tests/test_m9_conformance.py).
+- **Choices made in the build of step 6.**
+    - The CLI shows a classification as its label, `unclassified`, or a label marked `(off the list)`. A claim that matches prints nothing. Reports issued before M9 have no classification, and they print as before.
+    - `classification set` refuses a file for the list, and `classification scale set` refuses a file for a dataset, as other command files are checked against their kind.
+    - The AC-19 case expects its four undeclared rows in rank order, which case format 1 can state. The runner checks the classifications, the override's provenance and the claim.
+    - The AC-20 case expects *Version lag* as the primary finding for the two consumers left on 2.1.0. It expects *Unverified agreement* for the one that moved, because no monitoring scope covers its edge. The runner checks the adoption view and its agreement with the report.
+    - The AC-20 case also registers version 2.2.0, as the conformance contract under a new version. M8's runner now checks that a case's document is the conformance contract under the command's version.
+    - The [M0 guide](m0-contracts.md) lists the two commands and the two cases. It also adds `register_source`'s `inputSchemaShowsColumnsRead`, which M8 left out of that table.
+- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9, [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6, [test_m9_classification_reports.py](../tests/test_m9_classification_reports.py) has 5, [test_m9_contract_adoption.py](../tests/test_m9_contract_adoption.py) has 8 and [test_m9_conformance.py](../tests/test_m9_conformance.py) has 2. One of them checks that the view and a report agree on version lag at six times, across supersessions, an amendment and a termination. Step 6 also adds 5 CLI tests, and the static case test checks both new cases. All 612 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
 
 ## Acceptance
 
