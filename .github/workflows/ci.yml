@@ -42,7 +42,7 @@ jobs:
       - run: .venv/bin/python tools/check_m9.py
       - run: npx playwright install --with-deps chromium
         working-directory: ui
-      - run: .venv/bin/python tools/interface_tests.py
+      - run: .venv/bin/python tools/check_m10.py
       - if: always()
         run: docker compose down
 
@@ -84,7 +84,7 @@ jobs:
       # The quickstart image built the interface itself, so this tests what the image serves.
       - run: npx playwright install --with-deps chromium
         working-directory: ui
-      - run: .venv/bin/python tools/interface_tests.py
+      - run: .venv/bin/python tools/check_m10.py
       - run: >-
           .venv/bin/python tools/check_m5.py --project glineage-release --airflow-python .venv-airflow/bin/python
           --marquez-url http://127.0.0.1:55000 --results "$RUNNER_TEMP/compatibility.json"

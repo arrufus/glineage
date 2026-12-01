@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8 and M9 are complete, and M10 is planned · 1 December 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8, M9 and M10 are complete · 1 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -189,6 +189,31 @@ Keep the interface narrow, as the concept definition requires: it reads and expl
 - **Accessibility.** Core screens meet WCAG 2.2 AA with a keyboard alone, and a table lists the graph's edges.
 
 The [M10 plan](docs/m10-browser-interface-plan.md) sets out the design and the work steps. It also records eight design choices, which the product owner confirmed the same day.
+
+**Progress, 1 December 2026.** M10 is complete.
+
+- **Reads.** The API lists issued reports, agreements and an endpoint's neighbourhood, and gives the signed-in session. Reports carry finding counts, computed when served. The CLI has a command for each read.
+- **Sign-in.** The auth file can trust several issuers, each with its own principals, and grants can come from a token's groups. People sign in through OpenID Connect with PKCE, and tokens stay in memory. The quickstart offers a role picker, only with development tokens and on a loopback address.
+- **The interface.** It is TypeScript and React, built in CI and in the image, and served under `/ui` with a strict Content Security Policy. Its screens:
+    - reports and previews, and the report overview with its filters
+    - edge and finding detail, and finding history
+    - the graph with its table and neighbourhoods
+    - agreements, contracts and adoption, and classification
+    - issue, operations and diagnostics
+
+  Each screen needs one grant.
+- **Demonstration.** The [stakeholder demonstration](docs/stakeholder-demo.md) runs in the browser. On the local reference workload, the graph opens in under 80 ms at p95.
+
+The [M10 browser interface guide](docs/m10-browser-interface.md) covers opening the interface, signing people in through an identity provider, each screen and its grant, security, development and upgrade.
+
+**Verified.** All 639 tests passed against PostgreSQL 16.14, 27 of them new in M10.
+
+`tools/check_m10.py` passed against a local service and against the quickstart image. It:
+- runs 25 browser tests, by keyboard alone, with axe's WCAG 2.2 AA rules on every screen
+- checks every API exchange the pages made against the OpenAPI contract
+- covers AC-24 to AC-28, and shows the M8 and M9 conformance cases in the browser
+
+`check_m1` to `check_m4` and `check_m7` to `check_m9` also passed, and CI runs `check_m10` in both jobs.
 
 ### M11 · Pilot validation and release 0.2.0
 

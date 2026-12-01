@@ -40,7 +40,8 @@ test("The reference workload's graph opens within the pilot's report budget", as
       p50Milliseconds: Math.round(percentile(times, 0.5)), p95Milliseconds: Math.round(percentile(times, 0.95)),
       maxMilliseconds: Math.round(Math.max(...times)), budgetMilliseconds: reference.budgetMilliseconds };
     results.push(result);
-    console.log(`Graph timing ${JSON.stringify(result)}`);
+    console.log(`   The graph of ${environment}, ${result.rows} rows, opened in ${result.p95Milliseconds} ms at p95 over `
+      + `${SAMPLES} opens, and ${result.firstMilliseconds} ms the first time. The budget is ${result.budgetMilliseconds} ms.`);
     expect(result.p95Milliseconds).toBeLessThanOrEqual(reference.budgetMilliseconds);
   }
   await info.attach("graph-timing.json", { body: JSON.stringify(results, null, 2), contentType: "application/json" });

@@ -1,6 +1,6 @@
 # M10 · Browser interface · Plan
 
-**Status** In progress. Steps 1 to 6 of 7 are done · 1 December 2026
+**Status** Complete. All seven steps are done · 1 December 2026
 
 M10 gives stakeholders a browser interface to GLineage. A steward signs in, opens a report, follows a finding to its evidence and history, and sees the graph coloured by finding. The interface reads and explains reconciliation, and it never computes a finding of its own: every screen shows documents the API returns, which are the documents the CLI prints. Registry writes stay in the CLI and API, where CI files keep them repeatable. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m10--browser-interface) defines the milestone, and its exit is:
 
@@ -264,9 +264,30 @@ Steps 1 and 2 can run in parallel. Step 3 needs both. Steps 4 and 5 follow step 
       | Reference transit | 1 | Image | 16 ms | 11 ms | 13 ms |
 
     - **What the timing doesn't show.** The reference workload's environments have two and three endpoints, so the timing measures reading a report and drawing it, not laying out a large graph. The test takes any service and environment, so the pilot owner's workload can be timed the same way once it is agreed.
+- **Step 7 is done.**
+    - **Check.** [check_m10.py](../tools/check_m10.py) runs the browser suites in five scenes, then checks every API exchange the pages made against the OpenAPI contract. It takes `--pause` for a demonstration.
+    - **CI.** Both jobs run `check_m10` in place of the browser runner: the service job against the installed package, and the compatibility job against the quickstart image.
+    - **Guide.** The [M10 browser interface guide](m10-browser-interface.md) covers:
+        - the end-to-end check
+        - opening the interface
+        - the issuers form of the auth file, and registering the interface with an identity provider
+        - what each screen shows and which grant it needs
+        - how the interface keeps to the API
+        - security, development and upgrade
+        - limits
+
+      The README links to it and to the [stakeholder demonstration](stakeholder-demo.md).
+- **Choices made in the build of step 7.**
+    - **The API contract test is a check on recorded exchanges.** The plan's contract tests check every interface request against the OpenAPI contract.
+        - The browser suites record each `/api/v1/` exchange a page makes: method, path, query, status, and the request and response bodies.
+        - [interface_contract.py](../tools/interface_contract.py) then checks each one against the contract with the JSON Schema validator the API tests use. The operation must be documented, and its query parameters and status declared. The request and response bodies must validate, formats included.
+        - It checked 320 exchanges across 17 operations and found no departure. [test_m10_interface_contract.py](../tests/test_m10_interface_contract.py) shows it reports each kind of departure.
+    - **The browser runner is split** so that `check_m10` seeds once and runs the suites scene by scene. `interface_tests.py` still runs all or some of the suites for development.
+    - **The README's quickstart names the interface's address.**
+    - **A slip from M9 is repaired.** M9's step 7 edit dropped the [M9 plan](m9-classification-adoption-plan.md)'s Acceptance, Design choices, Risks and References sections, which other documents link to. They are restored as they were.
 - **Tests.**
-    - [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 16. All 637 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
-    - The browser has 25 tests, and they pass against a local service and against an image built from this tree:
+    - [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests, [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 16 and [test_m10_interface_contract.py](../tests/test_m10_interface_contract.py) has 2. All 639 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
+    - `check_m10` passes against a local service and against a quickstart image built from this tree. It runs the browser's 25 tests:
         - [e2e/sign-in.spec.ts](../ui/e2e/sign-in.spec.ts): 6 tests for AC-24
         - [e2e/reports.spec.ts](../ui/e2e/reports.spec.ts): AC-25 and AC-26
         - [e2e/graph.spec.ts](../ui/e2e/graph.spec.ts): 2 tests for AC-27

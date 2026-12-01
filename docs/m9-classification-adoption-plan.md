@@ -217,3 +217,47 @@ Step 1 comes first, and step 2 follows it. Step 5 depends on nothing in steps 1 
       The README links to it.
     - **Results.** `check_m9` passed against a local service and against a quickstart image built from this tree. So did `check_m1` to `check_m4`, `check_m7` and `check_m8`.
 - **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9, [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6, [test_m9_classification_reports.py](../tests/test_m9_classification_reports.py) has 5, [test_m9_contract_adoption.py](../tests/test_m9_contract_adoption.py) has 8 and [test_m9_conformance.py](../tests/test_m9_conformance.py) has 2. One of them checks that the view and a report agree on version lag at six times, across supersessions, an amendment and a termination. Step 6 also added 5 CLI tests, and the static case test checks both new cases. All 612 tests pass against PostgreSQL 16.14, 53 of them new in M9.
+
+## Acceptance
+
+| Criterion | What M9 closes |
+| --- | --- |
+| AC-19 · Classify through the contract, override, and claim a different classification | All of it |
+| AC-20 · Supersede a version that two consumers pin and one has moved past | All of it |
+| AC-21 · Rebuild after raw reduction, and reissue | The classification part: resolved classifications and claims rebuild identically, and reissuing an M8 report starts a series under `phase2-draft-2` |
+
+**Quality gates.** All existing tests pass, along with the new M9 tests. `check_m1` to `check_m4`, `check_m7`, `check_m8` and `check_m9` pass, and CI is green on the merge to main. Reports issued before the upgrade don't change.
+
+## Design choices
+
+These choices come from this plan, not from the Phase 2 plan. The product owner confirmed all ten on 1 December 2026.
+
+1. **A contract dataset's classification is the highest-ranked classification among its properties.** ODCS v3 classifies only properties. A table with one restricted column is a restricted dataset. That over-classifies wide tables, but it never under-classifies them, and attribute checks show which attributes actually moved.
+2. **A dataset's contracts are those that derive its identity or that an agreement maps to it, each at its highest registered version.** Classification describes the dataset now, not the version one consumer pins. Versions compare by Semantic Versioning precedence. A version that isn't one ranks by registration order. When contracts disagree, the highest rank wins, and every source is listed.
+3. **Classification is read at the report's checkpoint, not effective-dated.** This matches contracts and source registrations. An override corrects what a dataset is, not what it became at some time.
+4. **Classification sits on report rows, not in finding details.** A finding's history then changes only when its result or evidence changes, as now. Classification is context for ranking.
+5. **Rows rank highest first across the whole report, then by edge.** A finding filter then gives each list in rank order. The alternative, ranking only undeclared and expired rows, would give a report two orders.
+6. **Labels compare case-insensitively after trimming.** Contracts write `Restricted` and `restricted` for the same thing. Reports show each label as its source wrote it.
+7. **A claim is a dataset-level tag with the key `classification`.** Field-level tags aren't read in M9. Claims count only from events received after the upgrade.
+8. **The adoption view is a read at a checkpoint, not an issued report.** Its changes come from revision intervals and supersessions in the ledger. A report's *Version lag* finding stays the issued record.
+9. **`classification:write` isn't scoped to a party.** Classification is a governance role across providers, unlike contract registration, which belongs to the provider's party.
+10. **An attribute's classification comes from the property whose path, joined with `.`, equals the attribute's name.** M8 compares attribute names the same way ([design choice 6](m8-schema-drift-attributes-plan.md#design-choices)). An attribute that matches no property shows no classification.
+
+## Risks
+
+| Risk | Effect | Mitigation |
+| --- | --- | --- |
+| Contracts classify few properties | Most datasets are unclassified, and ranking helps little | Overrides. Reports count unclassified rows. The pilot asks the provider for classified contracts. |
+| Contracts use labels the list doesn't hold | Off-list labels rank highest and crowd the first list | Reports list off-list labels, so governance can extend the list. |
+| Highest-of-properties over-classifies | A wide table ranks by its most sensitive column | Conservative by design. Attribute checks show the attributes that moved. |
+| Integrations tag classification under other keys, such as `pii` | Their claims aren't read | The guide names the key. A configurable key can follow if the pilot needs one. |
+| Adoption over a long period with many revisions | Slow reads | The view reads only revisions that cite one contract. M11 measures it on the pilot workload. |
+| Projection slows as the ledger grows, as M6 and M8 measured | Any future rebuild takes longer | M9 needs no rebuild. The slowdown itself needs investigating before the pilot, separately from M9. |
+
+## References
+
+- [OpenLineage tags dataset facet](https://openlineage.io/docs/spec/facets/dataset-facets/tag-facet), [TagsDatasetFacet 1-0-0](https://openlineage.io/spec/facets/1-0-0/TagsDatasetFacet.json)
+- [ODCS v3.2.0 JSON schema](../src/glineage/schemas/vendor/odcs-json-schema-v3.2.0-20261117.json), as vendored
+- [Concept definition · Contract formats](../GLineage%20—%20Concept%20Definition.md#contract-formats), and its risks and open questions
+- [Product specification · AR-4](../GLineage%20Product%20Specification.md#ar--agreement-registry), contract identity, supersession and version lag
+- [M7 plan](m7-contract-registry-plan.md) and [M8 plan](m8-schema-drift-attributes-plan.md)

@@ -9,7 +9,8 @@ disposable schema:
 It seeds the development service with the records in interface_scenario.py. Each M8 and M9 conformance case gets a
 development service of its own too, because each starts from an empty ledger. Two more services use the quickstart's
 roles: one holds the quickstart's sample report, for the stakeholder demonstration, and one the local reference
-workload, for timing the graph. Then the runner runs the Playwright suites in ui/. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
+workload, for timing the graph. Then the runner runs the Playwright suites in ui/, and checks every API exchange the
+pages made against the OpenAPI contract. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
 The interface must be built: locally with `npm --prefix ui run build`, or into the image.
 """
 
@@ -31,6 +32,7 @@ import httpx
 from check_m1 import build_auth_file, running_service, test_schema
 from check_m5 import headers_by_role
 from glineage.quickstart import _credentials, demo
+from interface_contract import check_log
 from interface_scenario import CASE_PRINCIPALS, CASES, PRINCIPALS, SETTINGS, replay, seed, seed_reference
 
 
@@ -80,12 +82,19 @@ def issuer_auth_file(path, issuer):
     }]}))
 
 
-def run(dsn, arguments):
+def require_built():
     if not os.environ.get("GLINEAGE_TEST_IMAGE") and not (ROOT / "src/glineage/ui/index.html").is_file():
         sys.exit("Build the interface first: npm --prefix ui ci && npm --prefix ui run build")
-    npx = shutil.which("npx")
-    if npx is None:
+    if shutil.which("npx") is None:
         sys.exit("npx was not found. Install the Node version in ui/.nvmrc.")
+
+
+@contextmanager
+def prepared(dsn):
+    """Start the test identity provider and every service, seed them, and yield the environment the suites read.
+
+    The environment's GLINEAGE_API_LOG names the file where the suites record every API exchange the pages make.
+    """
     with ExitStack() as stack:
         issuer = stack.enter_context(identity_provider())
         directory = Path(stack.enter_context(TemporaryDirectory(prefix="glineage-ui-")))
@@ -114,13 +123,36 @@ def run(dsn, arguments):
             sample = demo(quickstart_auth, str(quickstart.base_url).rstrip("/"))
         reference_service = service("quickstart-auth.json", "reference")
         reference = seed_reference(reference_service, headers_by_role(quickstart_auth.read_text()))
-        env = {**os.environ, "GLINEAGE_ISSUER_UI": str(with_issuer.base_url), "GLINEAGE_LOCAL_UI": str(local.base_url),
+        log = directory / "api-exchanges.jsonl"
+        log.touch()
+        yield {**os.environ, "GLINEAGE_ISSUER_UI": str(with_issuer.base_url), "GLINEAGE_LOCAL_UI": str(local.base_url),
                "GLINEAGE_UI_SCENARIO": json.dumps(scenario),
                "GLINEAGE_CASES_UI": json.dumps({name: str(client.base_url) for name, client in cases.items()}),
                "GLINEAGE_DEMO_UI": str(quickstart.base_url), "GLINEAGE_DEMO": json.dumps({"sample": sample}),
-               "GLINEAGE_REFERENCE_UI": str(reference_service.base_url), "GLINEAGE_REFERENCE": json.dumps(reference)}
-        result = subprocess.run([npx, "playwright", "test", *arguments], cwd=ROOT / "ui", env=env)
-    return result.returncode
+               "GLINEAGE_REFERENCE_UI": str(reference_service.base_url), "GLINEAGE_REFERENCE": json.dumps(reference),
+               "GLINEAGE_API_LOG": str(log)}
+
+
+def playwright(env, arguments):
+    """Run Playwright in ui/ with the prepared environment. Returns its exit code."""
+    return subprocess.run([shutil.which("npx"), "playwright", "test", *arguments], cwd=ROOT / "ui", env=env).returncode
+
+
+def check_exchanges(env):
+    """Check every API exchange the suites recorded against the OpenAPI contract. Returns True when all pass."""
+    seen, problems = check_log(Path(env["GLINEAGE_API_LOG"]))
+    print(f"Checked {sum(seen.values())} API exchanges, across {len(seen)} operations, against the OpenAPI contract.")
+    for problem in problems:
+        print(f"  {problem}")
+    return not problems
+
+
+def run(dsn, arguments):
+    require_built()
+    with prepared(dsn) as env:
+        code = playwright(env, arguments)
+        contract_holds = check_exchanges(env)
+    return code or (0 if contract_holds else 1)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { test as base, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import type { Schemas } from "../src/api/client";
@@ -36,8 +36,38 @@ function required(name: string) {
   return value;
 }
 
-/** Every page must keep to the Content Security Policy, so a refused script or style fails the test. */
-export const test = base.extend<{ policyViolations: string[] }>({
+/** Every page must keep to the Content Security Policy, so a refused script or style fails the test. Every API exchange a
+ * page makes is recorded, and the runner checks each one against the OpenAPI contract after the tests. */
+export const test = base.extend<{ policyViolations: string[]; apiExchanges: void }>({
+  apiExchanges: [async ({ page }, use) => {
+    const log = process.env.GLINEAGE_API_LOG;
+    const recording: Promise<void>[] = [];
+    if (log) {
+      page.on("response", (response) => {
+        const url = new URL(response.url());
+        if (!url.pathname.startsWith("/api/v1/")) return;
+        const request = response.request();
+        recording.push((async () => {
+          let sent: unknown = null;
+          let body: unknown = null;
+          try {
+            sent = request.postDataJSON();
+          } catch {
+            sent = request.postData();
+          }
+          try {
+            body = await response.json();
+          } catch {
+            body = null;
+          }
+          appendFileSync(log, `${JSON.stringify({ method: request.method(), path: url.pathname,
+            query: [...url.searchParams.entries()], status: response.status(), request: sent, body })}\n`);
+        })());
+      });
+    }
+    await use();
+    await Promise.all(recording);
+  }, { auto: true }],
   policyViolations: async ({ page }, use) => {
     const refused: string[] = [];
     page.on("console", (message) => {
