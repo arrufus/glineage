@@ -110,6 +110,10 @@ class Dataset:
         if isinstance(schema, dict) and isinstance(schema.get("fields"), list):
             result["schema"] = {"fields": _schema_fields(schema["fields"])}
             result["schemaReceiptId"] = self.dataset_facet_receipts["schema"]
+        if claims := _classification_claims(self.facets.get("tags")):
+            receipt = self.dataset_facet_receipts["tags"]
+            result["classificationClaims"] = [{"label": label, "receiptId": receipt, **({"source": source} if source else {})}
+                                              for label, source in claims]
         version = self.facets.get("version")
         if isinstance(version, dict) and isinstance(version.get("datasetVersion"), str):
             result["version"] = version["datasetVersion"]
@@ -148,6 +152,19 @@ class Dataset:
         if "period" in self.share:
             return {**result, "basis": "interval", "period": self.period, "quantities": quantities}
         return {**result, "basis": "delivery", "quantities": quantities}
+
+
+def _classification_claims(facet):
+    """Classifications that an OpenLineage tags facet claims for the whole dataset: tags whose key is
+    `classification`, in any case, that name no field. Each is a claim for a report to check, never a source."""
+    tags = facet.get("tags") if isinstance(facet, dict) else None
+    claims = {}
+    for item in tags if isinstance(tags, list) else ():
+        if (isinstance(item, dict) and isinstance(item.get("key"), str) and item["key"].strip().casefold() == "classification"
+                and isinstance(item.get("value"), str) and item["value"].strip() and item.get("field") is None):
+            source = item.get("source") if isinstance(item.get("source"), str) else None
+            claims.setdefault((item["value"], source), None)
+    return list(claims)
 
 
 def _stat_count(statistics, key):

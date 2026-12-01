@@ -1,6 +1,6 @@
 # M9 · Classification and contract adoption · Plan
 
-**Status** In progress. Steps 1 and 2 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 3 of 7 are done · 1 December 2026
 
 M9 gives every dataset in a report a classification that GLineage can rank by, and shows which consumers have adopted which contract version. The classification comes from the contract, through its adapter, unless the registry overrides it. A classification on an event is a claim that GLineage records and checks. It never changes the classification. Reports list the most sensitive flows first, so the first list a steward reads is short. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) defines the milestone, and its exit is:
 
@@ -161,7 +161,14 @@ Step 1 comes first, and step 2 follows it. Step 5 depends on nothing in steps 1 
     - The read needs `providerId`, because contracts belong to a provider. Overrides are keyed by dataset alone.
     - A classification lists every contract dataset that describes the dataset, including those with no classified property.
     - The read's OpenAPI arrives with the read rather than in step 6, so tests validate its documents now.
-- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests and [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9. All 584 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
+- **Step 3 is done.** Normalized evidence keeps the `tags` facet. Each dataset's provenance on an observation gains `classificationClaims`: each claimed label, the receipt that carried it, and the tag's `source` where it gives one. Reports check each claim on a row's observations against the dataset's classification, and list the checks in the row's `classificationClaims`. Each check has the observation's event time and run, the claim, its status, and the classification it was checked against.
+- **Choices made in the build of step 3.**
+    - **Claim checks sit on the row, not on the assessed observations.** The plan put them on the assessed observations, but findings keep those. A classification change would then have revised finding histories, which [design choice 4](#design-choices) rules out. The row lists them beside `schemaChecks` and `attributeChecks`. A test reissues a report after an override changes a claim's status, and the findings keep their IDs.
+    - A dataset can carry several claims, and each is checked. A tag repeated with the same label and source counts once, and a blank value claims nothing.
+    - Within a run, a later `tags` facet for a dataset replaces an earlier one, as OpenLineage defines for facets.
+    - Datasets delivered along a transit path keep their own claims. The check uses only the claims on the dataset the edge shares.
+    - Reports now resolve classification for every report. Step 4 uses it for each row.
+- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9 and [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6. All 590 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
 
 ## Acceptance
 

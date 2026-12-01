@@ -7,7 +7,9 @@ import json
 
 # Facets read by admission, projection, transit derivation and reconciliation.
 _JOB_FACETS = ("jobType", "glineage_endpoint")
-_DATASET_FACETS = ("glineage_endpoint", "schema", "version", "columnLineage", "inputStatistics", "outputStatistics")
+# From M9, `tags` too, for classification claims. Deduplication digests the whole event, so a retry of an event
+# received before then still matches it.
+_DATASET_FACETS = ("glineage_endpoint", "schema", "version", "columnLineage", "inputStatistics", "outputStatistics", "tags")
 _ACTIVITY_FACETS = ("glineage_agreement", "glineage_share", "inputStatistics", "outputStatistics")
 
 

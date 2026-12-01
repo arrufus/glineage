@@ -253,3 +253,12 @@ def load_classification_resolver(cursor, checkpoint, aliases, revisions):
         {provider: {key: list(found.values()) for key, found in contracts.items()} for provider, contracts in versions.items()},
         mappings,
     )
+
+
+def check_claim(classification, data, claim):
+    """Check a classification an event claimed for the dataset against the dataset's classification."""
+    result = {"eventTime": data["eventTime"], "runId": data["runId"], **claim}
+    if "label" not in classification:
+        return {**result, "status": "unverifiable"}
+    status = "matches" if label_key(claim["label"]) == label_key(classification["label"]) else "differs"
+    return {**result, "status": status, "classification": classification["label"]}

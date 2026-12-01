@@ -7,12 +7,13 @@ from decimal import Decimal
 from .agreements import contract_key, load_revisions, permits_contract, project_revision
 from .aliases import canonical, load_aliases
 from .attribute_checks import attribute_check, evidence_receipts
+from .classification import check_claim, load_classification_resolver
 from .contract_join import load_catalog
 from .coverage import EARLIEST, Interval, coverage_counts, edge_completeness, edge_document, load_coverage
 from .models import Instant, ServiceError, selector_matches
 from .movement_checks import cadence_window, evaluate_checks
 from .query import _OBSERVATIONS, _snapshot
-from .schema_checks import SchemaChecks, load_columns_read
+from .schema_checks import SchemaChecks, load_columns_read, origin_dataset
 
 
 # Names the rules a report applies. A report series is keyed by it, so a new version starts new series and leaves
@@ -285,7 +286,7 @@ def _edge_at(edge, environments):
     return {**edge_document(edge), "providerEnvironment": environments[edge[0]], "consumerEnvironment": environments[edge[1]]}
 
 
-def _row(edge, observed, inferred, revisions, scope, environments, superseded, scopes, declared, schema_checks):
+def _row(edge, observed, inferred, revisions, scope, environments, superseded, scopes, declared, schema_checks, classifier):
     provider, _, namespace, name = edge
     current, previous = _authority(revisions, scope.end)
     duration = cadence_window(current or previous, scope.settings)
@@ -389,6 +390,13 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
         row["schemaChecks"] = [check for check, _ in schema]
     if attributes:
         row["attributeChecks"] = [check for check, _ in attributes]
+    # Claim checks sit on the row, not on the assessed observations a finding keeps, so a change of classification
+    # leaves finding histories alone.
+    claims = [(raw["data"], claim) for raw in in_window
+              for claim in origin_dataset(raw["data"], namespace, name).get("classificationClaims", [])]
+    if claims:
+        classification = classifier.resolve(provider, namespace, name)
+        row["classificationClaims"] = [check_claim(classification, data, claim) for data, claim in claims]
     possible = [item["data"] for item in inferred if Instant(item["event_second"], item["event_fraction"]) >= min(start, inactive_since)]
     if possible:
         row["inferredObservations"] = possible
@@ -420,6 +428,7 @@ def evaluate(store, scope):
         if any(revision.data.get("contractRefs") or revision.data.get("permittedAttributes") for revision in revisions):
             columns_read = load_columns_read(cursor, checkpoint, [row for row in observations if row["strength"] == "confirmed"])
         schema_checks = SchemaChecks(load_catalog(cursor, aliases, revisions), columns_read)
+        classifier = load_classification_resolver(cursor, checkpoint, aliases, revisions)
         superseded = {}
         for row in cursor.execute(
             "SELECT data FROM contract_supersession WHERE position <= %s ORDER BY position", (checkpoint,)
@@ -439,7 +448,7 @@ def evaluate(store, scope):
     for edge in sorted(declared | confirmed.keys() | inferred.keys()):
         matching = [revision for revision in by_endpoints[edge[:2]] if revision.matches(*edge[2:])]
         row = _row(edge, confirmed.get(edge, []), inferred.get(edge, []), matching, scope, environments,
-                   superseded, scopes, edge in declared, schema_checks)
+                   superseded, scopes, edge in declared, schema_checks, classifier)
         if row:
             rows.append(row)
             used_endpoints.update(edge[:2])
