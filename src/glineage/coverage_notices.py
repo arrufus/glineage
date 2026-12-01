@@ -14,20 +14,38 @@ def _observed(rows):
     return {(*row[:3], row[-1]["eventTime"]): row[-1] for row in rows if row[-2] == "confirmed"}
 
 
-def _active_assertions(cursor, position):
-    rows = cursor.execute(
-        """
-        SELECT e.payload, r.id FROM ledger_entry e JOIN receipt r USING (position)
-         WHERE e.kind = 'coverage_command' AND e.payload ->> 'kind' = 'checkpoint' AND e.position < %s
-         ORDER BY e.position
-        """, (position,),
-    ).fetchall()
-    superseded = {row["payload"].get("supersedesReceiptId") for row in rows}
-    result = defaultdict(list)
-    for row in rows:
-        if str(row["id"]) not in superseded:
-            result[row["payload"]["scopeId"]].append((Interval.parse(row["payload"]["interval"]), str(row["id"])))
-    return result
+class _Assertions:
+    """The checkpoints in force before each entry, kept as a pass moves through the ledger in order.
+
+    Reading them for each entry would scan every checkpoint received so far, so the cost would grow with the square
+    of the ledger. A pass reads those before its first entry once, then adds each checkpoint as it passes.
+    """
+
+    def __init__(self, cursor, position):
+        rows = cursor.execute(
+            """
+            SELECT e.payload, r.id FROM ledger_entry e JOIN receipt r USING (position)
+             WHERE e.kind = 'coverage_command' AND e.payload ->> 'kind' = 'checkpoint' AND e.position < %s
+             ORDER BY e.position
+            """, (position,),
+        ).fetchall()
+        self._items = [(row["payload"], str(row["id"])) for row in rows]
+        self._active = None
+
+    def passed(self, entry):
+        if entry["kind"] == "coverage_command" and (entry["data"] or {}).get("kind") == "checkpoint":
+            self._items.append((entry["data"], str(entry["id"])))
+            self._active = None
+
+    def active(self):
+        if self._active is None:
+            superseded = {payload.get("supersedesReceiptId") for payload, _ in self._items}
+            result = defaultdict(list)
+            for payload, receipt in self._items:
+                if receipt not in superseded:
+                    result[payload["scopeId"]].append((Interval.parse(payload["interval"]), receipt))
+            self._active = result
+        return self._active
 
 
 def _movement_sources(observation):
@@ -63,7 +81,7 @@ def _conflict_signature(diagnostic):
     return tuple(diagnostic["terminalReceipts"]), frozenset(_conflict_edges(diagnostic))
 
 
-def _entry_notices(cursor, entry, scopes, aliases, graph_at, *, consider_late=True):
+def _entry_notices(cursor, entry, scopes, aliases, graph_at, assertions=None):
     position = entry["position"]
     diagnostic = entry["kind"] == "diagnostic" and entry["data"]
     if not (entry["run_key"] or diagnostic):
@@ -113,8 +131,8 @@ def _entry_notices(cursor, entry, scopes, aliases, graph_at, *, consider_late=Tr
                 emit(_movement_sources(observation), edge_key(observation["edge"]), Instant.parse(observation["eventTime"]),
                      "run_conflict", data["terminalReceipts"])
 
-    if consider_late and current.keys() - old.keys():
-        assertions = _active_assertions(cursor, position)
+    if assertions is not None and current.keys() - old.keys():
+        assertions = assertions.active()
         for key in sorted(current.keys() - old.keys()):
             observation = current[key]
             emit(_movement_sources(observation), edge_key(observation["edge"]), Instant.parse(observation["eventTime"]),
@@ -129,9 +147,11 @@ def project_notices(cursor, entries, graph_at, history, target):
     rows = []
     aliases = None
     scopes = None
+    assertions = _Assertions(cursor, entries[0]["position"]) if entries else None
     for entry in entries:
         position, kind = entry["position"], entry["kind"]
         if position < first:
+            assertions.passed(entry)
             continue
         if kind in ("set_alias", "register_scope", "close_scope"):
             scopes = None
@@ -142,11 +162,11 @@ def project_notices(cursor, entries, graph_at, history, target):
             # for that source even though it could not yet have submitted a checkpoint.
             for earlier in history(position - 1):
                 if earlier["source_id"] == new.source:
-                    rows.extend(_entry_notices(cursor, earlier, (new,), aliases, graph_at, consider_late=False))
-        if not (entry["run_key"] or kind == "diagnostic" and entry["data"]):
-            continue
-        if scopes is None:
-            aliases = load_aliases(cursor, position)
-            scopes = load_scopes(cursor, position, aliases).values()
-        rows.extend(_entry_notices(cursor, entry, scopes, aliases, graph_at))
+                    rows.extend(_entry_notices(cursor, earlier, (new,), aliases, graph_at))
+        if entry["run_key"] or kind == "diagnostic" and entry["data"]:
+            if scopes is None:
+                aliases = load_aliases(cursor, position)
+                scopes = load_scopes(cursor, position, aliases).values()
+            rows.extend(_entry_notices(cursor, entry, scopes, aliases, graph_at, assertions))
+        assertions.passed(entry)
     cursor.executemany(sql.SQL("INSERT INTO {} (position, scope_id, notice_key, data) VALUES (%s, %s, %s, %s)").format(target), rows)

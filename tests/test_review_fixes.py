@@ -190,9 +190,9 @@ def test_incremental_projection_derives_only_runs_a_batch_can_reach(service, mon
     calls = []
     derive = projection._derive
 
-    def recording(cursor, checkpoint, resolve, window, runs):
+    def recording(cursor, checkpoint, resolve, window, runs, lookups):
         calls.append(None if runs is None else set(runs))
-        return derive(cursor, checkpoint, resolve, window, runs)
+        return derive(cursor, checkpoint, resolve, window, runs, lookups)
 
     monkeypatch.setattr(projection, "_derive", recording)
     ingest(service, event("11:30", inputs=[data(CUSTOMER)]))

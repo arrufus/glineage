@@ -1,5 +1,6 @@
 """Materialize and rebuild consistent graph generations from committed ledger prefixes."""
 
+from bisect import bisect_right
 from datetime import datetime, timezone
 from decimal import Decimal
 from itertools import groupby
@@ -126,6 +127,34 @@ def _resolve_endpoints(cursor, checkpoint):
     return resolve
 
 
+class _Pass:
+    """Lookups that hold for one projection pass, which would otherwise repeat for every run it derives.
+
+    A job's mapping rule depends only on its namespace, name and mapping checkpoint. Endpoint resolution depends only
+    on which aliases exist, and a pass that meets a new alias projects from scratch.
+    """
+
+    def __init__(self, cursor):
+        self.cursor = cursor
+        self.policies = {}
+        self._alias_positions = [row["position"] for row in cursor.execute(
+            "SELECT position FROM endpoint_alias ORDER BY position")]
+        self._resolvers = {}
+
+    def policy(self, namespace, name, checkpoint):
+        key = namespace, name, checkpoint
+        if key not in self.policies:
+            rule = _mapping_rule(self.cursor, "job", *key)
+            self.policies[key] = rule["data"] if rule else {}
+        return self.policies[key]
+
+    def resolver(self, checkpoint):
+        aliases = bisect_right(self._alias_positions, checkpoint)
+        if aliases not in self._resolvers:
+            self._resolvers[aliases] = _resolve_endpoints(self.cursor, checkpoint)
+        return self._resolvers[aliases]
+
+
 def _store_contracts(cursor, entries, staged):
     """Project registrations from the parsed record each ledger entry holds. No adapter runs again."""
     contracts, datasets = [], []
@@ -227,22 +256,18 @@ def _failure(run_key, rows, resolve, error):
     return key, run_key, sorted(item for item in environments if isinstance(item, str)), data
 
 
-def _derive(cursor, checkpoint, resolve, window, runs):
+def _derive(cursor, checkpoint, resolve, window, runs, lookups):
     diagnostics = {}
     deliveries = []
     records = cursor.execute(_EFFECTIVE_UPDATES, (checkpoint, checkpoint, runs, runs)).fetchall()
-    policies = {}
     for run_key, group in groupby(records, key=lambda row: row["run_key"]):
         rows = list(group)
         job = rows[0]["payload"]["event"]["job"]
-        key = (job["namespace"], job["name"], int(rows[0]["payload"]["admission"]["mappingCheckpoint"]))
-        if key not in policies:
-            rule = _mapping_rule(cursor, "job", *key)
-            policies[key] = rule["data"] if rule else {}
+        policy = lookups.policy(job["namespace"], job["name"], int(rows[0]["payload"]["admission"]["mappingCheckpoint"]))
         local = {}
         try:
             # One run's evidence must never stop projection for every other source.
-            assembled = assemble([Update.from_row(record) for record in rows], resolve, policies[key], _emitter(local))
+            assembled = assemble([Update.from_row(record) for record in rows], resolve, policy, _emitter(local))
             _check_projectable(assembled)
         except Exception as error:  # noqa: BLE001
             _LOG.info("Run %s is excluded from projection: %s", run_key, type(error).__name__)
@@ -256,10 +281,10 @@ def _derive(cursor, checkpoint, resolve, window, runs):
     return rows, list(diagnostics.values())
 
 
-def _materialize(cursor, checkpoint, resolve, window, runs=None, *, keep=None, staged=False):
+def _materialize(cursor, checkpoint, resolve, window, lookups, runs=None, *, keep=None, staged=False):
     if runs == []:
         return
-    rows, diagnostics = _derive(cursor, checkpoint, resolve, window, runs)
+    rows, diagnostics = _derive(cursor, checkpoint, resolve, window, runs, lookups)
     if keep is not None:
         rows = [row for row in rows if row[0] in keep]
         diagnostics = [item for item in diagnostics if item[1] in keep]
@@ -287,17 +312,18 @@ def _stage(cursor, checkpoint, window, *, create):
             ))
         else:
             cursor.execute(sql.SQL("DELETE FROM {}").format(_table(name, True)))
-    resolve = _resolve_endpoints(cursor, checkpoint)
+    lookups = _Pass(cursor)
+    resolve = lookups.resolver(checkpoint)
     entries = _read_entries(cursor, 0, checkpoint)
     _store_entries(cursor, entries, resolve, True)
     index_transit_legs(cursor, checkpoint, resolve, None, _table("projection_transit_leg", True))
-    _materialize(cursor, checkpoint, resolve, window, staged=True)
-    _notices(cursor, entries, window, staged=True)
+    _materialize(cursor, checkpoint, resolve, window, lookups, staged=True)
+    _notices(cursor, entries, window, lookups, staged=True)
     project_signals(cursor, entries, lambda through: (entry for entry in entries if entry["position"] <= through),
                     _table("projection_scope_signal", True), checkpoint)
 
 
-def _notices(cursor, entries, window, *, staged):
+def _notices(cursor, entries, window, lookups, *, staged):
     legs = _table("projection_transit_leg", staged)
     scopes = {}
 
@@ -305,7 +331,7 @@ def _notices(cursor, entries, window, *, staged):
         if run_key not in scopes:
             scopes[run_key] = transit_scope(cursor, legs, [run_key], window)
         affected, inputs = scopes[run_key]
-        rows, diagnostics = _derive(cursor, checkpoint, _resolve_endpoints(cursor, checkpoint), window, sorted(inputs))
+        rows, diagnostics = _derive(cursor, checkpoint, lookups.resolver(checkpoint), window, sorted(inputs), lookups)
         return [row for row in rows if row[0] in affected], [item for item in diagnostics if item[1] in affected]
 
     def history(through):
@@ -399,7 +425,8 @@ def project_batch(store, batch_size=64):
         if not pending:
             return 0
 
-        resolve = _resolve_endpoints(cursor, checkpoint)
+        lookups = _Pass(cursor)
+        resolve = lookups.resolver(checkpoint)
         dirty = _store_entries(cursor, pending, resolve, False)
         if dirty:
             legs = _table("projection_transit_leg", False)
@@ -409,8 +436,8 @@ def project_batch(store, batch_size=64):
             changed = sorted(affected)
             cursor.execute("DELETE FROM graph_observation WHERE run_key = ANY(%s)", (changed,))
             cursor.execute("DELETE FROM projection_diagnostic WHERE run_key = ANY(%s)", (changed,))
-            _materialize(cursor, checkpoint, resolve, window, sorted(inputs), keep=affected)
-        _notices(cursor, pending, window, staged=False)
+            _materialize(cursor, checkpoint, resolve, window, lookups, sorted(inputs), keep=affected)
+        _notices(cursor, pending, window, lookups, staged=False)
         project_signals(cursor, pending, lambda through: _read_entries(cursor, 0, through),
                         _table("projection_scope_signal", False), checkpoint)
         cursor.execute("UPDATE projection_checkpoint SET position = %s WHERE singleton", (checkpoint,))
