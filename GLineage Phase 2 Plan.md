@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 and M8 are complete · 1 December 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 and M8 are complete, and M9 is planned · 1 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -139,6 +139,13 @@ The [M8 contract checks guide](docs/m8-contract-checks.md) covers reading the ch
 2. Show classification on edges, findings and observations. Rank undeclared and expired flows by classification so the first list a steward reads is short, which is the mitigation the concept definition names for unregistered agreements.
 3. Add a contract adoption view. For a contract, list each consumer, the version or range its agreement pins, the supersession status, and observed movement. Show this at a report time `T` and as changes over a period, from registry history.
 
+**Decision, 1 December 2026.** A dataset's classification comes from its contract, through the adapter. A registry override replaces it and records who set it and why. A classification on an event is a claim that GLineage checks, and it never changes the classification.
+
+- **Ranking.** Labels rank by an ordered list that governance sets through the registry. A label off the list ranks above it, and the report names it. A dataset with no label ranks below it.
+- **Claims.** A claim that differs shows on the observation. It raises no finding.
+
+The [M9 plan](docs/m9-classification-adoption-plan.md) sets out the design and the work steps. It also records ten design choices, which the product owner confirmed the same day.
+
 ### M10 · Browser interface
 
 1. Add the read APIs the interface needs: issued reports listed by environment and report end, agreements listed with their current status, endpoint and edge detail with neighbours, and finding counts by code. Each takes the same permissions and reads the same consistent checkpoint as the existing API. Update the OpenAPI contract. Every screen shows the same documents the CLI and API return, so the interface never computes its own findings.
@@ -197,8 +204,12 @@ Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specificati
 | Which column evidence counts | Column lineage first. A run's input `schema` facet counts only from a source whose registration says its input schemas show the columns read. Otherwise the check is *unknown*. | [M8](#m8--schema-drift-and-out-of-scope-attributes), 30 November 2026 |
 | Schema evidence for drift | The `schema` facet each observation carries. A schema from a source flagged as showing only columns read can't show a missing attribute. | [M8](#m8--schema-drift-and-out-of-scope-attributes), 30 November 2026 |
 | Contract version under a range | An observation conforms if it matches any registered version in the range. Otherwise it reports against the highest. | [M8](#m8--schema-drift-and-out-of-scope-attributes), 30 November 2026 |
+| Source of classification | The contract, through its adapter, with an audited registry override. A classification on an event is a claim to check. This answers an open question in the concept definition. | [M9](#m9--classification-and-contract-adoption), 1 December 2026 |
+| How classification labels rank | An ordered list, lowest first, that governance sets through the registry under its own grant | [M9](#m9--classification-and-contract-adoption), 1 December 2026 |
+| Labels off the list, and datasets with no label | A label off the list ranks above it, and the report names it. A dataset with no label ranks below it. | [M9](#m9--classification-and-contract-adoption), 1 December 2026 |
+| A classification claim that differs | It shows on the observation and raises no finding. | [M9](#m9--classification-and-contract-adoption), 1 December 2026 |
 
-The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices) and the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices).
+The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices) and the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices).
 
 ## Decisions needed
 
@@ -210,7 +221,6 @@ The product owner also confirmed the design choices in the [M7 plan](docs/m7-con
 | Browser sign-in and role mapping | OpenID Connect with PKCE against the issuer the API already validates, with grants mapped from a group claim. | Platform team | M10 |
 | Interface scope | Read-first, plus report preview and issuance. Registry writes stay in the CLI and API until pilot feedback shows a need. | Product owner | M10 |
 | Accessibility standard | WCAG 2.2 AA for core screens. | Product owner | M10 |
-| Source of classification | The contract, through its adapter, with an audited registry override. This answers an open question in the concept definition. | Product owner and governance lead | M9 |
 | OpenLineage community review timing and sustainability route | Raise the facets with the community once the pilot shows them in use, and decide sustainability before `0.2.0` is public. | Product owner | M11 |
 
 ## Risks
