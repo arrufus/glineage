@@ -8,3 +8,11 @@
 !src/glineage/**
 **/__pycache__/
 **/*.pyc
+!contracts/
+!contracts/openapi.yaml
+!ui/
+!ui/**
+ui/node_modules/
+ui/test-results/
+ui/playwright-report/
+src/glineage/ui/

@@ -10,7 +10,7 @@ permissions:
 jobs:
   service:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55432/glineage
     steps:
@@ -18,8 +18,17 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: '0.9.27'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm --prefix ui ci
+      # The build fails if the interface's API types are stale against the OpenAPI contract.
+      - run: npm --prefix ui run build
       - run: uv sync --locked --extra server
       - run: uv build --wheel
+      - run: .venv/bin/python -m zipfile -l dist/glineage-*.whl | grep -q "glineage/ui/index.html"
       - run: uv pip install --python .venv/bin/python --no-deps --reinstall dist/glineage-*.whl
       - run: docker compose up -d --wait postgres
       - run: .venv/bin/python -m pytest -ra
@@ -31,12 +40,15 @@ jobs:
       - run: .venv/bin/python tools/check_m7.py
       - run: .venv/bin/python tools/check_m8.py
       - run: .venv/bin/python tools/check_m9.py
+      - run: npx playwright install --with-deps chromium
+        working-directory: ui
+      - run: .venv/bin/python tools/interface_tests.py
       - if: always()
         run: docker compose down
 
   compatibility:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GLINEAGE_QUICKSTART_PROJECT: glineage-release
       GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55450/glineage
@@ -47,6 +59,12 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: '0.9.27'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm --prefix ui ci
       - run: uv sync --locked --extra server
       - run: uv venv --python 3.12.12 .venv-airflow
       - run: uv pip sync --python .venv-airflow/bin/python tools/airflow-lock.txt
@@ -63,6 +81,10 @@ jobs:
       - run: .venv/bin/python tools/check_m7.py
       - run: .venv/bin/python tools/check_m8.py
       - run: .venv/bin/python tools/check_m9.py
+      # The quickstart image built the interface itself, so this tests what the image serves.
+      - run: npx playwright install --with-deps chromium
+        working-directory: ui
+      - run: .venv/bin/python tools/interface_tests.py
       - run: >-
           .venv/bin/python tools/check_m5.py --project glineage-release --airflow-python .venv-airflow/bin/python
           --marquez-url http://127.0.0.1:55000 --results "$RUNNER_TEMP/compatibility.json"

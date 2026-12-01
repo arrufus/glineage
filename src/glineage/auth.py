@@ -2,10 +2,10 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Literal
+from typing import Annotated, Literal
 
 import jwt
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from .models import Identifier, InputModel, ServiceError
 
@@ -24,6 +24,15 @@ class Grant(InputModel):
     partyIds: list[Identifier] = Field(default_factory=list)
 
 
+class BrowserSignIn(InputModel):
+    """How the browser interface signs people in through an issuer, with the authorization code flow and PKCE."""
+    clientId: Identifier
+    label: Annotated[str, StringConstraints(min_length=1, max_length=200)] | None = None
+    scope: Annotated[str, StringConstraints(min_length=1, max_length=1000)] = "openid"
+    # Extra authorization request parameters, such as the audience some providers need to issue a token for GLineage.
+    parameters: dict[Identifier, Annotated[str, StringConstraints(max_length=2048)]] = Field(default_factory=dict)
+
+
 class TrustedIssuer(InputModel):
     """One token issuer GLineage trusts, and the grants its subjects and groups carry. Subjects and groups belong to
     their issuer, so a subject from one issuer never takes the grants of the same subject from another."""
@@ -33,6 +42,7 @@ class TrustedIssuer(InputModel):
     principals: dict[Identifier, Grant] = Field(default_factory=dict)
     groupClaim: Identifier | None = None
     groups: dict[Identifier, Grant] = Field(default_factory=dict)
+    signIn: BrowserSignIn | None = None
 
     @model_validator(mode="after")
     def check_groups(self):
@@ -112,6 +122,7 @@ class Authenticator:
         self.tokens: dict[bytes, str] = {}
         self.issuers: dict[str, _Issuer] = {}
         self._local: dict[str, str] = {}
+        self.browser_sign_in: list[dict] = []
         legacy = config.issuer is not None or config.audience is not None or config.jwks is not None
         if config.mode == "development":
             if not config.tokens or legacy or config.issuers:
@@ -143,6 +154,10 @@ class Authenticator:
         for item in trusted:
             if item.issuer in self.issuers:
                 raise ValueError("Each issuer may appear once")
+            if item.signIn is not None:
+                self.browser_sign_in.append({"issuer": item.issuer, "label": item.signIn.label or item.issuer,
+                                             "clientId": item.signIn.clientId, "scope": item.signIn.scope,
+                                             "parameters": dict(item.signIn.parameters)})
             self.issuers[item.issuer] = _Issuer(
                 item.audience, _signing_keys(item.jwks),
                 {subject: _actor(subject, grant) for subject, grant in item.principals.items()},

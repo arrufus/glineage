@@ -1,0 +1,2521 @@
+// Generated from contracts/openapi.yaml by `npm run api-types`. Don't edit by hand.
+
+export interface paths {
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["serviceLiveness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/readyz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["serviceReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spec/facets/0-2-0/GLineageFacets.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readFacetSchema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spec/facets/0-1-0/GLineageFacets.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readDraftFacetSchema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spec/2-0-2/OpenLineage.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readOpenLineageSchema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readOperatorStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Submit an OpenLineage run event. Identical replays return the original receipt. */
+        post: operations["ingestRunEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registry/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyRegistryCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/coverage/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordCoverageCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/event-corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["correctEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/projection/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["rebuildProjection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/evidence/reduce-raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reduceRawEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEndpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/edges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEdges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listObservations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projection-diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listProjectionDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How a browser can sign in, read before anyone has. It lists each trusted issuer configured for browser sign-in, with what the authorization code flow with PKCE needs, and says whether local sign-in is available. */
+        get: operations["readSignInOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/local-sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The principals a development service can sign a browser in as. Available only with development tokens, and only when the browser addresses the service as 127.0.0.1, localhost or ::1. */
+        get: operations["listLocalPrincipals"];
+        put?: never;
+        /** @description The local token of one principal, for the quickstart's role picker. The same conditions apply as for the list. The token is the one in the development auth file. */
+        post: operations["signInLocally"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The signed-in principal and its grants, so an interface can show only what they allow. Any signed-in principal may read its own. Every other request is still authorized on its own. */
+        get: operations["readSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Agreements in ID order, each with the revision that decides its status at a time: the one active then, or else the one proposed last. Endpoints follow aliases, as reports show them. */
+        get: operations["listAgreements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/neighbourhood": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One endpoint and the confirmed edges into and out of it, in edge order, for the graph's neighbourhood view. The endpoint follows aliases. */
+        get: operations["readNeighbourhood"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreementId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readAgreementHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evidence/{receiptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: components["parameters"]["ReceiptId"];
+            };
+            cookie?: never;
+        };
+        get: operations["readNormalizedEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Registered contract versions with the parsed record their adapter produced at registration. The document itself is readable only by operators. Each filter is exact and optional. */
+        get: operations["listContracts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contracts/adoption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Who pins which version of one contract at a time, and what changed over a period, read at the checkpoint. A pin is superseded exactly when a report ending at the same time gives that agreement version_lag. The provider follows aliases. */
+        get: operations["readContractAdoption"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/classifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One dataset's classification at the checkpoint, with the contracts that describe it, every override recorded for it, and the classification list. Contracts count only from the dataset's provider, which follows aliases. */
+        get: operations["readClassification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/contract-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One registered contract document, exactly as registered. Raw reduction does not remove it. */
+        get: operations["readContractDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/diagnostics/{receiptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: components["parameters"]["ReceiptId"];
+            };
+            cookie?: never;
+        };
+        get: operations["readDiagnostic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Issued reports, newest issued first, each with the finding counts of its stored document. */
+        get: operations["listIssuedReports"];
+        put?: never;
+        post: operations["issueReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get: operations["readIssuedReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get: operations["readFindingHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        OperatorStatus: {
+            /** @constant */
+            service: "GLineage";
+            version: string;
+            /** Format: date-time */
+            observedAt: string;
+            ledgerCheckpoint: components["schemas"]["CheckpointPosition"];
+            projectedCheckpoint: components["schemas"]["CheckpointPosition"];
+            projectionLag: number;
+            projectionGeneration: number;
+            projector?: {
+                /** @enum {unknown} */
+                state: "running" | "failing" | "disabled";
+                consecutiveFailures: number;
+                lastError: string | null;
+                /** Format: date-time */
+                failingSince: string | null;
+                /** Format: date-time */
+                lastSuccess: string | null;
+            };
+            ingest: {
+                accepted: number;
+                rejected: number;
+            };
+            monitoring: {
+                scopeId: string;
+                sourceId: string;
+                endpointId: string;
+                /** @enum {unknown} */
+                status: "live" | "silent" | "inactive";
+                /** Format: date-time */
+                latestSignal: string | null;
+                /** @description Projected coverage invalidations for the scope, counted by code. A late_delivery names the checkpoint it contradicts, so a monitor that attests only after durable receipts has none. */
+                invalidations: {
+                    [key: string]: number;
+                };
+            }[];
+        };
+        CheckpointPosition: number;
+        Receipt: {
+            /** Format: uuid */
+            receiptId: string;
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            receivedAt: string;
+            resourceId?: string;
+            revisionId?: string;
+        };
+        Error: {
+            code: string;
+            message: string;
+            /** Format: uuid */
+            receiptId?: string;
+            checkpoint?: components["schemas"]["CheckpointPosition"];
+            /** @description JSON Pointer for input validation failures. */
+            path?: string;
+            conflictingAgreementId?: string;
+            conflictingRevisionId?: string;
+            /**
+             * Format: uuid
+             * @description The current receipt to correct instead of a stale one.
+             */
+            currentReceiptId?: string;
+        };
+        Pending: {
+            /** @constant */
+            status: "pending";
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            minCheckpoint: components["schemas"]["CheckpointPosition"];
+        };
+        RegistryCommand: {
+            /** @constant */
+            version: 1;
+            commandId: string;
+            /** @enum {unknown} */
+            kind: "register_endpoint" | "register_mapping" | "register_source" | "register_scope" | "close_scope" | "set_alias" | "propose_agreement" | "activate_agreement" | "amend_agreement" | "suspend_agreement" | "terminate_agreement" | "supersede_contract_version" | "register_contract" | "set_classification_scale" | "set_dataset_classification";
+            /** @description Command-specific fields in the M0 contract guide. */
+            data: Record<string, never>;
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        /** @description Bind a producer source to the jobs it may report. Registering a source again replaces its binding. */
+        SourceRegistration: {
+            sourceId: string;
+            environment: string;
+            jobScopes: components["schemas"]["Dataset"][];
+            jobEndpointIds?: string[];
+            delegatedEndpointIds?: string[];
+            /**
+             * @description Set only for an integration whose input schema facets list just the columns a job read. Its input schemas then count as the attributes read where a run has no column lineage, and they can't show a missing attribute. Reports read the registration as of their checkpoint, so a change applies to later reports.
+             * @default false
+             */
+            inputSchemaShowsColumnsRead: boolean;
+        };
+        /** @description A classification label. Labels compare case-insensitively after trimming, and are shown as written. */
+        ClassificationLabel: string;
+        /** @description The classification labels, lowest first, which reports rank datasets by. Needs classification:write. A later list replaces this one, and reports read the list as of their checkpoint. */
+        ClassificationScale: {
+            /** @description Each label may appear once, ignoring case and surrounding spaces. */
+            labels: components["schemas"]["ClassificationLabel"][];
+            reason: string;
+        };
+        /** @description Override one dataset's classification, whatever its contracts say. Needs classification:write. A later override for the same dataset replaces this one. A null classification clears the override, and clearing a dataset without one is refused with classification_override_not_found. */
+        DatasetClassification: {
+            namespace: string;
+            name: string;
+            classification: components["schemas"]["ClassificationLabel"] | null;
+            reason: string;
+        };
+        ContractPin: {
+            version?: string;
+            versionRange?: {
+                min: string;
+                max: string;
+            };
+        };
+        ContractAdoption: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            contract: {
+                providerId: string;
+                type: string;
+                id: string;
+            };
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            since: string;
+            /** @description Newest first, by Semantic Versioning precedence when every version is one and otherwise by registration. */
+            registeredVersions: string[];
+            /** @description The supersessions effective by at. */
+            supersededVersions: {
+                version: string;
+                /** Format: date-time */
+                effectiveAt: string;
+                /** Format: uuid */
+                receiptId: string;
+            }[];
+            /** @description Each contract reference on an agreement revision active at at. */
+            consumers: {
+                consumerId: string;
+                agreement: components["schemas"]["AgreementReference"];
+                pin: components["schemas"]["ContractPin"];
+                /** @description The registered versions the pin covers. */
+                registeredVersions: string[];
+                /**
+                 * @description superseded when a literal pin's version is superseded by at, unregistered when it is not registered, current otherwise, and range for a version range.
+                 * @enum {unknown}
+                 */
+                status: "current" | "superseded" | "unregistered" | "range";
+                supersession?: {
+                    /** Format: date-time */
+                    effectiveAt: string;
+                    /** Format: uuid */
+                    receiptId: string;
+                };
+                /** @description The versions a range covers that are superseded by at. */
+                supersededVersions?: string[];
+                versionLag: boolean;
+                /** @description Confirmed observations the revision covered in the period. */
+                movement: {
+                    observations: number;
+                    /** Format: date-time */
+                    latestEventTime?: string;
+                    /** @description The versions of this contract that emitters claimed. */
+                    claimedVersions: string[];
+                };
+            }[];
+            /** @description Changes after since and up to at, in time order. An amendment that keeps the pin is not a change. */
+            changes: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {unknown} */
+                change: "started" | "amended" | "ended" | "superseded";
+                consumerId?: string;
+                agreement?: components["schemas"]["AgreementReference"];
+                pins?: components["schemas"]["ContractPin"][];
+                previous?: {
+                    revisionId: string;
+                    pins: components["schemas"]["ContractPin"][];
+                };
+                version?: string;
+                /** Format: uuid */
+                receiptId?: string;
+            }[];
+        };
+        ClassificationProvenance: {
+            /** Format: uuid */
+            receiptId: string;
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            receivedAt: string;
+            /** @description The principal that sent the command. */
+            subject: string;
+            reason: string;
+        };
+        ClassificationOverride: components["schemas"]["ClassificationProvenance"] & {
+            /** @description The label the override set, or null where it cleared the override. */
+            classification: string | null;
+        };
+        /** @description A dataset's classification at a checkpoint. An override comes first. Otherwise the label is the highest-ranked one among the provider's contracts that describe the dataset, each at its newest version that does. A contract dataset's label is the highest-ranked label among its properties. */
+        Classification: {
+            /** @description Absent when the dataset is unclassified. */
+            label?: string;
+            /** @description The label's position on the classification list, counting from 1. A label off the list ranks one above the list. An unclassified dataset ranks 0. */
+            rank: number;
+            onList?: boolean;
+            /** @enum {unknown} */
+            source: "override" | "contract" | "none";
+            override?: components["schemas"]["ClassificationOverride"];
+            contracts?: {
+                type: string;
+                id: string;
+                version: string;
+                /** Format: uuid */
+                receiptId: string;
+                dataset: string;
+                /** @enum {unknown} */
+                join: "mapping" | "derived";
+                /** @description Absent when no property of the contract dataset is classified. */
+                label?: string;
+                /** @description The properties that carry the label. */
+                properties?: components["schemas"]["AttributePath"][];
+            }[];
+        };
+        /** @description The classification list, lowest first, and the command that set it. */
+        ClassificationScaleRecord: components["schemas"]["ClassificationProvenance"] & {
+            labels: string[];
+        };
+        /** @description A classification that an observation's event claimed for the dataset, checked against the dataset's classification. A claim never changes the classification. */
+        ClassificationClaim: {
+            /** Format: date-time */
+            eventTime: string;
+            /** Format: uuid */
+            runId: string;
+            /** @description The claimed label */
+            label: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** @description The tag's source */
+            source?: string;
+            /**
+             * @description unverifiable when the dataset is unclassified.
+             * @enum {unknown}
+             */
+            status: "matches" | "differs" | "unverifiable";
+            /** @description The label the claim was checked against. */
+            classification?: string;
+        };
+        ClassificationRead: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            providerId: string;
+            dataset: components["schemas"]["Dataset"];
+            classification: components["schemas"]["Classification"];
+            /** @description Every override and clearing recorded for the dataset by the checkpoint, oldest first. */
+            overrides: components["schemas"]["ClassificationOverride"][];
+            scale?: components["schemas"]["ClassificationScaleRecord"];
+        };
+        AgreementProposal: {
+            agreementId: string;
+            revisionId: string;
+            providerId: string;
+            consumerId: string;
+            purpose: string;
+            selectors: components["schemas"]["Dataset"][];
+            /** Format: date-time */
+            validFrom: string;
+            /** Format: date-time */
+            validTo?: string | null;
+            cadenceSeconds?: number | null;
+            cadenceTolerance?: number | null;
+            permittedAttributes?: string[];
+            volumeLimits?: {
+                /** @enum {unknown} */
+                unit: "rows" | "bytes";
+                /** @enum {unknown} */
+                basis: "delivery" | "interval";
+                min: number;
+                max: number;
+                tolerance?: number | null;
+            } | null;
+            contractRefs?: ({
+                type: string;
+                id: string;
+                version?: string;
+                /** @description Closed interval using Semantic Versioning precedence. */
+                versionRange?: {
+                    min: string;
+                    max: string;
+                };
+                location?: string;
+                digest?: string;
+                /** @description Join a contract dataset to the OpenLineage dataset producers emit, where the contract does not say it or says it differently. Each mapping must name a dataset the agreement's selectors cover, and each contract dataset can be mapped once. When a version the reference covers is registered, the contract dataset must exist in one of them. */
+                datasets?: {
+                    contractDataset: string;
+                    namespace: string;
+                    name: string;
+                }[];
+            } & (unknown | unknown))[];
+        };
+        AgreementTransition: {
+            agreementId: string;
+            revisionId: string;
+            /** Format: date-time */
+            effectiveAt?: string | null;
+        };
+        CoverageCommand: {
+            commandId: string;
+            /** @enum {unknown} */
+            kind: "heartbeat" | "checkpoint" | "gap" | "repair";
+            scopeId: string;
+            /**
+             * Format: date-time
+             * @description Heartbeat event time. Defaults to receipt time.
+             */
+            observedAt?: string;
+            interval?: components["schemas"]["Interval"];
+            /** Format: uuid */
+            supersedesReceiptId?: string;
+            reason?: string;
+        } & (unknown & unknown & unknown & unknown & unknown);
+        MonitoringScope: {
+            scopeId: string;
+            sourceId: string;
+            endpointId: string;
+            /** @enum {unknown} */
+            direction: "inbound" | "outbound";
+            dataset: components["schemas"]["Dataset"];
+            counterpartyEndpointIds?: string[];
+            /** @constant */
+            allCounterparties?: true;
+            /** Format: date-time */
+            effectiveFrom: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            heartbeatSeconds?: number;
+        } & (unknown | unknown);
+        EventCorrection: {
+            commandId: string;
+            /** Format: uuid */
+            supersedesReceiptId: string;
+            reason: string;
+            /** @enum {unknown} */
+            action: "replace" | "withdraw";
+            replacement?: components["schemas"]["RunEvent"];
+        };
+        Interval: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+        };
+        Dataset: {
+            namespace: string;
+            name: string;
+        };
+        Endpoint: {
+            endpointId: string;
+            environment: string;
+            registered: boolean;
+        };
+        Edge: {
+            providerId: string;
+            consumerId: string;
+            dataset: components["schemas"]["Dataset"];
+            providerEnvironment?: string;
+            consumerEnvironment?: string;
+        };
+        Observation: {
+            edge: components["schemas"]["Edge"];
+            /** Format: date-time */
+            eventTime: string;
+            /** Format: date-time */
+            receivedAt: string;
+            /** @enum {unknown} */
+            strength: "confirmed" | "inferred";
+            receipts: string[];
+            deliveredForms?: Record<string, never>[];
+            /** @description The provenance of each dataset the observation shares. A dataset whose event carried a tag with the key classification, for the whole dataset, lists it in classificationClaims with its receipt. */
+            originDatasets?: Record<string, never>[];
+            transitPaths?: Record<string, never>[];
+            reportedPeriods?: components["schemas"]["Interval"][];
+            rowCount?: number;
+            columnEvidence?: components["schemas"]["ColumnEvidence"];
+            /** @description On a report's inferred candidates, the classification of the candidate's dataset. */
+            classification?: components["schemas"]["Classification"];
+        };
+        /** @description The attributes of the provider's dataset that the run's column lineage shows moved: read by the consumer's job, written by the provider's job, or traced back through each transit leg. Absent when the run reports no column lineage. Each dataset in originDatasets that kept a schema facet names it in schemaReceiptId. */
+        ColumnEvidence: {
+            attributes: {
+                name: string;
+                /** @description The lineage transformation types, such as DIRECT and INDIRECT. */
+                transformations: string[];
+                receipts: string[];
+            }[];
+            /**
+             * @description The run reports column lineage, but none of it names the dataset.
+             * @constant
+             */
+            lineageOmitsDataset?: true;
+            /**
+             * @description A transit leg has no field-level lineage for a field it delivered.
+             * @constant
+             */
+            lineageIncomplete?: true;
+        };
+        ProjectionDiagnostic: {
+            /** @description run_projection_failed marks a run excluded from the graph until its evidence is corrected. */
+            code: string;
+            error?: string;
+            sourceId: string;
+            /** Format: uuid */
+            runId: string;
+            jobEndpointId: string;
+            /** Format: date-time */
+            eventTime: string;
+            receipts: string[];
+        };
+        ContractIdentity: {
+            providerId: string;
+            type: string;
+            id: string;
+            version: string;
+            /** @enum {unknown} */
+            mediaType: "application/json" | "application/yaml";
+            digest: string;
+            receipt: components["schemas"]["Receipt"];
+        };
+        RegisteredContract: components["schemas"]["ContractIdentity"] & {
+            parsed: components["schemas"]["ParsedContract"];
+        };
+        /** @description What the contract's adapter produced at registration. Projection and replay never parse again. */
+        ParsedContract: {
+            adapter: {
+                name: string;
+                version: string;
+            };
+            format: {
+                type: string;
+                version: string;
+            };
+            contract: {
+                id: string;
+                version: string;
+            };
+            datasets: {
+                name: string;
+                physicalName?: string;
+                identities: {
+                    server?: string;
+                    namespace: string;
+                    name: string;
+                }[];
+                unjoined: {
+                    server: string;
+                    reason: string;
+                }[];
+                properties: {
+                    path: string[];
+                    name: string;
+                    logicalType?: string;
+                    physicalType?: string;
+                    required: boolean;
+                    classification?: string;
+                }[];
+            }[];
+        };
+        Session: {
+            subject: string;
+            permissions: string[];
+            partyIds: string[];
+            sourceId?: string;
+            /** @description Whether the service runs with local development tokens. */
+            developmentSignIn: boolean;
+        };
+        /** @description How many rows and agreement-level results list each finding code, and how many have it as their primary. Computed when a report is served, never stored, and for the whole report whatever finding filter applies. */
+        FindingCounts: {
+            rows: number;
+            agreementResults: number;
+            withoutFinding: number;
+            byCode: {
+                [key: string]: number;
+            };
+            byPrimary: {
+                [key: string]: number;
+            };
+        };
+        IssuedReportSummary: {
+            /** Format: uuid */
+            reportId: string;
+            /** Format: date-time */
+            reportEnd: string;
+            environment: string;
+            request: components["schemas"]["ReportRequest"];
+            ruleVersion: string;
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            issuedAt: string;
+            /** @description The principal that issued the report. */
+            issuedBy: string;
+            findingCounts: components["schemas"]["FindingCounts"];
+        };
+        Page: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            items: unknown[];
+            cursor?: string;
+        };
+        Evidence: {
+            receipt: components["schemas"]["Receipt"];
+            sourceId: string;
+            /** @description For run events and corrections, the fields the supported rules read. Facets the rules do not read are kept only in the raw submission. */
+            normalized: Record<string, never> | null;
+            /** @description The submitted run event, including every facet, until raw retention removes it. */
+            original?: Record<string, never>;
+            admission?: Record<string, never> | null;
+            correction?: {
+                /** @enum {unknown} */
+                action: "replace" | "withdraw";
+                reason: string;
+                subject: string;
+                /** Format: uuid */
+                originalReceiptId: string;
+                /** Format: uuid */
+                supersedesReceiptId: string;
+            };
+        };
+        Diagnostic: {
+            receipt: components["schemas"]["Receipt"];
+            reason: string;
+            code?: string;
+            path?: string;
+            rawPayload?: string;
+            /** @constant */
+            rawPayloadEncoding?: "base64";
+        };
+        AgreementRevision: {
+            revisionId: string;
+            providerId: string;
+            consumerId: string;
+            /**
+             * @description Status at the request time. A scheduled revision is activated but its validity starts later. A revision closed before its validity started reports an empty interval, with effectiveTo equal to effectiveFrom.
+             * @enum {unknown}
+             */
+            status: "proposed" | "scheduled" | "active" | "suspended" | "expired" | "terminated" | "superseded";
+            /** Format: date-time */
+            receivedAt: string;
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            selectors?: components["schemas"]["Dataset"][];
+            purpose?: string;
+            proposal?: components["schemas"]["AgreementProvenance"];
+            activation?: components["schemas"]["AgreementProvenance"];
+            closures?: components["schemas"]["AgreementProvenance"][];
+        };
+        AgreementProvenance: {
+            /** Format: uuid */
+            receiptId: string;
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            receivedAt: string;
+            /** Format: date-time */
+            effectiveAt?: string;
+            subject: string;
+            partyIds: string[];
+        };
+        ReportRequest: {
+            /** Format: date-time */
+            reportEnd?: string;
+            lookbackSeconds?: number;
+            environment?: string;
+            minCheckpoint?: components["schemas"]["CheckpointPosition"];
+        };
+        /** @enum {string} */
+        FindingCode: "claim_mismatch" | "expired_but_flowing" | "undeclared_flow" | "out_of_scope_attributes" | "drift" | "version_lag" | "dormant_agreement" | "unverified_agreement" | "governed_flow";
+        CoverageCounts: {
+            total: number;
+            instrumented: number;
+            silent: number;
+            unobserved: number;
+            /** @description Counts divided by total, or all null for an empty denominator. */
+            fractions: {
+                instrumented: number | null;
+                silent: number | null;
+                unobserved: number | null;
+            };
+        };
+        EdgeCoverage: {
+            /** @enum {unknown} */
+            level: "instrumented" | "silent" | "unobserved";
+            reason: string;
+            reasonCode?: string;
+            /** Format: date-time */
+            through?: string;
+            /** Format: date-time */
+            latestSignal?: string;
+            /** Format: uuid */
+            latestSignalReceiptId?: string;
+            pending?: components["schemas"]["Interval"];
+            /** Format: uuid */
+            checkpointReceiptId?: string;
+            scopeId?: string;
+            evidenceReceipts?: string[];
+            interruptions?: {
+                /** Format: uuid */
+                receiptId: string;
+                scopeId: string;
+                code: string;
+                interval?: components["schemas"]["Interval"];
+                /** Format: date-time */
+                eventTime?: string;
+            }[];
+        };
+        MovementCheck: {
+            /** @enum {unknown} */
+            status: "within_tolerance" | "drift" | "unknown";
+            /** @enum {unknown} */
+            basis: "successive_deliveries" | "delivery" | "interval";
+            agreement: components["schemas"]["AgreementReference"];
+            /** Format: date-time */
+            eventTime?: string;
+            reasonCode?: string;
+            interval?: components["schemas"]["Interval"];
+            period?: components["schemas"]["Interval"];
+            expectedSeconds?: number;
+            maximumSeconds?: number;
+            elapsedSeconds?: number;
+            /** @enum {unknown} */
+            unit?: "rows" | "bytes";
+            min?: number;
+            max?: number;
+            tolerance?: number;
+            effectiveMin?: number;
+            effectiveMax?: number;
+            measured?: number;
+            /** Format: uuid */
+            measurementReceiptId?: string;
+            previousEvidenceReceipts?: string[];
+            coverage?: {
+                scopeId: string;
+                evidenceReceipts: string[];
+            };
+        };
+        /** @description Physical names from the top of a dataset, with [] for an array's items. */
+        AttributePath: string[];
+        /** @description The registered contract version a check compared, and the contract dataset it joined. */
+        ContractVersion: {
+            type: string;
+            id: string;
+            version: string;
+            digest: string;
+            /** Format: uuid */
+            receiptId: string;
+            adapter: {
+                name: string;
+                version: string;
+            };
+            dataset: string;
+            /**
+             * @description Whether an agreement mapping or the contract's derived identity joined the observed dataset.
+             * @enum {unknown}
+             */
+            join: "mapping" | "derived";
+        };
+        /** @description One observation's schema compared with a contract reference on the agreement revision that covers it. Missing and retyped attributes are drift. Added attributes are a warning. Under a version range, the observation conforms if it matches any registered version in the range, and otherwise drift is reported against the highest. */
+        SchemaCheck: {
+            /** @enum {unknown} */
+            status: "conforms" | "drift" | "unknown";
+            agreement: components["schemas"]["AgreementReference"];
+            /** Format: date-time */
+            eventTime: string;
+            /** @description The contract reference as the agreement declares it, without its dataset mappings. */
+            contractRef: {
+                type: string;
+                id: string;
+                version?: string;
+                versionRange?: {
+                    min: string;
+                    max: string;
+                };
+                digest?: string;
+            };
+            contract?: components["schemas"]["ContractVersion"];
+            /** @enum {unknown} */
+            reasonCode?: "contract_not_registered" | "dataset_not_joined" | "join_ambiguous" | "contract_digest_mismatch" | "no_schema_evidence";
+            missing?: components["schemas"]["AttributePath"][];
+            retyped?: {
+                path: components["schemas"]["AttributePath"];
+                /** @description The contract's physicalType. */
+                expected: string;
+                observed: string;
+            }[];
+            added?: components["schemas"]["AttributePath"][];
+            presenceUnchecked?: {
+                path: components["schemas"]["AttributePath"];
+                /** @enum {unknown} */
+                reason: "fields_not_listed" | "fields_truncated" | "schema_shows_columns_read";
+            }[];
+            /** @description Attributes present on both sides where the contract gives no physicalType or the schema no type. */
+            typeUnchecked?: components["schemas"]["AttributePath"][];
+            /** @description A missing and an added attribute whose names differ only in case. */
+            caseHints?: {
+                contract: components["schemas"]["AttributePath"];
+                observed: components["schemas"]["AttributePath"];
+            }[];
+            /** Format: uuid */
+            schemaReceiptId?: string;
+            /** @description The mapped contract dataset no covered version defines. */
+            contractDataset?: string;
+            /** @description The covered versions in which two contract datasets claim the observed dataset. */
+            versions?: {
+                version: string;
+                contractDatasets: string[];
+            }[];
+            declaredDigest?: string;
+            /** @description Each covered version's digest, when none matches the declared one. */
+            registered?: {
+                version: string;
+                digest: string;
+            }[];
+        };
+        /** @description The attributes one observation shows moved, compared with the permittedAttributes of the agreement revision that covers it. A permitted name also permits the names beneath it. Without column evidence the check is unknown, never permitted. */
+        AttributeCheck: {
+            /** @enum {unknown} */
+            status: "permitted" | "out_of_scope" | "unknown";
+            agreement: components["schemas"]["AgreementReference"];
+            /** Format: date-time */
+            eventTime: string;
+            /**
+             * @description columnLineage uses the observation's column evidence. inputSchema uses the input schema from a source registered as showing only the columns read.
+             * @enum {unknown}
+             */
+            basis?: "columnLineage" | "inputSchema";
+            attributes?: {
+                name: string;
+                transformations?: string[];
+                receipts?: string[];
+            }[];
+            outOfScope?: string[];
+            /** @constant */
+            lineageOmitsDataset?: true;
+            /** @constant */
+            lineageIncomplete?: true;
+            /** @enum {unknown} */
+            reasonCode?: "no_column_evidence" | "lineage_omits_dataset" | "lineage_incomplete";
+            /** Format: uuid */
+            schemaReceiptId?: string;
+        };
+        FindingRevision: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            reportId: string;
+            edge?: components["schemas"]["Edge"];
+            agreement?: components["schemas"]["AgreementReference"];
+            code: components["schemas"]["FindingCode"];
+            /** @enum {unknown} */
+            status: "issued" | "withdrawn";
+            /** Format: uuid */
+            supersedesId?: string;
+            reason?: string;
+        } | unknown | unknown;
+        AgreementReference: {
+            agreementId: string;
+            revisionId: string;
+            /** Format: uuid */
+            activationReceiptId: string;
+            /** Format: date-time */
+            lapsedAt?: string;
+            /** @enum {unknown} */
+            lapseReason?: "expired" | "suspended" | "terminated" | "superseded";
+            /** Format: uuid */
+            lapseReceiptId?: string;
+        };
+        ObservationAssessment: {
+            /** Format: date-time */
+            eventTime: string;
+            /** Format: date-time */
+            receivedAt: string;
+            /** Format: uuid */
+            runId: string;
+            sourceId: string;
+            /** @enum {unknown} */
+            authority: "covered" | "lapsed" | "undeclared";
+            /** @enum {unknown} */
+            claimStatus: "absent" | "matched" | "mismatch";
+            agreement?: components["schemas"]["AgreementReference"];
+            claim?: Record<string, never>;
+            evidenceReceipts: string[];
+        };
+        Report: {
+            /**
+             * @description Present on a preview whose report end is later than the request time. Evidence for that interval can still arrive, so such a report cannot be issued.
+             * @constant
+             */
+            provisional?: true;
+            /** Format: uuid */
+            reportId?: string;
+            /** Format: date-time */
+            issuedAt?: string;
+            /** Format: date-time */
+            reportEnd: string;
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            ruleVersion: string;
+            findingCounts?: components["schemas"]["FindingCounts"];
+            classificationScale?: components["schemas"]["ClassificationScaleRecord"];
+            /** @description The classification labels on the report's rows and inferred candidates that the list doesn't hold, each once as first written. They rank above the whole list. */
+            offListLabels?: string[];
+            request: components["schemas"]["ReportRequest"];
+            settings: Record<string, never>;
+            coverage: {
+                endpoints: components["schemas"]["CoverageCounts"];
+                edges: components["schemas"]["CoverageCounts"];
+                lowEdgeCoverage: boolean | null;
+            };
+            rows: {
+                edge: components["schemas"]["Edge"];
+                window: components["schemas"]["Interval"];
+                primary: components["schemas"]["FindingCode"] | null;
+                findings: components["schemas"]["FindingCode"][];
+                coverage: components["schemas"]["EdgeCoverage"];
+                inactivityWindow?: components["schemas"]["Interval"];
+                cadenceChecks?: components["schemas"]["MovementCheck"][];
+                volumeChecks?: components["schemas"]["MovementCheck"][];
+                schemaChecks?: components["schemas"]["SchemaCheck"][];
+                attributeChecks?: components["schemas"]["AttributeCheck"][];
+                /** @description The classification of the row's dataset. Rows rank by its rank, highest first, then by edge. It sits on the row, not in findings, so a classification change never revises a finding. */
+                classification?: components["schemas"]["Classification"];
+                /** @description The classification that a contract property gives each attribute the row's checks name. */
+                attributeClassifications?: {
+                    name: string;
+                    classification: string;
+                }[];
+                classificationClaims?: components["schemas"]["ClassificationClaim"][];
+                inferredObservations?: components["schemas"]["Observation"][];
+                activeRevisionId?: string | null;
+                declaredPurpose?: string;
+                activeAgreement?: components["schemas"]["AgreementReference"] | null;
+                observations?: components["schemas"]["ObservationAssessment"][];
+                activityOutsideWindow?: components["schemas"]["ObservationAssessment"][];
+                findingDetails?: {
+                    /** Format: uuid */
+                    id?: string;
+                    code: components["schemas"]["FindingCode"];
+                    reason: string;
+                    reasonCode?: string;
+                    observations?: components["schemas"]["ObservationAssessment"][];
+                    /** @description The cadence and volume checks in drift, on a drift finding. */
+                    checks?: components["schemas"]["MovementCheck"][];
+                    /** @description The schema checks in drift, on a drift finding. */
+                    schemaChecks?: components["schemas"]["SchemaCheck"][];
+                    /** @description The attribute checks out of scope, on an out_of_scope_attributes finding. */
+                    attributeChecks?: components["schemas"]["AttributeCheck"][];
+                    evidenceReceipts: string[];
+                }[];
+                evidenceReceipts?: string[];
+                reason?: string;
+            }[];
+            inferredCandidates?: components["schemas"]["Observation"][];
+            /** @description Results for active agreements that no edge row represents, such as version lag. */
+            agreementFindings?: {
+                agreement: components["schemas"]["AgreementReference"];
+                providerId: string;
+                consumerId: string;
+                reason?: string;
+                primary: components["schemas"]["FindingCode"];
+                findings: components["schemas"]["FindingCode"][];
+                findingDetails: {
+                    /** Format: uuid */
+                    id?: string;
+                    code: components["schemas"]["FindingCode"];
+                    reason: string;
+                    evidenceReceipts: string[];
+                }[];
+            }[];
+            unmatchedSelectors?: (components["schemas"]["AgreementReference"] & {
+                providerId: string;
+                consumerId: string;
+                selector: components["schemas"]["Dataset"];
+            })[];
+        };
+        BaseEvent: {
+            /**
+             * Format: date-time
+             * @description the time the event occurred at
+             */
+            eventTime: string;
+            /**
+             * Format: uri
+             * @description URI identifying the producer of this metadata. For example this could be a git url with a given tag or sha
+             * @example https://github.com/OpenLineage/OpenLineage/blob/v1-0-0/client
+             */
+            producer: string;
+            /**
+             * Format: uri
+             * @description The JSON Pointer (https://tools.ietf.org/html/rfc6901) URL to the corresponding version of the schema definition for this RunEvent
+             * @example https://openlineage.io/spec/0-0-1/OpenLineage.json
+             */
+            schemaURL: string;
+        };
+        /** @description all fields of the base facet are prefixed with _ to avoid name conflicts in facets */
+        BaseFacet: {
+            /**
+             * Format: uri
+             * @description URI identifying the producer of this metadata. For example this could be a git url with a given tag or sha
+             * @example https://github.com/OpenLineage/OpenLineage/blob/v1-0-0/client
+             */
+            _producer: string;
+            /**
+             * Format: uri
+             * @description The JSON Pointer (https://tools.ietf.org/html/rfc6901) URL to the corresponding version of the schema definition for this facet
+             * @example https://openlineage.io/spec/1-0-2/OpenLineage.json#/$defs/BaseFacet
+             */
+            _schemaURL: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description A Run Facet */
+        RunFacet: components["schemas"]["BaseFacet"];
+        Run: {
+            /**
+             * Format: uuid
+             * @description The globally unique ID of the run associated with the job.
+             */
+            runId: string;
+            /** @description The run facets. */
+            facets?: {
+                [key: string]: components["schemas"]["RunFacet"];
+            };
+        };
+        /** @description A Job Facet */
+        JobFacet: components["schemas"]["BaseFacet"] & {
+            /** @description set to true to delete a facet */
+            _deleted?: boolean;
+        };
+        Job: {
+            /**
+             * @description The namespace containing that job
+             * @example my-scheduler-namespace
+             */
+            namespace: string;
+            /**
+             * @description The unique name for that job within that namespace
+             * @example myjob.mytask
+             */
+            name: string;
+            /** @description The job facets. */
+            facets?: {
+                [key: string]: components["schemas"]["JobFacet"];
+            };
+        };
+        /** @description A Dataset Facet */
+        DatasetFacet: components["schemas"]["BaseFacet"] & {
+            /** @description set to true to delete a facet */
+            _deleted?: boolean;
+        };
+        "$defs-Dataset": {
+            /**
+             * @description The namespace containing that dataset
+             * @example my-datasource-namespace
+             */
+            namespace: string;
+            /**
+             * @description The unique name for that dataset within that namespace
+             * @example instance.schema.table
+             */
+            name: string;
+            /** @description The facets for this dataset */
+            facets?: {
+                [key: string]: components["schemas"]["DatasetFacet"];
+            };
+        };
+        /** @description An Input Dataset Facet */
+        InputDatasetFacet: components["schemas"]["BaseFacet"];
+        /** @description An input dataset */
+        InputDataset: components["schemas"]["$defs-Dataset"] & {
+            /** @description The input facets for this dataset. */
+            inputFacets?: {
+                [key: string]: components["schemas"]["InputDatasetFacet"];
+            };
+        };
+        /** @description An Output Dataset Facet */
+        OutputDatasetFacet: components["schemas"]["BaseFacet"];
+        /** @description An output dataset */
+        OutputDataset: components["schemas"]["$defs-Dataset"] & {
+            /** @description The output facets for this dataset */
+            outputFacets?: {
+                [key: string]: components["schemas"]["OutputDatasetFacet"];
+            };
+        };
+        RunEvent: components["schemas"]["BaseEvent"] & {
+            /**
+             * @description the current transition of the run state. It is required to issue 1 START event and 1 of [ COMPLETE, ABORT, FAIL ] event per run. Additional events with OTHER eventType can be added to the same run. For example to send additional metadata after the run is complete
+             * @example START|RUNNING|COMPLETE|ABORT|FAIL|OTHER
+             * @enum {string}
+             */
+            eventType?: "START" | "RUNNING" | "COMPLETE" | "ABORT" | "FAIL" | "OTHER";
+            run: components["schemas"]["Run"];
+            job: components["schemas"]["Job"];
+            /** @description The set of **input** datasets. */
+            inputs?: components["schemas"]["InputDataset"][];
+            /** @description The set of **output** datasets. */
+            outputs?: components["schemas"]["OutputDataset"][];
+        };
+    };
+    responses: {
+        /** @description A committed write or the original result on identical replay. */
+        Receipt: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Receipt"];
+            };
+        };
+        /** @description Machine-readable error, with a receipt ID when durably recorded. An unexpected failure returns 500 with the code internal_error, on any route. */
+        Error: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Projection has not reached the requested minimum checkpoint. */
+        Pending: {
+            headers: {
+                /** @description Suggested delay before the caller polls again, in seconds. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Pending"];
+            };
+        };
+        /** @description Reconciliation at one report end and materialized checkpoint. */
+        Report: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Report"];
+            };
+        };
+        /** @description Reference to an immutable report. Report contents require a reader grant. */
+        IssuedReport: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    reportId: string;
+                    checkpoint: components["schemas"]["CheckpointPosition"];
+                };
+            };
+        };
+    };
+    parameters: {
+        MinimumCheckpoint: components["schemas"]["CheckpointPosition"];
+        Environment: string;
+        /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+        Cursor: string;
+        ReceiptId: string;
+        Id: string;
+    };
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    serviceLiveness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The process is running. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    serviceReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PostgreSQL is accessible, the projection is initialized and the projector is making progress. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Startup is in progress, storage is unavailable, or the projector has failed three consecutive batches. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {unknown} */
+                        status: "starting" | "projection_failing";
+                        lastError?: string;
+                        /** Format: date-time */
+                        failingSince?: string;
+                    };
+                };
+            };
+        };
+    };
+    readFacetSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current GLineage facet schema. Its canonical identity is https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json and its content is immutable. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readDraftFacetSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The immutable draft facet schema, under the placeholder identity schemas.glineage.example. Ingest accepts it through the 0.2.x releases because events already in ledgers carry it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readOpenLineageSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vendored OpenLineage schema used for ingest validation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readOperatorStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Committed ingest counts, projection lag, and monitoring freshness. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorStatus"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    ingestRunEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunEvent"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Receipt"];
+            201: components["responses"]["Receipt"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    applyRegistryCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistryCommand"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Receipt"];
+            201: components["responses"]["Receipt"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    recordCoverageCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverageCommand"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Receipt"];
+            201: components["responses"]["Receipt"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    correctEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EventCorrection"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Receipt"];
+            201: components["responses"]["Receipt"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    rebuildProjection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Replay comparison and atomically published projection generation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkpoint: components["schemas"]["CheckpointPosition"];
+                        generation: number;
+                        matchesActive: boolean;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    reduceRawEvidence: {
+        parameters: {
+            query: {
+                before: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Number of raw request bodies removed before the receipt-time cutoff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: number;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listEndpoints: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                environment?: components["parameters"]["Environment"];
+                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endpoints with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: unknown;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listEdges: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                environment?: components["parameters"]["Environment"];
+                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Edges with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: unknown;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listObservations: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                environment?: components["parameters"]["Environment"];
+                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Observations with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: unknown;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listProjectionDiagnostics: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                environment?: components["parameters"]["Environment"];
+                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Incomplete transit, stream delivery, and terminal diagnostics at the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: unknown;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readSignInOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sign-in options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        issuers: {
+                            issuer: string;
+                            label: string;
+                            clientId: string;
+                            scope: string;
+                            parameters: {
+                                [key: string]: string;
+                            };
+                        }[];
+                        localSignIn: boolean;
+                    };
+                };
+            };
+        };
+    };
+    listLocalPrincipals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The principals that have a local token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        principals: {
+                            subject: string;
+                            permissions: string[];
+                            partyIds: string[];
+                        }[];
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    signInLocally: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    subject: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The principal's token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        subject: string;
+                        token: string;
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The principal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    listAgreements: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                /** @description The time for each status. Defaults to now. */
+                at?: string;
+                providerId?: string;
+                consumerId?: string;
+                status?: "proposed" | "scheduled" | "active" | "suspended" | "terminated" | "expired" | "superseded";
+                /** @description Continuation after the last item of the previous page with the same filters. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Agreements with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        /** Format: date-time */
+                        at: string;
+                        items?: unknown;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readNeighbourhood: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                endpointId: string;
+                /** @description Continuation after the last edge of the previous page for the same endpoint. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The endpoint and its edges, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkpoint: components["schemas"]["CheckpointPosition"];
+                        endpoint: components["schemas"]["Endpoint"];
+                        edges: (components["schemas"]["Edge"] & {
+                            /** @enum {unknown} */
+                            direction: "incoming" | "outgoing";
+                        })[];
+                        cursor?: string;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    readAgreementHistory: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+            };
+            header?: never;
+            path: {
+                agreementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Agreement and recorded revisions at one materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkpoint: components["schemas"]["CheckpointPosition"];
+                        agreementId: string;
+                        revisions: components["schemas"]["AgreementRevision"][];
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    readNormalizedEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: components["parameters"]["ReceiptId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Normalized run or coverage evidence with its recorded provenance. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evidence"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listContracts: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                providerId?: string;
+                type?: string;
+                id?: string;
+                version?: string;
+                /** @description Continuation after the last item of the previous page with the same filters. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contract versions in provider, type, ID and version order, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: unknown;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readContractAdoption: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                providerId: string;
+                type: string;
+                id: string;
+                /** @description The time to show. Defaults to now. */
+                at?: string;
+                /** @description The start of the period of changes. Defaults to seven days before at. */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The adoption view, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractAdoption"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readClassification: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                providerId: string;
+                namespace: string;
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The classification and its sources, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassificationRead"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readContractDocument: {
+        parameters: {
+            query: {
+                providerId: string;
+                type: string;
+                id: string;
+                version: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document with its identity, media type, digest and registration receipt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractIdentity"] & {
+                        document: string;
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readDiagnostic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receiptId: components["parameters"]["ReceiptId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Diagnostic and raw payload if retained. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Diagnostic"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    previewReport: {
+        parameters: {
+            query?: {
+                finding?: components["schemas"]["FindingCode"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Report"];
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listIssuedReports: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                environment?: string;
+                /** @description Only reports with this report end. */
+                reportEnd?: string;
+                /** @description Continuation after the last item of the previous page with the same filters. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Issued reports with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: unknown;
+                    };
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    issueReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            200: components["responses"]["IssuedReport"];
+            201: components["responses"]["IssuedReport"];
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readIssuedReport: {
+        parameters: {
+            query?: {
+                finding?: components["schemas"]["FindingCode"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Report"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    readFindingHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Finding and its issuance history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingRevision"][];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+}

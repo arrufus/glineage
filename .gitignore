@@ -12,3 +12,8 @@ dist/
 .DS_Store
 # Database archives contain raw submissions and must stay out of the repository.
 *.dump
+# The browser interface: dependencies, test output, and the built files CI and the image make from ui/.
+ui/node_modules/
+ui/test-results/
+ui/playwright-report/
+src/glineage/ui/

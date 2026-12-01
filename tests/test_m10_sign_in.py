@@ -198,3 +198,18 @@ def test_an_installation_without_the_interface_says_so(empty_schema, tmp_path):
         response = client.get("/ui/")
         assert response.status_code == 404 and "isn't built" in response.text
         assert "default-src 'none'" in response.headers["content-security-policy"]
+
+
+def test_browser_sign_in_is_offered_only_for_issuers_configured_for_it():
+    changes = config()
+    changes["issuers"][0]["signIn"] = {"clientId": "glineage-ui", "label": "Company sign-in",
+                                       "parameters": {"audience": "glineage"}}
+    auth = Authenticator(AuthConfig.model_validate(changes))
+    assert auth.browser_sign_in == [{"issuer": ALPHA, "label": "Company sign-in", "clientId": "glineage-ui",
+                                     "scope": "openid", "parameters": {"audience": "glineage"}}]
+
+
+@pytest.mark.integration
+def test_the_sign_in_options_say_what_a_browser_can_use(service):
+    assert service.client.get("/api/v1/sign-in", headers=LOOPBACK).json() == {"issuers": [], "localSignIn": True}
+    assert service.client.get("/api/v1/sign-in", headers={"host": "glineage.example.com"}).json()["localSignIn"] is False

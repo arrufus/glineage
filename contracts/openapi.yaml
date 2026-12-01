@@ -252,6 +252,36 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/sign-in:
+    get:
+      operationId: readSignInOptions
+      security: []
+      description: >-
+        How a browser can sign in, read before anyone has. It lists each trusted issuer configured for browser sign-in,
+        with what the authorization code flow with PKCE needs, and says whether local sign-in is available.
+      responses:
+        '200':
+          description: The sign-in options.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [issuers, localSignIn]
+                properties:
+                  issuers:
+                    type: array
+                    items:
+                      type: object
+                      required: [issuer, label, clientId, scope, parameters]
+                      properties:
+                        issuer: { type: string }
+                        label: { type: string }
+                        clientId: { type: string }
+                        scope: { type: string }
+                        parameters:
+                          type: object
+                          additionalProperties: { type: string }
+                  localSignIn: { type: boolean }
   /api/v1/local-sign-in:
     get:
       operationId: listLocalPrincipals

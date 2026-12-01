@@ -1,6 +1,6 @@
 # M10 · Browser interface · Plan
 
-**Status** In progress. Steps 1 and 2 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 3 of 7 are done · 1 December 2026
 
 M10 gives stakeholders a browser interface to GLineage. A steward signs in, opens a report, follows a finding to its evidence and history, and sees the graph coloured by finding. The interface reads and explains reconciliation, and it never computes a finding of its own: every screen shows documents the API returns, which are the documents the CLI prints. Registry writes stay in the CLI and API, where CI files keep them repeatable. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m10--browser-interface) defines the milestone, and its exit is:
 
@@ -152,7 +152,36 @@ Steps 1 and 2 can run in parallel. Step 3 needs both. Steps 4 and 5 follow step 
 
       API responses don't change.
     - The guide in step 7 documents the issuers form of the auth file. The pilot template keeps the single-issuer form.
-- **Tests.** [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 14. All 634 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
+- **Step 3 is done.**
+    - **The interface.** It lives in [ui/](../ui): TypeScript and React built by Vite, with oidc-client-ts for sign-in and API types generated from the OpenAPI contract.
+    - **Signing in.** A person signs in through a trusted issuer or, on a development service, the role picker. The navigation then shows only the screens the session's grants allow. The report list already reads `/api/v1/reports`. The other screens are placeholders until steps 4 and 5.
+    - **Packaging.** The wheel and the image carry the built files, and the runtime image has no Node.
+    - **Tests.** CI builds the interface, checks the wheel holds it, and runs the browser tests against the local service and the quickstart image. [tools/interface_tests.py](../tools/interface_tests.py) starts a test identity provider and the services for those tests.
+- **Choices made in the build of step 3.**
+    - **Versions.** Node is pinned to 26.14.0, the current LTS release, in `ui/.nvmrc` and the package's `engines`. The image's build stage uses that Node image by digest, and CI reads `.nvmrc`. Every dependency is pinned exactly, and the lockfile is committed.
+    - **TypeScript is 5.9.3, not 7.0.2.** openapi-typescript 7.13.0 needs TypeScript 5.
+    - `@types/node` is a declared dependency. A clean install doesn't provide it, and the type check needs it.
+    - **Built files.** They go to `src/glineage/ui`, which Git ignores. Package data puts them in the wheel, and the Dockerfile's build stage puts them in the image.
+    - **`npm run build` checks before it builds.** It checks that the API types match the contract, type-checks, and then builds. Stale types stop it with a message saying how to regenerate them.
+    - **A sign-in options read, which the plan didn't list.** `GET /api/v1/sign-in` needs no token. It lists the issuers configured for browser sign-in and says whether local sign-in is available. The interface needs it before anyone has signed in. Each issuer in the auth file can carry a `signIn` block with its client ID, label, scope and any extra authorization parameters.
+    - **Tokens stay in memory.** oidc-client-ts keeps the state of one redirect, which holds the PKCE verifier and no token, in session storage until the redirect returns. It needs that state to finish signing in.
+    - **Browser sign-in needs a secure context:** HTTPS, or a loopback address. PKCE hashes with the browser's Web Crypto, which browsers allow only there.
+    - **The accessibility baseline:**
+        - a skip link and landmarks
+        - one heading per page, which takes focus when the page changes
+        - page titles, visible focus and colours with AA contrast
+
+      Every browser test runs axe with the WCAG 2.2 AA rules.
+    - **Every browser test fails if the page breaks the Content Security Policy.**
+    - **The test identity provider** is navikt's mock-oauth2-server 7.0.2, pinned by digest. The runner gives the service an auth file that trusts it:
+        - groups for readers, issuers and operators
+        - a producer that is granted by its subject
+
+      It also starts a second service with development tokens for local sign-in. It runs against the installed package, or against an image with `GLINEAGE_TEST_IMAGE`.
+    - **Local sign-in works through the image's published port.** Run against the image, the role picker still sees the browser's loopback address, which confirms [design choice 3](#design-choices).
+- **Tests.**
+    - [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 16. All 636 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
+    - [e2e/sign-in.spec.ts](../ui/e2e/sign-in.spec.ts) has 6 browser tests for AC-24. They pass against a local service and against an image built from this tree.
 
 ## Acceptance
 

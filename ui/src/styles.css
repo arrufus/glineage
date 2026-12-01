@@ -1,0 +1,43 @@
+/* Colours meet WCAG 2.2 AA contrast on white. Focus is always visible. */
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1b1f24;
+  background: #ffffff;
+  line-height: 1.5;
+}
+body { margin: 0; }
+a { color: #0b5cad; }
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #0b5cad;
+  border-radius: 4px;
+  background: #0b5cad;
+  color: #ffffff;
+  cursor: pointer;
+}
+:focus-visible { outline: 3px solid #b54708; outline-offset: 2px; }
+.skip { position: absolute; left: -10000px; }
+.skip:focus { position: static; display: inline-block; padding: 0.5rem; }
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+  align-items: center;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid #d0d7de;
+}
+.brand { font-weight: 700; margin: 0; }
+nav ul { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; margin: 0; padding: 0; }
+nav a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
+.who { margin: 0 0 0 auto; }
+.who button { margin-left: 0.5rem; background: #ffffff; color: #0b5cad; }
+main { padding: 1.5rem; max-width: 80rem; }
+h1:focus { outline: none; }
+.sign-in { max-width: 40rem; margin: 0 auto; }
+.principals { list-style: none; padding: 0; }
+.principals li { margin: 0.5rem 0; }
+.grants { color: #57606a; }
+table { border-collapse: collapse; width: 100%; }
+caption { text-align: left; color: #57606a; padding-bottom: 0.5rem; }
+th, td { text-align: left; padding: 0.4rem 0.75rem; border-bottom: 1px solid #d0d7de; vertical-align: top; }

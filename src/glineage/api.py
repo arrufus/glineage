@@ -74,6 +74,9 @@ def _interface_headers(auth):
             "Cross-Origin-Opener-Policy": "same-origin"}
 
 
+_LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
 class LocalSignIn(InputModel):
     subject: Identifier
 _CURSOR = Annotated[str | None, Query(min_length=1, max_length=512)]
@@ -385,12 +388,18 @@ def create_app(
         # Any other path is a route inside the interface, which the page itself resolves.
         return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
+    @app.get("/api/v1/sign-in")
+    def sign_in_options(request: Request):
+        # Read before anyone signs in, so it names only what a browser needs to start signing in.
+        local = auth.mode == "development" and request.url.hostname in _LOOPBACK
+        return {"issuers": auth.browser_sign_in, "localSignIn": local}
+
     def local_sign_in(request):
         if auth.mode != "development":
             raise ServiceError(404, "local_sign_in_unavailable", "Local sign-in needs a service with development tokens")
         # The address the browser used, not the peer: inside a container, requests arrive from its network. A loopback
         # name also refuses pages that reach the service through a name of their own.
-        if request.url.hostname not in ("127.0.0.1", "localhost", "::1"):
+        if request.url.hostname not in _LOOPBACK:
             raise ServiceError(403, "local_sign_in_refused",
                                "Local sign-in works only when the service is addressed as 127.0.0.1, localhost or ::1")
 
