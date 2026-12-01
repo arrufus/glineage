@@ -49,7 +49,7 @@ _TYPE = Annotated[Identifier, Query(alias="type")]
 _ID = Annotated[Identifier, Query(alias="id")]
 _VERSION = Annotated[Identifier, Query(alias="version")]
 Finding = Literal[
-    "claim_mismatch", "expired_but_flowing", "undeclared_flow", "drift", "version_lag",
+    "claim_mismatch", "expired_but_flowing", "undeclared_flow", "out_of_scope_attributes", "drift", "version_lag",
     "dormant_agreement", "unverified_agreement", "governed_flow",
 ]
 

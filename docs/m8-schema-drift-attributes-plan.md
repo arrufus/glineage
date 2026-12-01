@@ -1,6 +1,6 @@
 # M8 · Schema drift and out-of-scope attributes · Plan
 
-**Status** In progress. Steps 1 to 3 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 4 of 7 are done · 1 December 2026
 
 M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
 
@@ -198,7 +198,15 @@ Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are don
     - A schema drift adds the schema's receipt and the contract's registration receipt to the finding's evidence. The finding's reason names schema drift, movement drift or both. A finding from movement alone reads as before.
     - The index is a new migration, `0010`, because the migration runner refuses a changed migration that a database has already applied.
 - **Registering a contract now changes a report's schema checks.** The M7 report test and `check_m7` now compare findings, which a registration still doesn't change, and `check_m7` asserts the schema check it then shows. The [M7 guide](m7-contracts.md) says so.
-- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10 and [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules. All 535 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
+- **Step 4 is done.** [attribute_checks.py](../src/glineage/attribute_checks.py) compares the attributes each confirmed observation shows moved with its covering revision's `permittedAttributes`. A row lists every check in `attributeChecks`. An `out_of_scope` check raises *Out-of-scope attributes*, which ranks fourth, above *Drift*. The API's finding filter accepts the new code, and OpenAPI's `FindingCode` follows in step 6.
+- **Choices made in the build of step 4.**
+    - Lineage that doesn't name the dataset gives way to a flagged source's input schema. Without one, the check is unknown with `lineage_omits_dataset`.
+    - An attribute outside the list is out of scope even where the lineage may be incomplete, because the evidence shows it moved. Where every attribute shown is permitted, incomplete lineage leaves the check unknown with `lineage_incomplete`. A check on lineage carries the evidence's `lineageIncomplete` or `lineageOmitsDataset` flag.
+    - An observation that combines several transit paths, one of whose lineage omits the dataset, is unknown with `lineage_omits_dataset` unless it shows an attribute outside the list.
+    - For a push, the basis is the output's lineage, which lists the attributes written. A provider's output schema never counts as the columns read.
+    - A transit trace whose field-level lineage takes every delivered field from other inputs shows no attribute of the origin, so its check is permitted with no attributes.
+    - The finding's evidence adds the receipts that show each attribute outside the list: its lineage receipts, or the schema receipt.
+- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10, [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules, and [test_m8_attribute_checks.py](../tests/test_m8_attribute_checks.py) has 13. All 548 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
 
 ## Acceptance
 

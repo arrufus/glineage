@@ -246,6 +246,8 @@ def test_ac17_dropped_and_retyped_attributes_drift_an_added_one_warns_and_no_sch
     assert summary(unknown) == {"status": "unknown", "eventTime": "2026-11-23T11:30:00Z", "contract": contract,
                                 "reasonCode": "no_schema_evidence"}
     assert (result["primary"], result["findings"]) == ("drift", ["drift"])
+    # The agreement permits every attribute, so it has no attribute checks.
+    assert "attributeChecks" not in result
     finding, = result["findingDetails"]
     assert finding["reason"] == "An observed schema drops or retypes a contract attribute"
     assert finding["schemaChecks"] == [drifted] and "checks" not in finding

@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from .agreements import contract_key, load_revisions, permits_contract, project_revision
 from .aliases import canonical, load_aliases
+from .attribute_checks import attribute_check, evidence_receipts
 from .contract_join import load_catalog
 from .coverage import EARLIEST, Interval, coverage_counts, edge_completeness, edge_document, load_coverage
 from .models import Instant, ServiceError, selector_matches
@@ -15,7 +16,7 @@ from .schema_checks import SchemaChecks, load_columns_read
 
 
 FINDING_ORDER = (
-    "claim_mismatch", "expired_but_flowing", "undeclared_flow", "drift", "version_lag",
+    "claim_mismatch", "expired_but_flowing", "undeclared_flow", "out_of_scope_attributes", "drift", "version_lag",
     "dormant_agreement", "unverified_agreement", "governed_flow",
 )
 _DEFAULT_LOOKBACK = 604_800
@@ -315,11 +316,24 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
                 if at < start:
                     recent_outside.append(_assessed_observation(raw, revisions))
     cadence, volume = evaluate_checks(qualified, start, current, edge, context, scope.settings)
-    schema = []
+    schema, attributes = [], []
     for raw, assessment in zip(in_window, assessed, strict=True):
         covering, _ = _authority(revisions, Instant(raw["event_second"], raw["event_fraction"]))
         if covering:
             schema.extend((check, assessment) for check in schema_checks.checks(covering, raw["data"], namespace, name))
+            if check := attribute_check(covering, raw["data"], namespace, name, schema_checks.columns_read):
+                attributes.append((check, assessment))
+    out_of_scope = [(check, observation) for check, observation in attributes if check["status"] == "out_of_scope"]
+    if out_of_scope:
+        matched = []
+        for _, observation in out_of_scope:
+            if observation not in matched:
+                matched.append(observation)
+        supporting = [receipt for check, _ in out_of_scope for receipt in evidence_receipts(check)]
+        findings["out_of_scope_attributes"] = _finding(
+            "out_of_scope_attributes", "An observation shows attributes outside the agreement's permitted list", matched,
+            attributeChecks=[check for check, _ in out_of_scope],
+            evidenceReceipts=list(dict.fromkeys([*_receipts(matched), *supporting])))
     drifts = [(check, observation) for check, observation in cadence + volume if check["status"] == "drift"]
     schema_drifts = [(check, observation) for check, observation in schema if check["status"] == "drift"]
     if drifts or schema_drifts:
@@ -369,6 +383,8 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
         row["volumeChecks"] = [check for check, _ in volume]
     if schema:
         row["schemaChecks"] = [check for check, _ in schema]
+    if attributes:
+        row["attributeChecks"] = [check for check, _ in attributes]
     possible = [item["data"] for item in inferred if Instant(item["event_second"], item["event_fraction"]) >= min(start, inactive_since)]
     if possible:
         row["inferredObservations"] = possible
@@ -397,7 +413,7 @@ def evaluate(store, scope):
         scopes = load_coverage(cursor, checkpoint, scope.end, aliases)
         observations = _observations(cursor, scope, _horizon(scope, revisions, scopes))
         columns_read = frozenset()
-        if any(revision.data.get("contractRefs") for revision in revisions):
+        if any(revision.data.get("contractRefs") or revision.data.get("permittedAttributes") for revision in revisions):
             columns_read = load_columns_read(cursor, checkpoint, [row for row in observations if row["strength"] == "confirmed"])
         schema_checks = SchemaChecks(load_catalog(cursor, aliases, revisions), columns_read)
         superseded = {}

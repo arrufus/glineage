@@ -123,6 +123,17 @@ def drifted(comparison):
 NO_SCHEMA_EVIDENCE = "no_schema_evidence"
 
 
+def origin_dataset(data, namespace, name):
+    """The provenance an observation keeps for its edge's dataset, or an empty mapping."""
+    return next((item for item in data["originDatasets"] if item["dataset"] == {"namespace": namespace, "name": name}), {})
+
+
+def shows_columns_read(origin, columns_read):
+    """Whether an origin's schema is an input schema from a source registered as showing only the columns read.
+    A provider's output schema describes the dataset it wrote, whatever its source's input schemas show."""
+    return origin.get("direction") == "inputs" and origin.get("schemaReceiptId") in columns_read
+
+
 def _cited(reference):
     """A contract reference as the agreement declares it, without its dataset mappings."""
     return {key: reference[key] for key in ("type", "id", "version", "versionRange", "digest") if key in reference}
@@ -134,7 +145,7 @@ class SchemaChecks:
     def __init__(self, catalog, columns_read=frozenset()):
         self._catalog = catalog
         # Schema receipts from sources registered as showing only the columns a job read in its input schemas.
-        self._columns_read = columns_read
+        self.columns_read = columns_read
         self._comparisons = {}
 
     def _compare(self, candidate, fields, columns_read):
@@ -149,10 +160,9 @@ class SchemaChecks:
         joins = self._catalog.joins(revision, namespace, name)
         if not joins:
             return []
-        origin = next((item for item in data["originDatasets"]
-                       if item["dataset"] == {"namespace": namespace, "name": name}), {})
+        origin = origin_dataset(data, namespace, name)
         schema, receipt = origin.get("schema"), origin.get("schemaReceiptId")
-        columns_read = origin.get("direction") == "inputs" and receipt in self._columns_read
+        columns_read = shows_columns_read(origin, self.columns_read)
         result = []
         for reference, join in joins:
             check = {"status": "unknown", "agreement": revision.reference(), "eventTime": data["eventTime"],
