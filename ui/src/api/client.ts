@@ -32,6 +32,13 @@ export function setToken(token: string | null) {
   bearer = token;
 }
 
+// Told when the API stops accepting the token, as when it expires. The interface never renews a token silently.
+let signInEnded: (() => void) | null = null;
+
+export function whenSignInEnds(handler: (() => void) | null) {
+  signInEnded = handler;
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
@@ -39,6 +46,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, { ...init, headers });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401 && bearer) {
+      bearer = null;
+      signInEnded?.();
+    }
     throw new ApiError(response.status, body.code ?? "error", body.message ?? response.statusText);
   }
   return body as T;

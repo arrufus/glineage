@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type Returned, type Session } from "./api/client";
+import { api, ApiError, whenSignInEnds, type Returned, type Session } from "./api/client";
 import {
   completeSignIn, localPrincipals, localSignIn, signOut, startSignIn, type LocalPrincipal, type SignInOptions,
 } from "./auth";
@@ -43,6 +43,15 @@ export function App() {
     const principals = options.localSignIn ? (await localPrincipals()).principals : [];
     setState({ kind: "signedOut", options, principals, returnTo, notice });
   }, []);
+
+  // A token the API no longer accepts, as when it expires, leads to signing in again and back to the same page.
+  useEffect(() => {
+    whenSignInEnds(() => {
+      signedOut("Your sign-in has expired. Sign in again to return to this page.",
+        currentPath() + window.location.search).catch((reason: Error) => setState({ kind: "failed", message: reason.message }));
+    });
+    return () => whenSignInEnds(null);
+  }, [signedOut]);
 
   const signedIn = useCallback(async () => {
     setState({ kind: "signedIn", session: await api<Returned<"/api/v1/session">>("/api/v1/session") });

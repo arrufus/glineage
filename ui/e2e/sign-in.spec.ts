@@ -1,4 +1,6 @@
-import { accessible, expect, issuerService, localService, signInThroughIssuer, test, visit } from "./fixtures";
+import {
+  accessible, completeIssuerSignIn, expect, heading, issuerService, localService, signInThroughIssuer, test, visit,
+} from "./fixtures";
 
 // AC-24: each role sees only what its grants allow. The API refuses the rest too, which the API tests check.
 const ROLES = [
@@ -53,4 +55,26 @@ test("AC-24: local sign-in is unavailable without development tokens", async ({ 
   await expect(page.getByRole("heading", { name: "Development sign-in" })).toHaveCount(0);
   await accessible(page);
   expect((await request.get(`${issuerService}/api/v1/local-sign-in`)).status()).toBe(404);
+});
+
+test("An expired sign-in leads back to the same page after signing in again", async ({ page, policyViolations }) => {
+  void policyViolations;
+  await signInThroughIssuer(page, "rita", ["readers"]);
+  // From now on the API refuses the token, as it does once a token expires. Requests without one still pass.
+  const refuse = "**/api/v1/**";
+  await page.route(refuse, (route) => route.request().headers().authorization
+    ? route.fulfill({ status: 401, contentType: "application/json",
+      body: JSON.stringify({ code: "invalid_credentials", message: "A valid bearer token is required" }) })
+    : route.continue());
+  const address = "/reports?reportEnd=2026-11-23T12%3A00%3A00Z";
+  await visit(page, address);
+  await heading(page, "Sign in to GLineage");
+  await expect(page.getByRole("status")).toHaveText("Your sign-in has expired. Sign in again to return to this page.");
+  await accessible(page);
+  await page.unroute(refuse);
+
+  await completeIssuerSignIn(page, "rita", ["readers"]);
+  await expect(page).toHaveURL(`${issuerService}/ui${address}`);
+  await heading(page, "Reports");
+  await expect(page.getByRole("heading", { name: "Issued reports for the report end 2026-11-23T12:00:00Z" })).toBeVisible();
 });

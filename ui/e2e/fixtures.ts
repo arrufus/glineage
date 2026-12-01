@@ -91,6 +91,11 @@ export async function accessible(page: Page) {
 /** Sign in through the test identity provider as a user with the given groups. */
 export async function signInThroughIssuer(page: Page, username: string, groups: string[]) {
   await page.goto(`${issuerService}/ui/`);
+  await completeIssuerSignIn(page, username, groups);
+}
+
+/** From the sign-in page, sign in through the test identity provider and come back signed in. */
+export async function completeIssuerSignIn(page: Page, username: string, groups: string[]) {
   await page.getByRole("button", { name: "Sign in with Test identity provider" }).click();
   // The test provider's own sign-in page, where a test chooses the user and the claims its token carries.
   await page.locator('input[name="username"]').fill(username);
