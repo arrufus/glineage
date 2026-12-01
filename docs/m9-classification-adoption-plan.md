@@ -1,6 +1,6 @@
 # M9 · Classification and contract adoption · Plan
 
-**Status** Planned. Every decision is made and the build has not started · 1 December 2026
+**Status** In progress. Step 1 of 7 is done · 1 December 2026
 
 M9 gives every dataset in a report a classification that GLineage can rank by, and shows which consumers have adopted which contract version. The classification comes from the contract, through its adapter, unless the registry overrides it. A classification on an event is a claim that GLineage records and checks. It never changes the classification. Reports list the most sensitive flows first, so the first list a steward reads is short. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) defines the milestone, and its exit is:
 
@@ -139,6 +139,18 @@ Each step ends with its tests passing against PostgreSQL 16.14.
 | 7 · End-to-end check and guide | `tools/check_m9.py`, a `docs/m9-classification-adoption.md` guide, the README link, CI and Phase 2 plan progress | `check_m9` runs AC-19, AC-20 and the classification part of AC-21 through the installed CLI and HTTP API, locally and against the quickstart image | `check_m9`, `check_m8`, `check_m7` and `check_m1` to `check_m4` pass, and CI is green. |
 
 Step 1 comes first, and step 2 follows it. Step 5 depends on nothing in steps 1 to 4, so it can run beside them.
+
+**Progress, 1 December 2026.**
+
+- **Step 1 is done.** [classification.py](../src/glineage/classification.py) defines `set_classification_scale` and `set_dataset_classification`, which need the new `classification:write` grant. It also reads the list and the overrides as they stand at a checkpoint, each with its receipt, checkpoint, time, principal and reason. Migration `0011` adds the index that read uses. OpenAPI documents both commands, and the quickstart and the pilot auth template grant `classification:write` to the steward.
+- **Choices made in the build of step 1.**
+    - Clearing an override for a dataset that has none is refused with `classification_override_not_found`, so a mistyped dataset name can't record a clearing.
+    - Commands are stored without null fields, so a stored clearing has no `classification`. The reader treats a missing classification as a clearing.
+    - The reader keeps every override and clearing for each dataset in order, for step 2's classification read.
+    - A dataset override's receipt names the dataset as its `resourceId`. A list's receipt names none.
+    - A label is 1 to 512 characters and must contain a character other than whitespace. A reason is 1 to 4,096 characters.
+    - `check_m8` checked that `0009` and `0010` were the last migrations applied. It now checks that they were applied, so later migrations don't break it.
+- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 15 tests. All 574 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
 
 ## Acceptance
 

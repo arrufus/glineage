@@ -218,7 +218,7 @@ def smoke(dsn, pause=False):
                     "The M7 report must govern the flow under mvp-draft-4 without schema checks")
             with psycopg.connect(schema) as connection:
                 applied = [row[0] for row in connection.execute("SELECT name FROM schema_migrations ORDER BY name")]
-            require(applied[-2:] == ["0009_column_evidence.sql", "0010_source_registrations.sql"],
+            require({"0009_column_evidence.sql", "0010_source_registrations.sql"} <= set(applied),
                     f"The upgraded service must apply the M8 migrations: {applied}")
             print("   It shows the flow as governed under mvp-draft-4. The upgraded service applied migrations 0009 and 0010.")
 

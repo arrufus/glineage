@@ -8,7 +8,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import agreements
+from . import agreements, classification
 from .aliases import validate_alias
 from .auth import Actor
 from .coverage import Interval, Scope, scope_rows
@@ -270,6 +270,14 @@ class Store:
                     raise ServiceError(404, "scope_not_found", "The monitoring scope is not registered")
                 if Instant.parse(data["effectiveTo"]) <= Instant.parse(registered[0][1]["effectiveFrom"]):
                     raise ServiceError(422, "invalid_scope_end", "The scope end must follow its start", path="/data/effectiveTo")
+            elif kind == classification.SET_SCALE:
+                resource_id = None
+            elif kind == classification.SET_DATASET:
+                resource_id = data["name"]
+                if data.get("classification") is None and classification.load_classification_registry(
+                        cursor, checkpoint).override(data["namespace"], data["name"]) is None:
+                    raise ServiceError(422, "classification_override_not_found",
+                                       "The dataset has no classification override to clear", path="/data/classification")
             elif kind == "set_alias":
                 source, resource_id = data["fromEndpointId"], data["toEndpointId"]
                 known = _registered_endpoint(cursor, source) or cursor.execute(

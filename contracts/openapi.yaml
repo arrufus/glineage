@@ -583,13 +583,17 @@ components:
         version: { const: 1 }
         commandId: { type: string, minLength: 1 }
         kind:
-          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version, register_contract]
+          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version, register_contract, set_classification_scale, set_dataset_classification]
         data:
           type: object
           description: Command-specific fields in the M0 contract guide.
       allOf:
         - if: { properties: { kind: { const: register_source } } }
           then: { properties: { data: { $ref: '#/components/schemas/SourceRegistration' } } }
+        - if: { properties: { kind: { const: set_classification_scale } } }
+          then: { properties: { data: { $ref: '#/components/schemas/ClassificationScale' } } }
+        - if: { properties: { kind: { const: set_dataset_classification } } }
+          then: { properties: { data: { $ref: '#/components/schemas/DatasetClassification' } } }
         - if: { properties: { kind: { const: register_scope } } }
           then: { properties: { data: { $ref: '#/components/schemas/MonitoringScope' } } }
         - if: { properties: { kind: { const: close_scope } } }
@@ -671,6 +675,42 @@ components:
             Set only for an integration whose input schema facets list just the columns a job read. Its input schemas
             then count as the attributes read where a run has no column lineage, and they can't show a missing
             attribute. Reports read the registration as of their checkpoint, so a change applies to later reports.
+    ClassificationLabel:
+      description: A classification label. Labels compare case-insensitively after trimming, and are shown as written.
+      type: string
+      minLength: 1
+      maxLength: 512
+      pattern: '\S'
+    ClassificationScale:
+      type: object
+      description: >-
+        The classification labels, lowest first, which reports rank datasets by. Needs classification:write. A later
+        list replaces this one, and reports read the list as of their checkpoint.
+      additionalProperties: false
+      required: [labels, reason]
+      properties:
+        labels:
+          type: array
+          minItems: 1
+          description: Each label may appear once, ignoring case and surrounding spaces.
+          items: { $ref: '#/components/schemas/ClassificationLabel' }
+        reason: { type: string, minLength: 1, maxLength: 4096 }
+    DatasetClassification:
+      type: object
+      description: >-
+        Override one dataset's classification, whatever its contracts say. Needs classification:write. A later
+        override for the same dataset replaces this one. A null classification clears the override, and clearing a
+        dataset without one is refused with classification_override_not_found.
+      additionalProperties: false
+      required: [namespace, name, classification, reason]
+      properties:
+        namespace: { type: string, maxLength: 2048 }
+        name: { type: string, minLength: 1, maxLength: 2048 }
+        classification:
+          oneOf:
+            - { $ref: '#/components/schemas/ClassificationLabel' }
+            - { type: 'null' }
+        reason: { type: string, minLength: 1, maxLength: 4096 }
     AgreementProposal:
       type: object
       required: [agreementId, revisionId, providerId, consumerId, purpose, selectors, validFrom]

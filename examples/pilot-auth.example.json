@@ -9,7 +9,7 @@
     "REPLACE with the operator subject": {
       "permissions": ["registry:write", "diagnostics:read", "operator:read", "evidence:correct", "evidence:retain", "projection:rebuild"]
     },
-    "REPLACE with the provider steward subject": {"permissions": ["agreement:write", "contract:write", "graph:read"], "partyIds": ["REPLACE with the provider party"]},
+    "REPLACE with the provider steward subject": {"permissions": ["agreement:write", "contract:write", "classification:write", "graph:read"], "partyIds": ["REPLACE with the provider party"]},
     "REPLACE with the report issuer subject": {"permissions": ["report:issue", "graph:read"]},
     "REPLACE with the reader subject": {"permissions": ["graph:read"]}
   }

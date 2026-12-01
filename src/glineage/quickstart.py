@@ -45,7 +45,7 @@ def _credentials():
         "producer": {"permissions": ["ingest:write"], "sourceId": SOURCE},
         "airflow": {"permissions": ["ingest:write"], "sourceId": AIRFLOW_SOURCE},
         "monitor": {"permissions": ["coverage:write"], "sourceId": SOURCE},
-        "steward": {"permissions": ["agreement:write", "contract:write"], "partyIds": ["quickstart-crm"]},
+        "steward": {"permissions": ["agreement:write", "contract:write", "classification:write"], "partyIds": ["quickstart-crm"]},
         "issuer": {"permissions": ["report:issue"]},
         "maintainer": {"permissions": ["diagnostics:read", "evidence:correct", "projection:rebuild", "evidence:retain"]},
     }
