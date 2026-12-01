@@ -136,6 +136,8 @@ function GraphView({ report, source }: { report: Report; source: Source }) {
       layout: { name: "cose", animate: false },
       userZoomingEnabled: true,
     });
+    // The first draw marks when the graph has opened, for the browser tests' timing and any page monitor.
+    graph.one("render", () => performance.mark("glineage:graph-drawn"));
     graph.on("tap", "node", (event) => {
       setCentre(event.target.id());
       setSteps(1);

@@ -1,5 +1,7 @@
 # GLineage MVP stakeholder demonstration
 
+> This guide records the terminal demonstration of the `0.1.0rc1` release candidate. From M10, the [browser demonstration](stakeholder-demo.md) replaces it, with the same scenes viewed in the browser.
+
 GLineage shows which data shares between teams are covered by an agreement. It works from the OpenLineage events that pipelines already emit, and it says when the evidence is strong enough to conclude that an agreed share has stopped moving. This guide runs a 30-minute demonstration of the `0.1.0rc1` release candidate on one laptop. The packaged quickstart runs the service in Docker, and you drive it from your own terminal. Every command was rehearsed against a fresh quickstart on 24 November 2026.
 
 The MVP has an HTTP API and a command-line interface, not a web interface, so the demonstration runs in a terminal. All data is fictional: a CRM store supplies datasets to a Billing application.

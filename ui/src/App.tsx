@@ -3,7 +3,7 @@ import { api, ApiError, type Returned, type Session } from "./api/client";
 import {
   completeSignIn, localPrincipals, localSignIn, signOut, startSignIn, type LocalPrincipal, type SignInOptions,
 } from "./auth";
-import { BASE, NavigationContext } from "./routing";
+import { BASE, NavigationContext, SessionContext } from "./routing";
 import { match, ROUTES } from "./routes";
 
 function currentPath() {
@@ -93,16 +93,18 @@ export function App() {
   }
   return (
     <NavigationContext.Provider value={navigate}>
-      <Shell
-        session={state.session}
-        path={path.split("?")[0]}
-        navigate={navigate}
-        onSignOut={() => {
-          signOut();
-          navigate("/", true);
-          signedOut("You signed out.");
-        }}
-      />
+      <SessionContext.Provider value={state.session}>
+        <Shell
+          session={state.session}
+          path={path.split("?")[0]}
+          navigate={navigate}
+          onSignOut={() => {
+            signOut();
+            navigate("/", true);
+            signedOut("You signed out.");
+          }}
+        />
+      </SessionContext.Provider>
     </NavigationContext.Provider>
   );
 }

@@ -1,7 +1,8 @@
 """The records the browser tests read, seeded over the HTTP API so they work against an image too.
 
 `replay` runs an M8 or M9 conformance case, each on a service of its own because every case starts from an empty
-ledger. `seed` seeds a scenario that follows the M4 coverage check and adds what the screens need:
+ledger. `seed_reference` sends the local reference workload, for timing the graph. `seed` seeds a scenario that follows
+the M4 coverage check and adds what the screens need:
 
 - CRM feeds billing three datasets under agreements, each with a different coverage outcome.
 - An undeclared flow crosses into a staging environment, and a second hop from billing to a ledger gives the graph a
@@ -21,6 +22,7 @@ from uuid import uuid4
 from check_m1 import CONFORMANCE, LINEAGE
 from glineage.contracts import RUN_SCHEMA_URL
 from glineage.sdk import share_facet
+from measure_m5 import fixture, handoffs, load_profile, updates
 
 
 PRODUCER = "https://glineage.example/interface-tests"
@@ -57,6 +59,43 @@ CASE_PATHS = {"registry": "/api/v1/registry/commands", "ingest": LINEAGE, "previ
 def require(condition, message):
     if not condition:
         raise RuntimeError(f"The browser test scenario is wrong: {message}")
+
+
+def seed_reference(client, headers):
+    """Send the local reference workload as tools/measure_m5.py does, one request at a time, and wait for projection.
+
+    Returns the workload's two environments and the pilot profile's report budget, which the graph must open within.
+    """
+    workloads = CONFORMANCE / "reference-workload.json"
+    profile, pilot = load_profile(workloads, "local-reference"), load_profile(workloads, "pilot")
+    anchor = datetime.now(timezone.utc).replace(microsecond=0)
+    start, sent_at = anchor - timedelta(hours=1), anchor - timedelta(minutes=15)
+    environment, warehouse, jobs, transit = fixture(client, headers, uuid4().hex[:10], start)
+
+    def post(path, role, body):
+        return client.post(path, headers=headers[role], json=body, timeout=30).raise_for_status().json()
+
+    for index in range(profile["runs"]):
+        for event in updates(index, profile["datasets"], sent_at, warehouse, jobs):
+            post(LINEAGE, "producer", event)
+    post("/api/v1/coverage/commands", "monitor", {"commandId": f"{environment}:completed", "kind": "checkpoint",
+                                                  "scopeId": environment,
+                                                  "interval": {"start": start.isoformat(), "end": anchor.isoformat()}})
+    last = None
+    for event in handoffs(profile["transitHandoffs"], transit, sent_at):
+        last = post(LINEAGE, "producer", event)
+    deadline = time.monotonic() + 60
+    while True:
+        response = client.post("/api/v1/reports/preview", headers=headers["reader"], timeout=30,
+                               json={"environment": transit["environment"], "minCheckpoint": last["checkpoint"]})
+        if response.status_code != 202:
+            break
+        require(time.monotonic() < deadline, "the reference workload did not project")
+        time.sleep(0.2)
+    response = client.post("/api/v1/reports/preview", headers=headers["reader"], json={"environment": environment}, timeout=30)
+    require(len(response.raise_for_status().json()["rows"]) == profile["datasets"], "the reference workload lost a dataset")
+    return {"environments": [environment, transit["environment"]],
+            "budgetMilliseconds": pilot["budgets"]["reportP95Milliseconds"]}
 
 
 def replay(client, headers, name):

@@ -56,7 +56,8 @@ def _utc(instant):
     return instant.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def demo(auth_path):
+def demo(auth_path, base_url=BASE_URL):
+    """Seed the sample feeds and issue the sample report through the service at base_url. Returns the report's ID."""
     config = json.loads(auth_path.read_text(encoding="utf-8"))
     if config.get("mode") != "development":
         raise RuntimeError("Use the local quickstart service")
@@ -68,7 +69,7 @@ def demo(auth_path):
     start = through - timedelta(hours=4)
 
     def write(actor, path, data):
-        status, result = _call(BASE_URL, tokens[actor], "POST", path, json.dumps(data).encode(), 30, local_auth=True)
+        status, result = _call(base_url, tokens[actor], "POST", path, json.dumps(data).encode(), 30, local_auth=True)
         if status not in (200, 201):
             raise RuntimeError(f"Quickstart request failed with HTTP {status} ({result.get('code', 'unknown')})")
         return result
@@ -98,7 +99,7 @@ def demo(auth_path):
                         run_id=logical_run, job=JOB, inputs=[{"namespace": WAREHOUSE, "name": DELIVERED}])
     completed = run_event(PRODUCER_URL, event_type="COMPLETE", event_time=_utc(anchor - timedelta(minutes=5)),
                           run_id=logical_run, job=JOB)
-    with AsyncSender(BASE_URL, tokens["producer"]) as sender:
+    with AsyncSender(base_url, tokens["producer"]) as sender:
         results = [sender.submit(event) for event in (started, completed)]
         for ticket in results:
             delivery = ticket.result(timeout=15)
@@ -127,7 +128,7 @@ def demo(auth_path):
     issued = write("issuer", "/api/v1/reports", {
         "reportEnd": report_end, "environment": "production", "minCheckpoint": heartbeat["checkpoint"],
     })
-    code, report = _call(BASE_URL, tokens["reader"], "GET", f"/api/v1/reports/{issued['reportId']}", None, 30, local_auth=True)
+    code, report = _call(base_url, tokens["reader"], "GET", f"/api/v1/reports/{issued['reportId']}", None, 30, local_auth=True)
     if code != 200:
         raise RuntimeError(f"Quickstart report could not be read (HTTP {code})")
     expected = {DELIVERED: "governed_flow", DORMANT: "dormant_agreement", INCOMPLETE: "unverified_agreement"}
@@ -137,6 +138,7 @@ def demo(auth_path):
         raise RuntimeError(f"Unexpected findings for the sample feeds: {actual}")
     print(f"Sample report {issued['reportId']}")
     _show(report)
+    return issued["reportId"]
 
 
 def main(argv=None):

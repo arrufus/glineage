@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, ApiError, type Returned, type Schemas } from "../api/client";
 import { Failure, Field, Loading, Receipt, ShowMore, useApi, usePages, words } from "../components";
-import { Link, query, useNavigate, withQuery } from "../routing";
+import { Link, query, useGrant, useNavigate, withQuery } from "../routing";
 
 type AgreementItem = { agreementId: string; providerId: string; consumerId: string; status: string; revisions: number;
   revision: Schemas["AgreementRevision"] };
@@ -142,6 +142,7 @@ export function Diagnostics() {
 
 export function IssueReport() {
   const navigate = useNavigate();
+  const reads = useGrant("graph:read");
   const [reportEnd, setReportEnd] = useState("");
   const [environment, setEnvironment] = useState("");
   const [lookback, setLookback] = useState("");
@@ -151,8 +152,14 @@ export function IssueReport() {
       ...(lookback ? { lookbackSeconds: Number(lookback) } : {}) });
     for (let attempt = 0; attempt < 30; attempt += 1) {
       const result = await api<{ reportId?: string; status?: string; checkpoint: number }>("/api/v1/reports", { method: "POST", body });
-      if (result.reportId) {
+      if (result.reportId && reads) {
         navigate(`/reports/${result.reportId}`);
+        return;
+      }
+      if (result.reportId) {
+        // Issuing and reading are separate grants, so an issuer may not be able to open what it issued.
+        setState(`Issued report ${result.reportId} at checkpoint ${result.checkpoint}. Your grants don't include reading `
+          + "reports, so a reader opens it.");
         return;
       }
       setState(`Waiting for projection, now at checkpoint ${result.checkpoint}…`);

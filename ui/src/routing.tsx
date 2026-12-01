@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { Session } from "./api/client";
 
 export const BASE = "/ui";
 
@@ -7,6 +8,13 @@ export const NavigationContext = createContext<Navigate>(() => undefined);
 
 export function useNavigate() {
   return useContext(NavigationContext);
+}
+
+/** The signed-in session, for a page that acts differently by grant. */
+export const SessionContext = createContext<Session | null>(null);
+
+export function useGrant(permission: string) {
+  return useContext(SessionContext)?.permissions.includes(permission) ?? false;
 }
 
 /** A link inside the interface. It changes the page without reloading, which would end the session held in memory. */

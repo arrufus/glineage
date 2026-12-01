@@ -13,6 +13,14 @@ export type Scenario = {
 };
 export const scenario: Scenario = JSON.parse(required("GLINEAGE_UI_SCENARIO"));
 
+/** A service seeded as the quickstart seeds itself, with the sample report the demonstration starts from. */
+export const demoService = required("GLINEAGE_DEMO_UI");
+export const demo: { sample: string } = JSON.parse(required("GLINEAGE_DEMO"));
+
+/** A service holding the local reference workload, and the pilot's report budget the graph must open within. */
+export const referenceService = required("GLINEAGE_REFERENCE_UI");
+export const reference: { environments: string[]; budgetMilliseconds: number } = JSON.parse(required("GLINEAGE_REFERENCE"));
+
 /** The development services that each replayed one M8 or M9 conformance case. */
 export const caseServices: Record<string, string> = JSON.parse(required("GLINEAGE_CASES_UI"));
 

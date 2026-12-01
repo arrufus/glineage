@@ -1,6 +1,6 @@
 # M10 · Browser interface · Plan
 
-**Status** In progress. Steps 1 to 5 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 6 of 7 are done · 1 December 2026
 
 M10 gives stakeholders a browser interface to GLineage. A steward signs in, opens a report, follows a finding to its evidence and history, and sees the graph coloured by finding. The interface reads and explains reconciliation, and it never computes a finding of its own: every screen shows documents the API returns, which are the documents the CLI prints. Registry writes stay in the CLI and API, where CI files keep them repeatable. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m10--browser-interface) defines the milestone, and its exit is:
 
@@ -32,7 +32,7 @@ The product owner also confirmed the plan's eight [design choices](#design-choic
 - First increment: report overview, graph, edge and finding detail, history, agreements, operations, and preview and issue
 - Second increment: schema and attribute checks, classification and its ranking, classification claims, and the contract adoption view
 - Browser end-to-end tests and accessibility checks against the packaged image, in CI
-- The [stakeholder demonstration](mvp-stakeholder-demo.md), rewritten so its scenes are viewed in the browser
+- The [stakeholder demonstration](stakeholder-demo.md), rewritten from the [MVP's](mvp-stakeholder-demo.md) so its scenes are viewed in the browser
 - An end-to-end check, `tools/check_m10.py`, and a guide
 
 **Not in M10**
@@ -241,14 +241,39 @@ Steps 1 and 2 can run in parallel. Step 3 needs both. Steps 4 and 5 follow step 
         - The services keep their real clocks. Only receipt times differ from the cases, and every checkpoint and row matches.
         - The tests read the case files for each preview's request and expected findings. They check the API still gives them, then compare every screen with the API.
     - **The main scenario adds 98 proposed agreements,** so the agreement list runs past one page.
+- **Step 6 is done.**
+    - **The demonstration.** [stakeholder-demo.md](stakeholder-demo.md) runs the MVP demonstration's five scenes with stakeholders watching the browser. Pipelines, the monitor and the steward still act from the terminal.
+    - **Its tests.** [e2e/demonstration.spec.ts](../ui/e2e/demonstration.spec.ts) runs the five scenes in order. They run on a service seeded by the quickstart's own seeding, sending through the API what the guide sends through the CLI, and opening in the browser what the guide shows there.
+    - **Graph timing.** The graph is timed on the local reference workload against the pilot profile's report budget.
+- **Choices made in the build of step 6.**
+    - **The browser demonstration is a new guide.** The [MVP demonstration](mvp-stakeholder-demo.md) stays as the record of the terminal demonstration rehearsed on `0.1.0rc1`, with a note pointing to the new one.
+    - **Issuing happens in the browser, and reading in another role.** The quickstart's `issuer` can issue reports but not read them, as before.
+        - The issue screen now shows an issued report's ID when the principal can't read it, instead of opening a page it would refuse.
+        - The demonstration signs in as a reader to open the report, which also shows that the grants are separate.
+    - **The scripts wait for projection.** The guide's `caught_up` helper runs a preview at the checkpoint a command returned. What the presenter shows next then includes it, and the issue screen needs no checkpoint field.
+    - **The quickstart's seeding takes a service address.** `quickstart.demo` keeps its in-container default, and it now returns the sample report's ID. The browser tests seed a service through it with the quickstart's own credentials, so the demonstration starts where the quickstart leaves it. The quickstart also prints the interface's address.
+    - **The graph must open within the pilot profile's report budget,** 2,000 ms at p95. No profile sets a budget for the graph, and opening it reads a report and draws it.
+    - **How the graph is timed.** The graph marks its first draw with `performance.mark("glineage:graph-drawn")`. [e2e/timing.spec.ts](../ui/e2e/timing.spec.ts) times 20 opens of each of the workload's two environments, from the change of address to that mark. The first open includes loading the graph's code. The runner sends the workload as `measure_m5.py` does, one request at a time.
+    - **Timings on a laptop,** for the local package and for an image built from this tree:
+
+      | Environment | Rows | Run | First open | p50 | p95 |
+      | --- | --- | --- | --- | --- | --- |
+      | Reference | 12 | Local | 372 ms | 43 ms | 76 ms |
+      | Reference | 12 | Image | 356 ms | 44 ms | 64 ms |
+      | Reference transit | 1 | Local | 15 ms | 27 ms | 28 ms |
+      | Reference transit | 1 | Image | 16 ms | 11 ms | 13 ms |
+
+    - **What the timing doesn't show.** The reference workload's environments have two and three endpoints, so the timing measures reading a report and drawing it, not laying out a large graph. The test takes any service and environment, so the pilot owner's workload can be timed the same way once it is agreed.
 - **Tests.**
     - [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 16. All 637 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
-    - The browser has 19 tests, and they pass against a local service and against an image built from this tree:
+    - The browser has 25 tests, and they pass against a local service and against an image built from this tree:
         - [e2e/sign-in.spec.ts](../ui/e2e/sign-in.spec.ts): 6 tests for AC-24
         - [e2e/reports.spec.ts](../ui/e2e/reports.spec.ts): AC-25 and AC-26
         - [e2e/graph.spec.ts](../ui/e2e/graph.spec.ts): 2 tests for AC-27
         - [e2e/contracts.spec.ts](../ui/e2e/contracts.spec.ts): 4 tests for the M8 and M9 conformance cases, AC-17 to AC-20
         - [e2e/screens.spec.ts](../ui/e2e/screens.spec.ts): 5 tests for agreements, preview, the graph screen, operations and diagnostics
+        - [e2e/demonstration.spec.ts](../ui/e2e/demonstration.spec.ts): the demonstration's 5 scenes, for AC-28
+        - [e2e/timing.spec.ts](../ui/e2e/timing.spec.ts): the graph on the reference workload
 
       Each journey runs by keyboard alone. axe checks every screen, and every figure is compared with the API document it came from.
 
@@ -298,4 +323,4 @@ These choices come from this plan, not from the Phase 2 plan. The product owner 
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
 - [Phase 2 plan · M10](../GLineage%20Phase%202%20Plan.md#m10--browser-interface), its acceptance criteria and its risks
 - [M6 pilot readiness runbook](m6-pilot-readiness.md), for the pilot token issuer and the auth file
-- [MVP stakeholder demonstration](mvp-stakeholder-demo.md)
+- [Stakeholder demonstration in the browser](stakeholder-demo.md) and the [MVP stakeholder demonstration](mvp-stakeholder-demo.md)

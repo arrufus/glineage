@@ -7,13 +7,15 @@ disposable schema:
 - one with development tokens, for local sign-in
 
 It seeds the development service with the records in interface_scenario.py. Each M8 and M9 conformance case gets a
-development service of its own too, because each starts from an empty ledger. Then the runner runs the Playwright
-suites in ui/. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
+development service of its own too, because each starts from an empty ledger. Two more services use the quickstart's
+roles: one holds the quickstart's sample report, for the stakeholder demonstration, and one the local reference
+workload, for timing the graph. Then the runner runs the Playwright suites in ui/. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
 The interface must be built: locally with `npm --prefix ui run build`, or into the image.
 """
 
 import argparse
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -27,7 +29,9 @@ from uuid import uuid4
 import httpx
 
 from check_m1 import build_auth_file, running_service, test_schema
-from interface_scenario import CASE_PRINCIPALS, CASES, PRINCIPALS, SETTINGS, replay, seed
+from check_m5 import headers_by_role
+from glineage.quickstart import _credentials, demo
+from interface_scenario import CASE_PRINCIPALS, CASES, PRINCIPALS, SETTINGS, replay, seed, seed_reference
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,9 +106,19 @@ def run(dsn, arguments):
         for name in CASES:
             cases[name] = service("case-auth.json", name)
             replay(cases[name], case_headers, name)
+        # The quickstart's own credentials and seeding, so the demonstration starts where the quickstart leaves it.
+        quickstart_auth = directory / "quickstart-auth.json"
+        quickstart_auth.write_text(json.dumps(_credentials()))
+        quickstart = service("quickstart-auth.json", "quickstart")
+        with redirect_stdout(io.StringIO()):
+            sample = demo(quickstart_auth, str(quickstart.base_url).rstrip("/"))
+        reference_service = service("quickstart-auth.json", "reference")
+        reference = seed_reference(reference_service, headers_by_role(quickstart_auth.read_text()))
         env = {**os.environ, "GLINEAGE_ISSUER_UI": str(with_issuer.base_url), "GLINEAGE_LOCAL_UI": str(local.base_url),
                "GLINEAGE_UI_SCENARIO": json.dumps(scenario),
-               "GLINEAGE_CASES_UI": json.dumps({name: str(client.base_url) for name, client in cases.items()})}
+               "GLINEAGE_CASES_UI": json.dumps({name: str(client.base_url) for name, client in cases.items()}),
+               "GLINEAGE_DEMO_UI": str(quickstart.base_url), "GLINEAGE_DEMO": json.dumps({"sample": sample}),
+               "GLINEAGE_REFERENCE_UI": str(reference_service.base_url), "GLINEAGE_REFERENCE": json.dumps(reference)}
         result = subprocess.run([npx, "playwright", "test", *arguments], cwd=ROOT / "ui", env=env)
     return result.returncode
 
