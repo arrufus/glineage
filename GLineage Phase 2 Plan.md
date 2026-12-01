@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8 and M9 are complete · 1 December 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8 and M9 are complete, and M10 is planned · 1 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -182,6 +182,14 @@ The [M9 classification and adoption guide](docs/m9-classification-adoption.md) c
 
 Keep the interface narrow, as the concept definition requires: it reads and explains reconciliation, and it is not a catalogue.
 
+**Decision, 1 December 2026.** The interface is TypeScript and React, built into static files in CI and served by the existing container under `/ui`. People sign in through OpenID Connect with PKCE, and group claims map to grants.
+
+- **The pilot.** GLineage trusts more than one issuer. The pilot keeps its token issuer for producers and monitors, and adds an OpenID Connect provider for people.
+- **Scope.** The interface is read-first, plus report preview and issuance. Registry writes stay in the CLI and API.
+- **Accessibility.** Core screens meet WCAG 2.2 AA with a keyboard alone, and a table lists the graph's edges.
+
+The [M10 plan](docs/m10-browser-interface-plan.md) sets out the design and the work steps. It also records eight design choices, which the product owner confirmed the same day.
+
 ### M11 · Pilot validation and release 0.2.0
 
 1. Run the pilot for the agreed period. Measure ingest and query latency, projection lag and lock contention against the targets, and test backup, restore, replay and raw retention on pilot data. Include interface page loads in the latency targets.
@@ -226,8 +234,13 @@ Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specificati
 | How classification labels rank | An ordered list, lowest first, that governance sets through the registry under its own grant | [M9](#m9--classification-and-contract-adoption), 1 December 2026 |
 | Labels off the list, and datasets with no label | A label off the list ranks above it, and the report names it. A dataset with no label ranks below it. | [M9](#m9--classification-and-contract-adoption), 1 December 2026 |
 | A classification claim that differs | It shows on the observation and raises no finding. | [M9](#m9--classification-and-contract-adoption), 1 December 2026 |
+| Interface technology and packaging | TypeScript and React, built by Vite into static files in CI and served by the existing container under `/ui`. Cytoscape.js draws the graph, oidc-client-ts signs people in, and API types come from the OpenAPI contract. Node is needed only to build. | [M10](#m10--browser-interface), 1 December 2026 |
+| Browser sign-in and role mapping | The OpenID Connect authorization code flow with PKCE, with RS256 JWT access tokens for GLineage's audience. Group claims map to grants, and tokens stay in memory. | [M10](#m10--browser-interface), 1 December 2026 |
+| Who signs people in to the pilot | GLineage trusts more than one issuer. The pilot keeps its token issuer for producers and monitors, and adds an OpenID Connect provider for people: the enterprise provider if one is available, or a self-hosted one. | [M10](#m10--browser-interface), 1 December 2026 |
+| Interface scope | Read-first, plus report preview and issuance. Registry writes stay in the CLI and API. | [M10](#m10--browser-interface), 1 December 2026 |
+| Accessibility standard | WCAG 2.2 AA for core screens, usable with a keyboard alone. A table lists the graph's edges. | [M10](#m10--browser-interface), 1 December 2026 |
 
-The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices) and the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices).
+The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices), the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices) and the [M10 plan](docs/m10-browser-interface-plan.md#design-choices).
 
 ## Decisions needed
 
@@ -235,10 +248,6 @@ The product owner also confirmed the design choices in the [M7 plan](docs/m7-con
 | --- | --- | --- | --- |
 | Pilot source, workload, retention and targets | Choose a source that already emits OpenLineage with column lineage, so M8 has evidence to check. | Pilot owner | M6 |
 | Package names and repository organisation | Reserve both before `0.2.0` is public, alongside the published schema host. | Product owner | M6 |
-| Interface technology and packaging | A TypeScript single-page application with an established graph-rendering library, built to static files in CI and served by the existing container. This keeps one deployable container and no runtime dependency on Node. | Product owner and engineering lead | M10 |
-| Browser sign-in and role mapping | OpenID Connect with PKCE against the issuer the API already validates, with grants mapped from a group claim. | Platform team | M10 |
-| Interface scope | Read-first, plus report preview and issuance. Registry writes stay in the CLI and API until pilot feedback shows a need. | Product owner | M10 |
-| Accessibility standard | WCAG 2.2 AA for core screens. | Product owner | M10 |
 | OpenLineage community review timing and sustainability route | Raise the facets with the community once the pilot shows them in use, and decide sustainability before `0.2.0` is public. | Product owner | M11 |
 
 ## Risks
