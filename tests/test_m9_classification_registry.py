@@ -8,11 +8,13 @@ import pytest
 from glineage.classification import load_classification_registry
 from test_api_and_conformance import _component_validator
 from test_m1_service import END, REGISTRY, Harness, authentication, endpoint
+from test_m3_service import rebuild
 
 
 pytestmark = pytest.mark.integration
 PRINCIPALS = {
     "classifier": {"permissions": ["classification:write"]},
+    "maintainer": {"permissions": ["projection:rebuild", "evidence:retain"]},
     "provider": {"permissions": ["agreement:write", "contract:write"], "partyIds": ["crm-team"]},
 }
 NAMESPACE = "postgres://crm-db:5432"
@@ -146,3 +148,12 @@ def test_a_retry_returns_the_original_receipt_and_a_changed_retry_conflicts(serv
     assert (first.status_code, again.status_code, again.json()) == (201, 200, first.json())
     assert (changed.status_code, changed.json()["code"]) == (409, "command_conflict")
     assert first.json()["resourceId"] == CUSTOMER
+
+
+def test_projection_and_a_rebuild_pass_over_classification_commands(service):
+    recorded(service, "set_classification_scale", scale())
+    last = recorded(service, "set_dataset_classification", override("restricted"))
+    service.advance()
+    with service.store.connect() as connection:
+        assert connection.execute("SELECT position FROM projection_checkpoint").fetchone()["position"] == last["checkpoint"]
+    assert rebuild(service)["matchesActive"] is True

@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb, set_json_loads
 
 from .agreements import AGREEMENT_MODELS, contract_key
 from .aliases import canonical, load_aliases
+from .classification import CLASSIFICATION_MODELS
 from .contract_registry import CONTRACT_MODELS
 from .contracts import MAX_FRACTION_DIGITS
 from .coverage_notices import project_notices
@@ -26,7 +27,8 @@ from .transit import derive, observations
 _LOG = logging.getLogger(__name__)
 _TABLES = ("graph_endpoint", "graph_observation", "projection_diagnostic", "projection_gap", "projection_coverage_notice",
            "projection_transit_leg", "projection_scope_signal", "projection_contract", "projection_contract_dataset")
-_KINDS = set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | set(CONTRACT_MODELS) | {
+# Classification commands change no projected record. Reports read them from the ledger at their checkpoint.
+_KINDS = set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | set(CONTRACT_MODELS) | set(CLASSIFICATION_MODELS) | {
     "run_event", "event_correction", "diagnostic", "coverage_gap", "coverage_command",
 }
 _FAILING_AFTER = 3
