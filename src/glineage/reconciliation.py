@@ -7,7 +7,7 @@ from decimal import Decimal
 from .agreements import contract_key, load_revisions, permits_contract, project_revision
 from .aliases import canonical, load_aliases
 from .attribute_checks import attribute_check, evidence_receipts
-from .classification import check_claim, load_classification_resolver
+from .classification import check_claim, label_key, load_classification_resolver
 from .contract_join import load_catalog
 from .coverage import EARLIEST, Interval, coverage_counts, edge_completeness, edge_document, load_coverage
 from .models import Instant, ServiceError, selector_matches
@@ -18,8 +18,9 @@ from .schema_checks import SchemaChecks, load_columns_read, origin_dataset
 
 # Names the rules a report applies. A report series is keyed by it, so a new version starts new series and leaves
 # reports issued under earlier versions, and their finding histories, as they were. Bump it whenever a rule changes.
-# M8 added schema and attribute checks and the out_of_scope_attributes finding.
-RULE_VERSION = "phase2-draft-1"
+# M8 added schema and attribute checks and the out_of_scope_attributes finding. M9 added classification, ranks rows
+# by it and checks classification claims.
+RULE_VERSION = "phase2-draft-2"
 FINDING_ORDER = (
     "claim_mismatch", "expired_but_flowing", "undeclared_flow", "out_of_scope_attributes", "drift", "version_lag",
     "dormant_agreement", "unverified_agreement", "governed_flow",
@@ -374,6 +375,7 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
     codes = [code for code in FINDING_ORDER if code in findings]
     row = {
         "edge": _edge_at(edge, environments),
+        "classification": classifier.resolve(provider, namespace, name),
         "window": Interval(start, scope.end).document,
         "primary": codes[0] if codes else None, "findings": codes,
         "findingDetails": [findings[code] for code in codes],
@@ -390,13 +392,17 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
         row["schemaChecks"] = [check for check, _ in schema]
     if attributes:
         row["attributeChecks"] = [check for check, _ in attributes]
-    # Claim checks sit on the row, not on the assessed observations a finding keeps, so a change of classification
-    # leaves finding histories alone.
+    # Classification, attribute classifications and claim checks sit on the row, not in the findings, so a change of
+    # classification re-ranks rows without revising finding histories.
+    if attributes:
+        labels = classifier.attribute_labels(provider, namespace, name)
+        named = dict.fromkeys(item["name"] for check, _ in attributes for item in check.get("attributes", []))
+        if found := [{"name": item, "classification": labels[item]} for item in named if item in labels]:
+            row["attributeClassifications"] = found
     claims = [(raw["data"], claim) for raw in in_window
               for claim in origin_dataset(raw["data"], namespace, name).get("classificationClaims", [])]
     if claims:
-        classification = classifier.resolve(provider, namespace, name)
-        row["classificationClaims"] = [check_claim(classification, data, claim) for data, claim in claims]
+        row["classificationClaims"] = [check_claim(row["classification"], data, claim) for data, claim in claims]
     possible = [item["data"] for item in inferred if Instant(item["event_second"], item["event_fraction"]) >= min(start, inactive_since)]
     if possible:
         row["inferredObservations"] = possible
@@ -455,8 +461,16 @@ def evaluate(store, scope):
         elif edge in inferred:
             current, previous = _authority(matching, scope.end)
             start = scope.end.minus(scope.lookback or cadence_window(current or previous, scope.settings))
-            inferred_candidates.extend({**item["data"], "edge": _edge_at(edge, environments)}
+            classification = classifier.resolve(edge[0], edge[2], edge[3])
+            inferred_candidates.extend({**item["data"], "edge": _edge_at(edge, environments), "classification": classification}
                                        for item in inferred[edge] if Instant(item["event_second"], item["event_fraction"]) >= start)
+    # The most sensitive first, so the first list a steward reads is short. The sort is stable, so ties keep edge order.
+    rows.sort(key=lambda row: -row["classification"]["rank"])
+    inferred_candidates.sort(key=lambda item: -item["classification"]["rank"])
+    off_list = {}
+    for item in (*rows, *inferred_candidates):
+        if item["classification"].get("onList") is False:
+            off_list.setdefault(label_key(item["classification"]["label"]), item["classification"]["label"])
 
     def endpoint_level(endpoint):
         monitors = [monitor for monitor in scopes.values() if monitor.endpoint == endpoint and monitor.effective(scope.end)]
@@ -466,9 +480,14 @@ def evaluate(store, scope):
 
     edge_counts = coverage_counts(row["coverage"]["level"] for row in rows)
     provisional = {"provisional": True} if scope.provisional else {}
+    classification = {}
+    if scale := classifier.scale():
+        classification["classificationScale"] = scale
+    if off_list:
+        classification["offListLabels"] = [off_list[key] for key in sorted(off_list)]
     return {
         **provisional,
-        "reportEnd": scope.end.isoformat(), "checkpoint": checkpoint, "ruleVersion": scope.rule_version,
+        "reportEnd": scope.end.isoformat(), "checkpoint": checkpoint, "ruleVersion": scope.rule_version, **classification,
         "request": scope.request, "settings": {**scope.settings, "transitWindowSeconds": transit_window},
         "coverage": {
             "endpoints": coverage_counts(endpoint_level(key) for key, row in endpoints.items()

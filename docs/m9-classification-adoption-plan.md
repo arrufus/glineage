@@ -1,6 +1,6 @@
 # M9 · Classification and contract adoption · Plan
 
-**Status** In progress. Steps 1 to 3 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 4 of 7 are done · 1 December 2026
 
 M9 gives every dataset in a report a classification that GLineage can rank by, and shows which consumers have adopted which contract version. The classification comes from the contract, through its adapter, unless the registry overrides it. A classification on an event is a claim that GLineage records and checks. It never changes the classification. Reports list the most sensitive flows first, so the first list a steward reads is short. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) defines the milestone, and its exit is:
 
@@ -168,7 +168,14 @@ Step 1 comes first, and step 2 follows it. Step 5 depends on nothing in steps 1 
     - Within a run, a later `tags` facet for a dataset replaces an earlier one, as OpenLineage defines for facets.
     - Datasets delivered along a transit path keep their own claims. The check uses only the claims on the dataset the edge shares.
     - Reports now resolve classification for every report. Step 4 uses it for each row.
-- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9 and [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6. All 590 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
+- **Step 4 is done.** Each report row and inferred candidate shows its dataset's `classification`. Both are ranked highest first, so undeclared flows sort by classification. A report names the classification list it used in `classificationScale`, and the labels it found off the list in `offListLabels`. Reports use rule version `phase2-draft-2`.
+- **Choices made in the build of step 4.**
+    - **Attribute classifications sit on the row too**, in `attributeClassifications`, one for each attribute the row's checks name that a contract property classifies. The plan put them inside the attribute checks, but *Out-of-scope attributes* findings keep those checks, so a new contract version would have revised them. A test registers a version that reclassifies an attribute, and the finding keeps its ID.
+    - The sort is stable, so rows of equal rank keep edge order, and a finding filter keeps the ranking.
+    - The list and the off-list labels sit beside the report's settings, not in them. A report series is keyed by its settings, so a new list doesn't start a new series. It re-ranks the next report in the same series.
+    - `offListLabels` holds each off-list label once, as first written, in label order. It covers rows and inferred candidates.
+    - M8's rule-version tests and `check_m8` now compare with the current rule version rather than `phase2-draft-1`. `check_m7` and the [M7 guide](m7-contracts.md) treat classification as something a registration informs, beside schema checks, since a registered contract now classifies the rows its agreement maps.
+- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9, [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6 and [test_m9_classification_reports.py](../tests/test_m9_classification_reports.py) has 5. All 595 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
 
 ## Acceptance
 

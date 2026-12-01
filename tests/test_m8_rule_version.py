@@ -1,4 +1,4 @@
-"""M8 step 5: reports apply rule version phase2-draft-1, and reports issued under earlier rules stay as issued."""
+"""M8 step 5: reports apply the current rule version, and reports issued under earlier rules stay as issued."""
 
 from contextlib import contextmanager
 
@@ -76,7 +76,7 @@ def test_ac21_issued_contract_findings_and_their_histories_survive_raw_reduction
     service.advance()
     receipt = issue(service)
     issued = get_report(service, receipt)
-    assert issued["ruleVersion"] == "phase2-draft-1"
+    assert issued["ruleVersion"] == reconciliation.RULE_VERSION
     row, = issued["rows"]
     assert row["findings"] == ["out_of_scope_attributes", "drift"]
     recorded = histories(service, row)
@@ -123,7 +123,7 @@ def test_a_report_issued_before_m8_is_unchanged_and_reissuing_starts_a_series_un
         # In the same series and at the same checkpoint, issuing would return the earlier report.
         assert reissued["checkpoint"] == receipt["checkpoint"] and reissued["reportId"] != receipt["reportId"]
         after = get_report(harness, reissued)
-        assert after["ruleVersion"] == "phase2-draft-1"
+        assert after["ruleVersion"] == reconciliation.RULE_VERSION
         customers, orders = after["rows"]
         assert customers["findings"] == ["out_of_scope_attributes", "drift"]
         # The agreement without contract terms has the same row under both rule versions.

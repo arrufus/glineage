@@ -161,6 +161,7 @@ class ClassificationResolver:
         self._ranks = {label_key(label): index for index, label in enumerate(labels, 1)}
         self._versions = versions  # canonical provider -> (type, id) -> [_Version]
         self._mappings = mappings  # (canonical provider, type, id) -> [(reference, contract dataset, (namespace, name))]
+        self._sources = {}
 
     def rank(self, label):
         """A label's position on the list, counting from 1, and whether it is on the list. A label off the list ranks
@@ -182,6 +183,24 @@ class ClassificationResolver:
 
     def sources(self, provider, namespace, name):
         """For each of the provider's contracts, the datasets in its newest version that describes the dataset."""
+        key = provider, namespace, name
+        if key not in self._sources:
+            self._sources[key] = self._find_sources(provider, namespace, name)
+        return self._sources[key]
+
+    def attribute_labels(self, provider, namespace, name):
+        """The label each classified contract property gives, by the property's path joined with `.`, as attribute
+        names compare. Where several contracts classify one property, the highest rank wins."""
+        labels = {}
+        for source in self.sources(provider, namespace, name):
+            for item in source.contract.datasets[source.dataset]["properties"]:
+                if "classification" in item:
+                    path = ".".join(item["path"])
+                    if path not in labels or self.rank(item["classification"])[0] > self.rank(labels[path])[0]:
+                        labels[path] = item["classification"]
+        return labels
+
+    def _find_sources(self, provider, namespace, name):
         identity = namespace, name
         result = []
         for (kind, identifier), versions in sorted(self._versions.get(provider, {}).items()):

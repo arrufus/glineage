@@ -69,10 +69,15 @@ def preview(run_cli, report_end, checkpoint):
                    "--min-checkpoint", str(checkpoint))
 
 
+# What a registration informs without raising a finding: schema checks from M8, and classification from M9.
+INFORMED_ROW = ("schemaChecks", "classification")
+INFORMED_REPORT = ("checkpoint", "classificationScale", "offListLabels")
+
+
 def without_checkpoint(report):
-    """A report's content without the checkpoint a registration advances, or the schema checks it informs (M8)."""
-    rows = [{key: value for key, value in row.items() if key != "schemaChecks"} for row in report["rows"]]
-    return {**{key: value for key, value in report.items() if key != "checkpoint"}, "rows": rows}
+    """A report's content without the checkpoint a registration advances, or what the registration informs."""
+    rows = [{key: value for key, value in row.items() if key not in INFORMED_ROW} for row in report["rows"]]
+    return {**{key: value for key, value in report.items() if key not in INFORMED_REPORT}, "rows": rows}
 
 
 def setup(client, headers, run_cli, directory, report_end):

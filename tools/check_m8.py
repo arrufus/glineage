@@ -306,8 +306,8 @@ def smoke(dsn, pause=False):
             reissued = run_cli("issuer", "report", "issue", "--at", REPORT_END, "--environment", "production",
                                "--min-checkpoint", str(receipts[-1]["checkpoint"]))
             current = run_cli("reader", "report", "show", reissued["reportId"])
-            require(reissued["reportId"] != m7_receipt["reportId"] and current["ruleVersion"] == "phase2-draft-1",
-                    "Reissuing must issue a new report under phase2-draft-1")
+            require(reissued["reportId"] != m7_receipt["reportId"] and current["ruleVersion"] == reconciliation.RULE_VERSION,
+                    f"Reissuing must issue a new report under {reconciliation.RULE_VERSION}")
             require([row["primary"] for row in current["rows"]] == ["drift", "drift", "out_of_scope_attributes"],
                     f"Unexpected findings in the reissued report: {[row['primary'] for row in current['rows']]}")
             current_histories = histories(run_cli, current)
@@ -317,7 +317,7 @@ def smoke(dsn, pause=False):
             require(histories(run_cli, m7_report) == m7_histories
                     and all(items[0]["status"] == "issued" for items in m7_histories.values()),
                     "The earlier series' findings must stay as issued")
-            print(f"   The M7 report is unchanged. Report {reissued['reportId']} starts a phase2-draft-1 series.")
+            print(f"   The M7 report is unchanged. Report {reissued['reportId']} starts a {current['ruleVersion']} series.")
 
             reduced = run_cli("maintainer", "operator", "reduce-raw", "--before", "2099-01-01T00:00:00Z")
             require(reduced["removed"] == 10, f"Raw reduction removed {reduced['removed']} bodies, not the 10 run events")
