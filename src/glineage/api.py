@@ -19,6 +19,7 @@ from starlette.responses import JSONResponse, Response
 from .agreements import AGREEMENT_MODELS
 from .auth import AuthConfig, Authenticator
 from .contract_adapters import DEFAULT_ADAPTERS, KNOWN_ADAPTERS, enabled_adapters, parse_adapter_setting
+from .adoption import read_adoption
 from .classification import CLASSIFICATION_MODELS
 from .contract_registry import CONTRACT_MODELS, prepare as prepare_contract
 from .contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
@@ -319,6 +320,13 @@ def create_app(
         actor_for(request, "graph:read")
         filters = {"providerId": provider_id, "type": contract_type, "id": contract_id, "version": version}
         return list_contracts(store, filters, minimum, cursor)
+
+    @app.get("/api/v1/contracts/adoption")
+    def adoption(request: Request, provider_id: _PROVIDER, contract_type: _TYPE, contract_id: _ID,
+                 at: Annotated[str | None, Query(max_length=64)] = None,
+                 since: Annotated[str | None, Query(max_length=64)] = None, minimum: _QUERY_MINIMUM = None):
+        actor_for(request, "graph:read")
+        return read_adoption(store, provider_id, contract_type, contract_id, at, since, minimum)
 
     @app.get("/api/v1/classifications")
     def classification(request: Request, provider_id: _PROVIDER, namespace: _DATASET_NAMESPACE, name: _DATASET_NAME,

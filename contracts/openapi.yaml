@@ -327,6 +327,34 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/contracts/adoption:
+    get:
+      operationId: readContractAdoption
+      x-permission: graph:read
+      description: >-
+        Who pins which version of one contract at a time, and what changed over a period, read at the checkpoint. A
+        pin is superseded exactly when a report ending at the same time gives that agreement version_lag. The
+        provider follows aliases.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { in: query, name: providerId, required: true, schema: { type: string, minLength: 1 } }
+        - { in: query, name: type, required: true, schema: { type: string, minLength: 1 } }
+        - { in: query, name: id, required: true, schema: { type: string, minLength: 1 } }
+        - { in: query, name: at, description: The time to show. Defaults to now., schema: { type: string, format: date-time } }
+        - in: query
+          name: since
+          description: The start of the period of changes. Defaults to seven days before at.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The adoption view, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContractAdoption' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/classifications:
     get:
       operationId: readClassification
@@ -733,6 +761,110 @@ components:
             - { $ref: '#/components/schemas/ClassificationLabel' }
             - { type: 'null' }
         reason: { type: string, minLength: 1, maxLength: 4096 }
+    ContractPin:
+      type: object
+      properties:
+        version: { type: string }
+        versionRange:
+          type: object
+          required: [min, max]
+          properties:
+            min: { type: string }
+            max: { type: string }
+    ContractAdoption:
+      type: object
+      required: [checkpoint, contract, at, since, registeredVersions, supersededVersions, consumers, changes]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        contract:
+          type: object
+          required: [providerId, type, id]
+          properties:
+            providerId: { type: string }
+            type: { type: string }
+            id: { type: string }
+        at: { type: string, format: date-time }
+        since: { type: string, format: date-time }
+        registeredVersions:
+          description: Newest first, by Semantic Versioning precedence when every version is one and otherwise by registration.
+          type: array
+          items: { type: string }
+        supersededVersions:
+          description: The supersessions effective by at.
+          type: array
+          items:
+            type: object
+            required: [version, effectiveAt, receiptId]
+            properties:
+              version: { type: string }
+              effectiveAt: { type: string, format: date-time }
+              receiptId: { type: string, format: uuid }
+        consumers:
+          description: Each contract reference on an agreement revision active at at.
+          type: array
+          items:
+            type: object
+            required: [consumerId, agreement, pin, registeredVersions, status, versionLag, movement]
+            properties:
+              consumerId: { type: string }
+              agreement: { $ref: '#/components/schemas/AgreementReference' }
+              pin: { $ref: '#/components/schemas/ContractPin' }
+              registeredVersions:
+                description: The registered versions the pin covers.
+                type: array
+                items: { type: string }
+              status:
+                description: >-
+                  superseded when a literal pin's version is superseded by at, unregistered when it is not registered,
+                  current otherwise, and range for a version range.
+                enum: [current, superseded, unregistered, range]
+              supersession:
+                type: object
+                required: [effectiveAt, receiptId]
+                properties:
+                  effectiveAt: { type: string, format: date-time }
+                  receiptId: { type: string, format: uuid }
+              supersededVersions:
+                description: The versions a range covers that are superseded by at.
+                type: array
+                items: { type: string }
+              versionLag: { type: boolean }
+              movement:
+                description: Confirmed observations the revision covered in the period.
+                type: object
+                required: [observations, claimedVersions]
+                properties:
+                  observations: { type: integer, minimum: 0 }
+                  latestEventTime: { type: string, format: date-time }
+                  claimedVersions:
+                    description: The versions of this contract that emitters claimed.
+                    type: array
+                    items: { type: string }
+        changes:
+          description: >-
+            Changes after since and up to at, in time order. An amendment that keeps the pin is not a change.
+          type: array
+          items:
+            type: object
+            required: [at, change]
+            properties:
+              at: { type: string, format: date-time }
+              change: { enum: [started, amended, ended, superseded] }
+              consumerId: { type: string }
+              agreement: { $ref: '#/components/schemas/AgreementReference' }
+              pins:
+                type: array
+                items: { $ref: '#/components/schemas/ContractPin' }
+              previous:
+                type: object
+                required: [revisionId, pins]
+                properties:
+                  revisionId: { type: string }
+                  pins:
+                    type: array
+                    items: { $ref: '#/components/schemas/ContractPin' }
+              version: { type: string }
+              receiptId: { type: string, format: uuid }
     ClassificationProvenance:
       type: object
       required: [receiptId, checkpoint, receivedAt, subject, reason]

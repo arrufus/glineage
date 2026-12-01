@@ -75,6 +75,51 @@ def _contract_query(args, path):
     return "GET", path + ("?" + urlencode(params) if params else ""), None
 
 
+def _adoption_query(args):
+    params = {
+        key: value for key, value in {
+            "providerId": args.provider, "type": args.contract_type, "id": args.contract_id, "at": args.at,
+            "since": args.since, "minCheckpoint": args.min_checkpoint,
+        }.items() if value is not None
+    }
+    return "GET", f"{_CONTRACTS}/adoption?" + urlencode(params), None
+
+
+def _pins(pins):
+    return ", ".join(pin["version"] if "version" in pin else f"{pin['versionRange']['min']} to {pin['versionRange']['max']}"
+                     for pin in pins)
+
+
+def _show_adoption(result):
+    contract = result["contract"]
+    print(f"Adoption of {contract['type']} {contract['id']} from {contract['providerId']} at {result['at']} "
+          f"(checkpoint {result['checkpoint']})")
+    registered = ", ".join(result["registeredVersions"]) or "none"
+    superseded = ", ".join(f"{item['version']} from {item['effectiveAt']}" for item in result["supersededVersions"])
+    print(f"Registered {registered}" + (f" · superseded {superseded}" if superseded else ""))
+    for item in result["consumers"]:
+        agreement = item["agreement"]
+        movement = item["movement"]
+        seen = f"{movement['observations']} observations"
+        if "latestEventTime" in movement:
+            seen += f", latest {movement['latestEventTime']}"
+        if movement["claimedVersions"]:
+            seen += f", claimed {', '.join(movement['claimedVersions'])}"
+        lag = " · version lag" if item["versionLag"] else ""
+        print(f"  {item['consumerId']}  {agreement['agreementId']} {agreement['revisionId']}  pins {_pins([item['pin']])}  "
+              f"{item['status']}{lag} · {seen}")
+    print(f"Changes since {result['since']}" + ("" if result["changes"] else ": none"))
+    for item in result["changes"]:
+        if item["change"] == "superseded":
+            print(f"  {item['at']}  {item['version']} superseded")
+        elif item["change"] == "amended":
+            print(f"  {item['at']}  {item['consumerId']} moved from {_pins(item['previous']['pins'])} "
+                  f"to {_pins(item['pins'])} ({item['agreement']['agreementId']} {item['agreement']['revisionId']})")
+        else:
+            print(f"  {item['at']}  {item['consumerId']} {item['change']} pinning {_pins(item['pins'])} "
+                  f"({item['agreement']['agreementId']} {item['agreement']['revisionId']})")
+
+
 def _report_request(args):
     payload = {
         key: value for key, value in {
@@ -162,6 +207,13 @@ def _parser():
     listed.add_argument("--min-checkpoint", type=int)
     listed.add_argument("--cursor")
     listed.set_defaults(prepare=lambda args: _contract_query(args, _CONTRACTS))
+    adoption = contract.add_parser("adoption", help="Show which consumers pin which versions of one contract")
+    for flag, dest in (("--provider", "provider"), ("--type", "contract_type"), ("--id", "contract_id")):
+        adoption.add_argument(flag, dest=dest, required=True)
+    adoption.add_argument("--at", help="RFC 3339 time to show. Defaults to now.")
+    adoption.add_argument("--since", help="RFC 3339 start of the period of changes. Defaults to seven days before --at.")
+    adoption.add_argument("--min-checkpoint", type=int)
+    adoption.set_defaults(prepare=_adoption_query)
     stored = operator.add_parser("contract-document", help="Print one registered contract document as registered")
     for flag, dest in (("--provider", "provider"), ("--type", "contract_type"), ("--id", "contract_id"),
                        ("--version", "contract_version")):
@@ -316,6 +368,9 @@ def _attribute_line(check):
 
 
 def _show(result):
+    if isinstance(result, dict) and "consumers" in result and "changes" in result:
+        _show_adoption(result)
+        return
     if isinstance(result, dict) and "rows" in result:
         print(f"Report through {result['reportEnd']} at checkpoint {result['checkpoint']}")
         if coverage := result.get("coverage"):

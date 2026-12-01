@@ -1,6 +1,6 @@
 # M9 · Classification and contract adoption · Plan
 
-**Status** In progress. Steps 1 to 4 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 5 of 7 are done · 1 December 2026
 
 M9 gives every dataset in a report a classification that GLineage can rank by, and shows which consumers have adopted which contract version. The classification comes from the contract, through its adapter, unless the registry overrides it. A classification on an event is a claim that GLineage records and checks. It never changes the classification. Reports list the most sensitive flows first, so the first list a steward reads is short. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m9--classification-and-contract-adoption) defines the milestone, and its exit is:
 
@@ -175,7 +175,22 @@ Step 1 comes first, and step 2 follows it. Step 5 depends on nothing in steps 1 
     - The list and the off-list labels sit beside the report's settings, not in them. A report series is keyed by its settings, so a new list doesn't start a new series. It re-ranks the next report in the same series.
     - `offListLabels` holds each off-list label once, as first written, in label order. It covers rows and inferred candidates.
     - M8's rule-version tests and `check_m8` now compare with the current rule version rather than `phase2-draft-1`. `check_m7` and the [M7 guide](m7-contracts.md) treat classification as something a registration informs, beside schema checks, since a registered contract now classifies the rows its agreement maps.
-- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9, [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6 and [test_m9_classification_reports.py](../tests/test_m9_classification_reports.py) has 5. All 595 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
+- **Step 5 is done.** [adoption.py](../src/glineage/adoption.py) gives the adoption view through `/api/v1/contracts/adoption` and `glineage contract adoption`. For one contract, it lists each consumer whose agreement revision is active at `at`, with the pin, the registered versions it covers, its status, whether it lags and the movement it covered. It also lists the changes since `since`. OpenAPI documents the view.
+- **Choices made in the build of step 5.**
+    - The view lists one entry for each contract reference on a revision active at `at`.
+    - A literal pin is `superseded` when its version's supersession is effective by `at`, whether or not the version is registered, because version lag works by reference. Otherwise it is `unregistered` or `current`. A range is `range`. It never lags, but it names the superseded versions it covers.
+    - Movement counts the confirmed observations that the revision itself covered in the period, from `since` up to `at`. Its claimed versions come from the emitters' `glineage_agreement` claims for this contract.
+    - The changes run from just after `since` up to and including `at`:
+        - `started`: a revision citing the contract begins.
+        - `amended`: a successor changes the pin. An amendment that keeps the pin isn't a change.
+        - `ended`: a revision lapses with no successor citing the contract. It carries the lapse reason.
+        - `superseded`: a version's supersession takes effect.
+
+      Changes at the same instant list in that order: ended, superseded, amended, started. A revision closed before its validity began never took effect, so it shows no change.
+    - `at` defaults to now and `since` to seven days before it, the default report lookback. A `since` that isn't before `at` is refused with `invalid_adoption_period`.
+    - The view covers every consumer of the contract, whatever its environment.
+    - As with the classification read, the view's OpenAPI arrives with it, so tests validate its documents now. The CLI prints the consumers and the changes, and `--json` prints the document.
+- **Tests.** [test_m9_classification_registry.py](../tests/test_m9_classification_registry.py) has 16 tests, [test_m9_classification_resolution.py](../tests/test_m9_classification_resolution.py) has 9, [test_m9_classification_claims.py](../tests/test_m9_classification_claims.py) has 6, [test_m9_classification_reports.py](../tests/test_m9_classification_reports.py) has 5 and [test_m9_contract_adoption.py](../tests/test_m9_contract_adoption.py) has 8. One of them checks the view and a report agree on version lag at six times across supersessions, an amendment and a termination. All 603 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4`, `check_m7` and `check_m8`.
 
 ## Acceptance
 
