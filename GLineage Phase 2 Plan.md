@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 is complete · 30 November 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7 is complete, and M8 is planned · 30 November 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -106,6 +106,14 @@ M6, M7 and M10 can start together. M10's first increment works on the MVP's find
 3. Add the *Out-of-scope attributes* finding for attributes read outside the agreement's `permittedAttributes`. Place it fourth in precedence, before *Drift*, as the concept definition orders it. Without column evidence, the check is *unknown* and raises no finding.
 4. Bump the report rule version. Issued `mvp-draft-4` reports stay unchanged, and reissuing under the new rules starts a new series.
 
+**Decision, 30 November 2026.** *Out-of-scope attributes* is fourth, before *Drift*, as the concept definition orders it.
+
+- **Attributes read.** Column lineage counts first. An input `schema` facet counts only from a source whose registration says its input schemas show the columns read, because the OpenLineage spec doesn't say whether an input schema is the whole dataset.
+- **Schema drift.** It compares the schema each observation carries. A schema from such a source can't show a missing attribute.
+- **Version ranges.** Under a version range, an observation conforms if it matches any registered version in the range, and otherwise reports against the highest. This replaces step 2's "highest permitted version", which would report an older permitted shape as drift.
+
+The [M8 plan](docs/m8-schema-drift-attributes-plan.md) sets out the design and the work steps. It also records six design choices, which the product owner confirmed the same day.
+
 ### M9 · Classification and contract adoption
 
 1. Make the contract's classification, read through the adapter, the authoritative source for dataset classification. Allow a registry override that records who set it and why. Treat a classification carried on an event as a claim to check, not a source.
@@ -158,20 +166,31 @@ Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specificati
 | AC-27 | Open the reference workload's environment in the graph view. | Edges are coloured by primary finding, inferred candidates are distinct and uncounted, and the neighbourhood view keeps large environments readable. |
 | AC-28 | Run the browser end-to-end and accessibility suites against the packaged image. | The stakeholder demonstration's scenes pass in the browser, and core screens meet WCAG 2.2 AA with keyboard-only navigation. |
 
+## Decisions made
+
+| Decision | Choice | Made |
+| --- | --- | --- |
+| Canonical schema host | `https://arrufus.github.io/glineage/`. Facet schema `0-2-0` is current there, and ingest accepts the `0-1-0` draft identity throughout 0.2.x. | [M6](#m6--pilot-readiness-and-release-gates), 25 November 2026 |
+| Pilot token issuer | While no enterprise issuer is available, the pilot runs its own issuer, `tools/token_issuer.py`. Moving to an enterprise issuer later changes only the auth file. | [M6](#m6--pilot-readiness-and-release-gates), 26 November 2026 |
+| How contract documents reach GLineage | Through registry registration only. GLineage never fetches from `location`, so replay doesn't depend on external systems. | [M7](#m7--contract-registry-and-odcs-adapter), 29 November 2026 |
+| Supported ODCS version | Major version 3, `apiVersion` v3.0.0 to v3.2.0, recorded in the compatibility matrix | [M7](#m7--contract-registry-and-odcs-adapter), 29 November 2026 |
+| Precedence of the new finding | *Out-of-scope attributes* is fourth, before *Drift*, as the concept definition orders it. | [M8](#m8--schema-drift-and-out-of-scope-attributes), 30 November 2026 |
+| Which column evidence counts | Column lineage first. A run's input `schema` facet counts only from a source whose registration says its input schemas show the columns read. Otherwise the check is *unknown*. | [M8](#m8--schema-drift-and-out-of-scope-attributes), 30 November 2026 |
+| Schema evidence for drift | The `schema` facet each observation carries. A schema from a source flagged as showing only columns read can't show a missing attribute. | [M8](#m8--schema-drift-and-out-of-scope-attributes), 30 November 2026 |
+| Contract version under a range | An observation conforms if it matches any registered version in the range. Otherwise it reports against the highest. | [M8](#m8--schema-drift-and-out-of-scope-attributes), 30 November 2026 |
+
+The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices) and the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices).
+
 ## Decisions needed
 
 | Decision | Recommendation | Owner | Needed before |
 | --- | --- | --- | --- |
 | Pilot source, workload, retention and targets | Choose a source that already emits OpenLineage with column lineage, so M8 has evidence to check. | Pilot owner | M6 |
-| Canonical schema host and package names | Settle both before any external user sees a `_schemaURL`, because published schema identities are immutable. | Product owner | M6 |
-| How contract documents reach GLineage | Register documents through the registry. Fetching from `location` would make replay depend on external systems and expose the server to request forgery. | Product owner and platform team | M7 |
-| Supported ODCS version | Target the current major version and record it in the compatibility matrix. | Product owner | M7 |
+| Package names and repository organisation | Reserve both before `0.2.0` is public, alongside the published schema host. | Product owner | M6 |
 | Interface technology and packaging | A TypeScript single-page application with an established graph-rendering library, built to static files in CI and served by the existing container. This keeps one deployable container and no runtime dependency on Node. | Product owner and engineering lead | M10 |
 | Browser sign-in and role mapping | OpenID Connect with PKCE against the issuer the API already validates, with grants mapped from a group claim. | Platform team | M10 |
 | Interface scope | Read-first, plus report preview and issuance. Registry writes stay in the CLI and API until pilot feedback shows a need. | Product owner | M10 |
 | Accessibility standard | WCAG 2.2 AA for core screens. | Product owner | M10 |
-| Precedence of the new finding | Follow the concept definition: *Out-of-scope attributes* fourth, before *Drift*. | Product owner | M8 |
-| Which column evidence counts | `columnLineage` input fields first, projected input `schema` second, and nothing inferred from output schema. | Product owner | M8 |
 | Source of classification | The contract, through its adapter, with an audited registry override. This answers an open question in the concept definition. | Product owner and governance lead | M9 |
 | OpenLineage community review timing and sustainability route | Raise the facets with the community once the pilot shows them in use, and decide sustainability before `0.2.0` is public. | Product owner | M11 |
 

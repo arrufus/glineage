@@ -1,0 +1,213 @@
+# M8 · Schema drift and out-of-scope attributes · Plan
+
+**Status** Planned. Every decision is made and the build has not started · 30 November 2026
+
+M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
+
+> A report shows schema drift and out-of-scope attributes with their evidence. Missing column evidence shows as unknown, never as compliant.
+
+M8 builds on [M7](m7-contract-registry-plan.md), which registers contract documents, parses them into datasets and properties, and maps contract datasets to OpenLineage datasets on agreements. Code links point at the lines as they stand at commit `a552537`.
+
+## Decisions
+
+The product owner made the four M8 decisions on 30 November 2026.
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Precedence of the new finding | *Out-of-scope attributes* is fourth, after *Undeclared flow* and before *Drift*. | The concept definition orders it so. Reading data the agreement doesn't permit matters more than a shape change. |
+| Evidence of the attributes a consumer read | Column lineage first. A run's input `schema` facet counts only from a source whose registration says its input schemas show the columns read. Otherwise the check is unknown. | The OpenLineage spec doesn't say whether an input's `schema` facet lists the whole dataset or only the columns read, and integrations differ. Treating a full schema as read would flag every column outside the permitted list. |
+| Schema evidence for drift | The `schema` facet the observation already carries for the shared dataset. A schema from a source flagged as showing only columns read can't show a missing attribute. Retyped and added attributes are still checked. | It needs no provider instrumentation beyond what produced the observation. A dataset facet describes the dataset, except where the source says otherwise. |
+| Contract version under a range | The observation conforms if it matches any registered version in the agreement's range. When none matches, the check reports against the highest registered version in the range. | A newer minor version often adds attributes. Data still in an older permitted shape would otherwise show as drift. The Phase 2 plan's "highest permitted version" would report it. |
+
+The product owner also confirmed the plan's six [design choices](#design-choices) on the same day.
+
+## Scope
+
+**In M8**
+
+- Column evidence on each observation, from column lineage on direct reads, pushed deliveries and transit paths
+- A source registration flag that lets a source's input schemas count as the columns read
+- Joining an observation to a contract dataset through the agreement's mapping or a derived identity, and choosing the contract version
+- Schema checks, and *Drift* raised by a missing or retyped attribute
+- Attribute checks against `permittedAttributes`, and the *Out-of-scope attributes* finding
+- A new report rule version, so that reissuing starts a new series
+- Migration `0009`, which rebuilds the projection with column evidence
+- OpenAPI, CLI and conformance updates, and an end-to-end check, `tools/check_m8.py`
+
+**Not in M8**
+
+- Classification, registry overrides, classification ranking and the adoption view. These are M9.
+- Showing checks in the browser. M10's second increment adds it.
+- Quality rules, service levels and nullability from a contract. ODCS `required` describes values, not whether an attribute exists, so M8 doesn't check it.
+- Assessing inferred observations. As in the MVP, only confirmed movement raises findings ([RC-2](../GLineage%20Product%20Specification.md#reconciliation-and-coverage)).
+- A dataset schema history built from the provider's own runs. The [decision](#decisions) uses the schema on each observation instead.
+- Case-insensitive name matching or type checks from `logicalType` alone. See [design choice 4](#design-choices).
+
+## How the checks work
+
+Both checks run for each confirmed observation in a row's movement window, against the agreement revision that covers the observation at its event time, as [AR-3](../GLineage%20Product%20Specification.md#ar--agreement-registry) matches it. A check appears only when the covering revision has the term it tests. Schema checks need `contractRefs`, and attribute checks need a non-empty `permittedAttributes`. Cadence and volume checks work the same way ([reconciliation.py:308](../src/glineage/reconciliation.py#L308)). Observations that are lapsed, undeclared or inferred get neither check.
+
+### Column evidence on observations
+
+Projection records the evidence. Reconciliation decides what it proves. Normalized evidence already keeps the `schema` and `columnLineage` facets through raw reduction ([evidence.py:10](../src/glineage/evidence.py#L10)), and the run's outputs are still in hand when observations are built ([transit.py:244](../src/glineage/transit.py#L244)). Each observation gains a `columnEvidence` object for its origin dataset, which is the provider's dataset on the edge.
+
+| How the data moved | Attributes recorded | Source of the evidence |
+| --- | --- | --- |
+| A consumer's job reads the provider's dataset | Every `inputFields` entry, field-level or dataset-level, that names the provider's dataset in the `columnLineage` facet of any output of the same delivery | The consumer's run |
+| A provider's job writes a dataset on the consumer's endpoint | The keys of that output's `columnLineage` `fields`, which are the attributes written | The provider's run |
+| A transit path | The origin's fields, traced back from the delivered form through each leg's field-level lineage | Each leg's run |
+
+Each attribute keeps its transformation types, such as `DIRECT` or `INDIRECT`, and the receipts that carried them. When a run reports column lineage but none of it names the dataset, the evidence records `lineageOmitsDataset`. When a transit leg has no field-level lineage, it records `lineageIncomplete`. Neither counts as reading nothing.
+
+Each origin dataset's provenance also gains `schemaReceiptId`, the receipt whose `schema` facet the observation keeps ([deliveries.py:107](../src/glineage/deliveries.py#L107)). A check can then cite the event that showed the schema.
+
+The projection never decides whether an input schema counts as columns read. That depends on the source's registration as of the report's checkpoint, so it happens at report time ([design choice 1](#design-choices)).
+
+### The source flag
+
+`register_source` gains an optional boolean, `inputSchemaShowsColumnsRead`, which defaults to false ([models.py:245](../src/glineage/models.py#L245)). An operator sets it for a source whose integration reports only the columns a job read in an input's `schema` facet. It has two effects for observations whose schema came from that source:
+
+- **Attribute checks.** Where an observation has no column lineage for the dataset, its input schema's top-level field names count as the attributes read, with basis `inputSchema`.
+- **Schema checks.** The schema can't show a missing attribute, so missing attributes are reported as unchecked rather than as a breach.
+
+The flag is read from the latest `register_source` ledger entry for the source at or before the report's checkpoint. Changing it affects later reports only.
+
+### Joining an observation to a contract
+
+For each contract reference on the covering revision, reconciliation finds the contract dataset that describes the edge's dataset:
+
+1. **Mapping.** A `contractRefs[].datasets` mapping whose namespace and name equal the edge's dataset. Mappings take precedence.
+2. **Derived identity.** Otherwise, a row in `projection_contract_dataset` for a registered version the reference covers, with the same namespace and name.
+
+The registered versions come from `projection_contract` at the report's checkpoint. A literal `version` covers that version. A `versionRange` covers every registered version within its bounds, using Semantic Versioning precedence as `permits_contract` does today. A contract version describes the same document whenever it was registered, so a version registered after the observation still applies.
+
+A reference that can't be joined gives an unknown schema check with one of these reasons:
+
+| Reason | When |
+| --- | --- |
+| `contract_not_registered` | No version the reference covers is registered |
+| `dataset_not_joined` | No mapping and no derived identity names the edge's dataset |
+| `join_ambiguous` | Two different contract datasets join the edge's dataset by derived identity |
+| `contract_digest_mismatch` | The reference declares a `digest` that differs from the registered document's ([design choice 5](#design-choices)) |
+
+### Schema checks
+
+A schema check compares the observation's `schema` facet for the origin dataset with the joined contract dataset's properties.
+
+- **Paths.** The contract's property paths use physical names, with `[]` for array items. The observed schema's nested `fields` give the same paths. Its `_element` child, the OpenLineage convention for array items, matches `[]`.
+- **Missing.** A contract property with no observed field at its path is missing. Nested properties are checked only where the observed field lists its own `fields`. A field the projection truncated, marked `fieldsTruncated`, leaves its children unchecked.
+- **Retyped.** A contract property's `physicalType` that differs from the observed field's `type` after normalization is retyped ([design choice 4](#design-choices)). A property with only a `logicalType`, or an observed field with no type, is listed as type-unchecked.
+- **Added.** An observed field with no contract property at its path is added. It is a warning shown in the check, and it doesn't raise a finding.
+
+The check's status is `drift` when anything is missing or retyped, and `conforms` otherwise. Under a range, the check tries every registered version the reference covers. It conforms against the highest version that has no missing or retyped attribute. Otherwise it reports drift against the highest registered version. An observation with no `schema` facet for the dataset gives `unknown` with `no_schema_evidence`.
+
+```json
+{
+  "status": "drift",
+  "agreement": {"agreementId": "crm-billing", "revisionId": "v1", "activationReceiptId": "…"},
+  "eventTime": "2026-11-23T11:11:30.283426Z",
+  "contract": {"type": "ODCS", "id": "crm-customer", "version": "2.1.0", "digest": "sha256:…",
+               "adapter": {"name": "odcs", "version": "1.0.0"}, "dataset": "customers", "join": "mapping"},
+  "missing": [["email"]],
+  "retyped": [{"path": ["customer_id"], "expected": "bigint", "observed": "text"}],
+  "added": [["loyalty_tier"]],
+  "typeUnchecked": [["address", "city"]],
+  "schemaReceiptId": "…"
+}
+```
+
+Each check names the contract version and the adapter that parsed it, which closes the part of AC-22 that M7 left to findings.
+
+### Attribute checks
+
+An attribute check compares the attributes the observation shows were read with the covering revision's `permittedAttributes` ([agreements.py:83](../src/glineage/agreements.py#L83)).
+
+- **Basis.** It uses column lineage when there is any for the dataset. Otherwise it uses the input schema from a flagged source. Otherwise it is `unknown` with `no_column_evidence`, `lineage_omits_dataset` or `lineage_incomplete`.
+- **Comparison.** Names compare as written. A permitted name also permits the names beneath it, so `address` permits `address.city` ([design choice 6](#design-choices)).
+- **Status.** The status is `out_of_scope` when any attribute read isn't permitted, and `permitted` otherwise. The check lists every attribute read, with its transformation types, and the ones outside the list.
+
+An empty `permittedAttributes` list means the agreement doesn't restrict attributes. Every existing agreement has one, so no existing agreement gains an attribute check.
+
+### Findings and precedence
+
+`FINDING_ORDER` gains `out_of_scope_attributes` after `undeclared_flow` ([reconciliation.py:15](../src/glineage/reconciliation.py#L15)).
+
+| Order | Finding | Raised by |
+| --- | --- | --- |
+| 4 | Out-of-scope attributes | Any observation in the window with an `out_of_scope` attribute check. The finding lists those observations and checks. |
+| 5 | Drift | A cadence or volume check in drift, as now, or any observation with a schema check in drift. The finding keeps cadence and volume checks in `checks` and adds `schemaChecks`. Its reason names what drifted. |
+
+A row lists every check in `schemaChecks` and `attributeChecks`, including those that conform or are unknown, beside `cadenceChecks` and `volumeChecks`. A governed flow whose checks are unknown stays governed, and its checks show *unknown*. The report never says that attributes or schema conform without evidence.
+
+### Rule version and report series
+
+Reports move from rule version `mvp-draft-4` to `phase2-draft-1` ([reconciliation.py:30](../src/glineage/reconciliation.py#L30)). The report series key already includes the rule version ([report_history.py:64](../src/glineage/report_history.py#L64)). Reissuing a report end under the new rules therefore starts a new series, and earlier reports and finding histories stay as issued. A report on agreements with no contract references and no permitted attributes has the same rows under both versions.
+
+## Storage, projection and replay
+
+M8 adds no tables. Migration `0009` sets the projection generation to zero, as migrations `0005` and `0006` do ([0006_review_fixes.sql:57](../src/glineage/migrations/0006_review_fixes.sql#L57)). The projector then rebuilds every observation with column evidence on startup ([projection.py:392](../src/glineage/projection.py#L392)). The evidence comes only from normalized events, so a rebuild after raw reduction produces the same evidence. The schema and attribute checks are evaluated at report time from the projection and the registry at the report's checkpoint, as the existing checks are.
+
+The rebuild runs in one transaction when the upgraded service first projects. Step 7 measures how long it takes on the reference workload. The guide will state that time, and it will say to take the usual backup first.
+
+## Interfaces
+
+- **OpenAPI.** `FindingCode` gains `out_of_scope_attributes`. New components are `SchemaCheck`, `AttributeCheck` and `ColumnEvidence`. `Observation`, report rows, the drift finding and `register_source` gain their new fields. Every addition is optional, so existing clients keep working.
+- **CLI.** `report preview` and `report show` print one line for each schema or attribute check that isn't clean, such as `Schema drift against ODCS crm-customer 2.1.0: missing email; customer_id bigint → text`. `--finding out_of_scope_attributes` works as for other codes.
+- **Conformance.** Two new cases, `schema-drift.case.json` for AC-17 and `out-of-scope-attributes.case.json` for AC-18, use the case format in [case-v1.schema.json](../conformance/case-v1.schema.json) and the ODCS conformance contract.
+
+## Work plan
+
+Each step ends with its tests passing against PostgreSQL 16.14.
+
+| Step | Work | Tests | Done when |
+| --- | --- | --- | --- |
+| 1 · Column evidence | `columnEvidence` for direct reads, pushes and transit paths, `schemaReceiptId`, migration `0009` | A read through one output and through several. A push. One-leg and two-leg transit. Lineage that omits the dataset, and a leg without field-level lineage. `DIRECT` and `INDIRECT` entries. Incremental projection and a rebuild agree. A raw reduction and rebuild leave the evidence unchanged. An M7 database upgrades and rebuilds. | Observations carry column evidence that survives raw reduction and rebuild. |
+| 2 · Contract join | Version selection for literal pins and ranges, the digest check, mapping and derived joins, and the unknown reasons | Each reason in the join table. Mapping over derived identity. A range with several registered versions. A version registered after the observation. | Every observation under an agreement that cites a contract resolves to a contract dataset or an unknown reason. |
+| 3 · Schema checks | The comparison rules, type normalization, `schemaChecks` and *Drift* from schema | AC-17. Nested, array and truncated fields. Each type rule. A range where an older version conforms. A flagged source's schema. A test-format contract, whose checks name `glineage-test` 1.0.0. | Schema drift shows in reports with its contract version, adapter and evidence. |
+| 4 · Attribute checks | `inputSchemaShowsColumnsRead`, `attributeChecks`, the new finding and its precedence | AC-18. Each basis and unknown reason. The prefix rule. An empty permitted list. Flag changes that apply only to reports at later checkpoints. A row with both new findings shows *Out-of-scope attributes* as primary. | The new finding shows in reports above *Drift*. |
+| 5 · Rule version | `phase2-draft-1` | The rest of AC-21. Contract findings rebuild identically after raw reduction. A report issued under `mvp-draft-4` on an M7 database is unchanged after the upgrade, and reissuing it starts a new series. A report without contract terms has identical rows. | Earlier reports are untouched, and new ones use the new rules. |
+| 6 · Interfaces | OpenAPI, CLI display, the two conformance cases | The OpenAPI validation test, report and observation documents validated against it, CLI output tests, and both cases in the conformance runner | The interfaces are documented and tested. |
+| 7 · End-to-end check and guide | `tools/check_m8.py`, a `docs/m8-contract-checks.md` guide, the README link, CI and Phase 2 plan progress | `check_m8` runs AC-17, AC-18, the rest of AC-21 and the findings part of AC-22 through the installed CLI and HTTP API, locally and against the quickstart image. | `check_m8`, `check_m7` and `check_m1` to `check_m4` pass, and CI is green. |
+
+Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are done.
+
+## Acceptance
+
+| Criterion | What M8 closes |
+| --- | --- |
+| AC-17 · Dropped, retyped and added attributes, then no schema evidence | All of it |
+| AC-18 · A permitted and an unpermitted attribute, then no column lineage | All of it |
+| AC-21 · Rebuild after raw reduction, and reissue a pre-Phase 2 report | The rest of it: contract findings rebuild identically, earlier reports are unchanged, and the reissue starts a series under `phase2-draft-1` |
+| AC-22 · Test adapter | The rest of it: findings from a test-format contract name `glineage-test` and its version |
+
+**Quality gates.** All existing tests pass, along with the new M8 tests. `check_m1` to `check_m4`, `check_m7` and `check_m8` pass, and CI is green on the merge to main. AC-01 to AC-16 keep passing. Reports issued before the upgrade don't change.
+
+## Design choices
+
+These choices come from this plan, not from the Phase 2 plan. The product owner confirmed all six on 30 November 2026.
+
+1. **The basis for an attribute check is chosen at report time.** Projection records column lineage and keeps the input schema. Reconciliation decides whether a flagged source's schema counts, using the registration at the report's checkpoint. If projection decided, an incremental projection and a rebuild could disagree after the flag changed.
+2. **Column lineage counts every reference to the dataset.** That includes `DIRECT` and `INDIRECT` entries at field and dataset level, and the check shows each attribute's transformation types. A filter or join on a column reads it. The alternative, counting only `DIRECT` entries, would miss columns used to select which rows to take.
+3. **The new report rule version is `phase2-draft-1`.** The `mvp-draft` series stays with the MVP rules.
+4. **Types compare `physicalType` with the observed type, after normalization.** Both are lower-cased and their whitespace is collapsed. When only one side gives parameters, such as `varchar(255)` against `varchar`, only the base names are compared. A short alias table covers common SQL spellings: `int`, `integer` and `int4`; `bigint` and `int8`; `varchar` and `character varying`; `bool` and `boolean`; `decimal` and `numeric`; and the `timestamp` forms. The table changes only with the rule version. A contract `logicalType` alone isn't compared, because it maps to many physical types. Names compare exactly, and a pair of names that differ only in case is shown as a hint.
+5. **A digest mismatch makes the schema check unknown instead of raising a finding.** If an agreement's reference declares a `digest` that differs from the registered document's, GLineage can't tell which document the parties agreed. Its schema checks report `contract_digest_mismatch` with both digests. M7 left this decision to M8.
+6. **A permitted attribute also permits the names beneath it.** OpenLineage doesn't define how nested fields are named in column lineage. A read name compares as written, and it's permitted when it equals a permitted name or starts with that name followed by `.`.
+
+## Risks
+
+| Risk | Effect | Mitigation |
+| --- | --- | --- |
+| A source's input schemas are full schemas but it is flagged as showing columns read | False out-of-scope findings | The flag defaults to false, and the guide says how to confirm an integration's behaviour first. Each check names its basis. |
+| Integrations spell types differently from contracts | False retyped attributes | Normalization and the alias table, `physicalType` only, and checks that list both values. Add aliases with a rule version. |
+| Names differ in case, as Snowflake reports them | False missing and added attributes | Case-only pairs are shown as a hint. The guide advises writing `physicalName` as producers emit it. |
+| The pilot source emits no column lineage | AC-18 can't be shown on pilot evidence in M11 | The pilot decision already asks for a source with column lineage, and the workload's pilot profile requires it. Checks show *unknown* rather than *permitted*. |
+| Large schemas or wide lineage slow report evaluation | Report latency over the pilot targets | Compare each distinct pair of schema and contract version once per report. M11 measures it on the pilot workload. |
+| The upgrade's projection rebuild takes long on a large ledger | Reads wait for projection after the upgrade | Reads already wait on `minCheckpoint`. Step 7 measures the rebuild on the reference workload, and the guide states the time. |
+| OpenLineage defines nested names in column lineage differently later | Prefix matching misreads nested attributes | Names are kept as written, and the comparison is versioned with the rule version. |
+
+## References
+
+- [OpenLineage schema dataset facet](https://openlineage.io/docs/spec/facets/dataset-facets/schema), [SchemaDatasetFacet 1-1-1](https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json)
+- [OpenLineage column lineage facet](https://openlineage.io/docs/spec/facets/dataset-facets/column_lineage_facet), [ColumnLineageDatasetFacet 1-2-0](https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json)
+- [Concept definition · Drift rules](../GLineage%20—%20Concept%20Definition.md#drift-rules)
+- [M7 contracts guide](m7-contracts.md)
