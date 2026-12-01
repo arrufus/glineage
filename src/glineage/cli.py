@@ -268,6 +268,53 @@ def _call(base_url, token, method, path, raw, wait, *, local_auth=False):
         time.sleep(min(max(delay, 0.05), max(0, deadline - time.monotonic())))
 
 
+def _path(path):
+    """An attribute path as one name: address.city, or tags[] for an array's items."""
+    return "".join(segment if segment == "[]" or index == 0 else "." + segment for index, segment in enumerate(path))
+
+
+def _contract(check):
+    contract = check.get("contract")
+    if contract:
+        return f"{contract['type']} {contract['id']} {contract['version']}"
+    reference = check["contractRef"]
+    bounds = reference.get("versionRange")
+    version = f"{bounds['min']} to {bounds['max']}" if bounds else reference["version"]
+    return f"{reference['type']} {reference['id']} {version}"
+
+
+def _reason(code):
+    return code.replace("_", " ")
+
+
+def _schema_line(check):
+    """One line for a schema check that drifted, added attributes or couldn't be made, or None for a clean one."""
+    at = check["eventTime"]
+    if check["status"] == "unknown":
+        return f"Schema unknown at {at} for {_contract(check)}: {_reason(check['reasonCode'])}"
+    parts = []
+    if missing := check.get("missing"):
+        parts.append("missing " + ", ".join(_path(path) for path in missing))
+    parts.extend(f"{_path(item['path'])} {item['expected']} → {item['observed']}" for item in check.get("retyped", []))
+    if added := check.get("added"):
+        parts.append("added " + ", ".join(_path(path) for path in added))
+    if not parts:
+        return None
+    label = "Schema drift" if check["status"] == "drift" else "Schema conforms"
+    return f"{label} at {at} against {_contract(check)}: {'; '.join(parts)}"
+
+
+def _attribute_line(check):
+    """One line for an attribute check outside the permitted list or without evidence, or None when permitted."""
+    at = check["eventTime"]
+    if check["status"] == "out_of_scope":
+        basis = "column lineage" if check["basis"] == "columnLineage" else "input schema"
+        return f"Attributes outside the permitted list at {at}: {', '.join(check['outOfScope'])} (from {basis})"
+    if check["status"] == "unknown":
+        return f"Attributes unknown at {at}: {_reason(check['reasonCode'])}"
+    return None
+
+
 def _show(result):
     if isinstance(result, dict) and "rows" in result:
         print(f"Report through {result['reportEnd']} at checkpoint {result['checkpoint']}")
@@ -288,6 +335,10 @@ def _show(result):
             detail = next((item for item in row.get("findingDetails", []) if item["code"] == row["primary"]), None)
             if detail or row.get("reason"):
                 print(f"  {detail['reason'] if detail else row['reason']}")
+            lines = [*map(_schema_line, row.get("schemaChecks", [])), *map(_attribute_line, row.get("attributeChecks", []))]
+            for line in lines:
+                if line:
+                    print(f"  {line}")
             edge_coverage = row.get("coverage", {})
             if through := edge_coverage.get("through"):
                 print(f"  Coverage complete through {through}")

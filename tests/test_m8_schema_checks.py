@@ -10,6 +10,7 @@ import pytest
 from conftest import CONFORMANCE
 from glineage.contract_join import Candidate, Join, RegisteredContract
 from glineage.schema_checks import SchemaChecks, compare, same_type
+from test_api_and_conformance import _component_validator
 from test_m1_service import Harness, authentication, register_source
 from test_m2_service import CUSTOMER, NAMESPACE, declare
 from test_m3_service import REDUCE, facet, rebuild
@@ -28,6 +29,14 @@ ODCS_CUSTOMER = json.loads(CONFORMANCE.joinpath("contracts", "odcs", "customer-c
 def field(name, kind=None, *children, **marks):
     item = {"name": name, **({"type": kind} if kind else {}), **marks}
     return {**item, "fields": list(children)} if children else item
+
+
+def documented(openapi_contract, component, *documents):
+    """Validate documents against an OpenAPI component that also declares every field they have."""
+    declared = set(openapi_contract["components"]["schemas"][component]["properties"])
+    for document in documents:
+        _component_validator(openapi_contract, component).validate(document)
+        assert set(document) <= declared, set(document) - declared
 
 
 def prop(*path, physical=None, logical=None):
@@ -224,7 +233,8 @@ CUSTOMER_ID, EMAIL, REGION = (contract_property("customer_id", "bigint"), contra
 
 
 @integration
-def test_ac17_dropped_and_retyped_attributes_drift_an_added_one_warns_and_no_schema_is_unknown(service, airflow_events):
+def test_ac17_dropped_and_retyped_attributes_drift_an_added_one_warns_and_no_schema_is_unknown(service, airflow_events,
+                                                                                                 openapi_contract):
     contract = register(service, "2.1.0", CUSTOMER_ID, EMAIL, REGION)
     declare(service, contractRefs=[{"type": "GLINEAGE-TEST", "id": "crm-customer", "version": "2.1.0"}])
     shown = observe(service, airflow_events, "2026-11-23T11:00:00Z",
@@ -254,8 +264,11 @@ def test_ac17_dropped_and_retyped_attributes_drift_an_added_one_warns_and_no_sch
     assert [item["eventTime"] for item in finding["observations"]] == ["2026-11-23T11:00:00Z"]
     assert {shown, contract["receiptId"]} <= set(finding["evidenceReceipts"])
 
+    documented(openapi_contract, "SchemaCheck", drifted, unknown)
+
     # Checks are evaluated from normalized evidence, so raw reduction and a rebuild change no report.
     before = service.report()
+    _component_validator(openapi_contract, "Report").validate(before)
     assert service.request("POST", REDUCE, "maintainer", params={"before": "2026-11-24T00:00:00Z"}).json()["removed"] > 0
     assert rebuild(service)["matchesActive"] is True
     assert service.report() == before
@@ -281,7 +294,8 @@ def test_under_a_range_data_conforms_to_any_covered_version_and_otherwise_drifts
 
 @integration
 def test_a_flagged_sources_input_schema_cant_show_missing_attributes_but_still_shows_retyped_ones(service,
-                                                                                                    airflow_events):
+                                                                                                    airflow_events,
+                                                                                                    openapi_contract):
     contract = register(service, "2.1.0", CUSTOMER_ID, EMAIL)
     declare(service, contractRefs=[{"type": "GLINEAGE-TEST", "id": "crm-customer", "version": "2.1.0"}])
     observe(service, airflow_events, "2026-11-23T11:00:00Z", [field("customer_id", "bigint")])
@@ -302,10 +316,12 @@ def test_a_flagged_sources_input_schema_cant_show_missing_attributes_but_still_s
          "retyped": [{"path": ["customer_id"], "expected": "bigint", "observed": "text"}]},
     ]
     assert [item["eventTime"] for item in result["findingDetails"][0]["observations"]] == ["2026-11-23T11:30:00Z"]
+    documented(openapi_contract, "SchemaCheck", *result["schemaChecks"])
 
 
 @integration
-def test_an_odcs_contract_checks_nested_and_array_attributes_and_names_its_adapter(service, airflow_events):
+def test_an_odcs_contract_checks_nested_and_array_attributes_and_names_its_adapter(service, airflow_events,
+                                                                                    openapi_contract):
     document = CONFORMANCE.joinpath("contracts", "odcs", "customer-contract.odcs.json").read_text()
     response = post(service, registration(document, type="ODCS"), actor="provider")
     assert response.status_code == 201, response.text
@@ -329,20 +345,36 @@ def test_an_odcs_contract_checks_nested_and_array_attributes_and_names_its_adapt
         "typeUnchecked": [["address"], ["address", "city"], ["tags"], ["tags", "[]"], ["orders"], ["orders", "[]"],
                           ["orders", "[]", "order_id"], ["orders", "[]", "total"]],
     }
+    documented(openapi_contract, "SchemaCheck", check)
+
+
+def register_other(service, contract_id, *datasets):
+    """Register version 1.0.0 of another GLINEAGE-TEST contract with the given datasets."""
+    document = json.dumps({"format": "glineage-test-contract/1", "id": contract_id, "version": "1.0.0",
+                           "datasets": list(datasets)}, indent=2) + "\n"
+    response = post(service, registration(document, id=contract_id, version="1.0.0"), actor="provider")
+    assert response.status_code == 201, response.text
 
 
 @integration
-def test_a_reference_that_cant_be_joined_gives_an_unknown_check_and_the_flow_stays_governed(service, airflow_events):
+def test_a_reference_that_cant_be_joined_gives_an_unknown_check_and_the_flow_stays_governed(service, airflow_events,
+                                                                                             openapi_contract):
     stale = "sha256:" + "0" * 64
     registered = register(service, "2.1.0", CUSTOMER_ID)
+    twin = {"openLineage": OBSERVED, "properties": [CUSTOMER_ID]}
+    register_other(service, "crm-twins", {"name": "customers", **twin}, {"name": "clients", **twin})
+    register_other(service, "crm-elsewhere", {"name": "customers", "properties": [CUSTOMER_ID],
+                                              "openLineage": {"namespace": "postgres://crm-db:5432", "name": CUSTOMER}})
     declare(service, contractRefs=[
         {"type": "GLINEAGE-TEST", "id": "crm-customer", "version": "2.1.0", "digest": stale},
         {"type": "GLINEAGE-TEST", "id": "crm-orders", "version": "1.0.0"},
+        {"type": "GLINEAGE-TEST", "id": "crm-twins", "version": "1.0.0"},
+        {"type": "GLINEAGE-TEST", "id": "crm-elsewhere", "version": "1.0.0"},
     ])
     shown = observe(service, airflow_events, "2026-11-23T11:00:00Z", [field("customer_id", "bigint")])
 
     result = row(service)
-    mismatch, unregistered = result["schemaChecks"]
+    mismatch, unregistered, ambiguous, elsewhere = result["schemaChecks"]
     assert mismatch == {
         "status": "unknown", "agreement": result["activeAgreement"], "eventTime": "2026-11-23T11:00:00Z",
         "contractRef": {"type": "GLINEAGE-TEST", "id": "crm-customer", "version": "2.1.0", "digest": stale},
@@ -351,11 +383,15 @@ def test_a_reference_that_cant_be_joined_gives_an_unknown_check_and_the_flow_sta
         "schemaReceiptId": shown,
     }
     assert (unregistered["reasonCode"], unregistered["contractRef"]["id"]) == ("contract_not_registered", "crm-orders")
+    assert (ambiguous["reasonCode"], ambiguous["versions"]) == (
+        "join_ambiguous", [{"version": "1.0.0", "contractDatasets": ["clients", "customers"]}])
+    assert elsewhere["reasonCode"] == "dataset_not_joined" and "contractDataset" not in elsewhere
     assert result["findings"] == ["governed_flow"]
+    documented(openapi_contract, "SchemaCheck", *result["schemaChecks"])
 
 
 @integration
-def test_schema_drift_joins_movement_drift_in_one_finding(service, airflow_events):
+def test_schema_drift_joins_movement_drift_in_one_finding(service, airflow_events, openapi_contract):
     register(service, "2.1.0", CUSTOMER_ID, EMAIL)
     declare(service, volumeLimits={"unit": "rows", "basis": "delivery", "min": 1, "max": 5},
             contractRefs=[{"type": "GLINEAGE-TEST", "id": "crm-customer", "version": "2.1.0"}])
@@ -368,3 +404,4 @@ def test_schema_drift_joins_movement_drift_in_one_finding(service, airflow_event
     assert finding["checks"] == result["volumeChecks"] and finding["schemaChecks"] == result["schemaChecks"]
     assert [check["status"] for check in (*finding["checks"], *finding["schemaChecks"])] == ["drift", "drift"]
     assert len(finding["observations"]) == 1
+    _component_validator(openapi_contract, "Report").validate(service.report())

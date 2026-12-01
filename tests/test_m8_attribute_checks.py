@@ -11,7 +11,8 @@ from test_m1_service import REPORT, END, Harness, authentication, mapping, regis
 from test_m2_service import CONSUMER, CUSTOMER, NAMESPACE, declare, get_report, issue
 from test_m3_service import REDUCE, facet, rebuild
 from test_m7_projection import _configure
-from test_m8_schema_checks import CUSTOMER_ID, EMAIL, SCHEMA, field, register
+from test_api_and_conformance import _component_validator
+from test_m8_schema_checks import CUSTOMER_ID, EMAIL, SCHEMA, documented, field, register
 
 
 integration = pytest.mark.integration
@@ -153,7 +154,8 @@ def summary(item):
 
 
 @integration
-def test_ac18_an_unpermitted_attribute_is_out_of_scope_above_drift_and_no_lineage_is_unknown(service, airflow_events):
+def test_ac18_an_unpermitted_attribute_is_out_of_scope_above_drift_and_no_lineage_is_unknown(service, airflow_events,
+                                                                                               openapi_contract):
     register(service, "2.1.0", CUSTOMER_ID, EMAIL)
     declare(service, permittedAttributes=["customer_id"],
             contractRefs=[{"type": "GLINEAGE-TEST", "id": "crm-customer", "version": "2.1.0"}])
@@ -183,6 +185,12 @@ def test_ac18_an_unpermitted_attribute_is_out_of_scope_above_drift_and_no_lineag
     assert [item["eventTime"] for item in finding["observations"]] == ["2026-11-23T11:00:00Z"]
     assert complete in finding["evidenceReceipts"]
     assert row(service, finding="out_of_scope_attributes") == result
+    documented(openapi_contract, "AttributeCheck", outside, unknown)
+    _component_validator(openapi_contract, "Report").validate(service.report())
+    observation = next(item for item in service.request("GET", "/api/v1/observations").json()["items"]
+                       if item["edge"]["dataset"] == OBSERVED and "columnEvidence" in item)
+    _component_validator(openapi_contract, "Observation").validate(observation)
+    documented(openapi_contract, "ColumnEvidence", observation["columnEvidence"])
 
     # Checks are evaluated from normalized evidence, so raw reduction and a rebuild change no report.
     before = service.report()
@@ -192,7 +200,8 @@ def test_ac18_an_unpermitted_attribute_is_out_of_scope_above_drift_and_no_lineag
 
 
 @integration
-def test_a_flagged_sources_input_schema_counts_from_reports_at_later_checkpoints(service, airflow_events):
+def test_a_flagged_sources_input_schema_counts_from_reports_at_later_checkpoints(service, airflow_events,
+                                                                                  openapi_contract):
     declare(service, permittedAttributes=["customer_id"])
     shown, _ = observe(service, airflow_events, "2026-11-23T11:00:00Z",
                        schema=[field("customer_id", "bigint"), field("email", "text")])
@@ -217,6 +226,7 @@ def test_a_flagged_sources_input_schema_counts_from_reports_at_later_checkpoints
         "schemaReceiptId": shown,
     }
     assert flagged["primary"] == "out_of_scope_attributes"
+    documented(openapi_contract, "AttributeCheck", check)
     # The report issued before the change is unchanged, and the next issuance reads the flag.
     assert get_report(service, issued)["rows"][0]["attributeChecks"] == unflagged["attributeChecks"]
     reissued = get_report(service, issue(service))

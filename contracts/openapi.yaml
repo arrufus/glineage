@@ -588,6 +588,8 @@ components:
           type: object
           description: Command-specific fields in the M0 contract guide.
       allOf:
+        - if: { properties: { kind: { const: register_source } } }
+          then: { properties: { data: { $ref: '#/components/schemas/SourceRegistration' } } }
         - if: { properties: { kind: { const: register_scope } } }
           then: { properties: { data: { $ref: '#/components/schemas/MonitoringScope' } } }
         - if: { properties: { kind: { const: close_scope } } }
@@ -645,6 +647,30 @@ components:
                   mediaType: { enum: [application/json, application/yaml] }
                   document: { type: string, minLength: 1 }
                   digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+    SourceRegistration:
+      type: object
+      description: Bind a producer source to the jobs it may report. Registering a source again replaces its binding.
+      additionalProperties: false
+      required: [sourceId, environment, jobScopes]
+      properties:
+        sourceId: { type: string, minLength: 1 }
+        environment: { type: string, minLength: 1 }
+        jobScopes:
+          type: array
+          items: { $ref: '#/components/schemas/Dataset' }
+        jobEndpointIds:
+          type: array
+          items: { type: string, minLength: 1 }
+        delegatedEndpointIds:
+          type: array
+          items: { type: string, minLength: 1 }
+        inputSchemaShowsColumnsRead:
+          type: boolean
+          default: false
+          description: >-
+            Set only for an integration whose input schema facets list just the columns a job read. Its input schemas
+            then count as the attributes read where a run has no column lineage, and they can't show a missing
+            attribute. Reports read the registration as of their checkpoint, so a change applies to later reports.
     AgreementProposal:
       type: object
       required: [agreementId, revisionId, providerId, consumerId, purpose, selectors, validFrom]
@@ -834,6 +860,35 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Interval' }
         rowCount: { type: integer, minimum: 0 }
+        columnEvidence: { $ref: '#/components/schemas/ColumnEvidence' }
+    ColumnEvidence:
+      type: object
+      description: >-
+        The attributes of the provider's dataset that the run's column lineage shows moved: read by the consumer's
+        job, written by the provider's job, or traced back through each transit leg. Absent when the run reports no
+        column lineage. Each dataset in originDatasets that kept a schema facet names it in schemaReceiptId.
+      required: [attributes]
+      properties:
+        attributes:
+          type: array
+          items:
+            type: object
+            required: [name, transformations, receipts]
+            properties:
+              name: { type: string }
+              transformations:
+                description: The lineage transformation types, such as DIRECT and INDIRECT.
+                type: array
+                items: { type: string }
+              receipts:
+                type: array
+                items: { type: string, format: uuid }
+        lineageOmitsDataset:
+          const: true
+          description: The run reports column lineage, but none of it names the dataset.
+        lineageIncomplete:
+          const: true
+          description: A transit leg has no field-level lineage for a field it delivered.
     ProjectionDiagnostic:
       type: object
       required: [code, sourceId, runId, jobEndpointId, eventTime, receipts]
@@ -1022,7 +1077,7 @@ components:
     FindingCode:
       type: string
       x-precedence: true
-      enum: [claim_mismatch, expired_but_flowing, undeclared_flow, drift, version_lag, dormant_agreement, unverified_agreement, governed_flow]
+      enum: [claim_mismatch, expired_but_flowing, undeclared_flow, out_of_scope_attributes, drift, version_lag, dormant_agreement, unverified_agreement, governed_flow]
     CoverageCounts:
       type: object
       required: [total, instrumented, silent, unobserved, fractions]
@@ -1099,6 +1154,155 @@ components:
             evidenceReceipts:
               type: array
               items: { type: string, format: uuid }
+    AttributePath:
+      description: Physical names from the top of a dataset, with [] for an array's items.
+      type: array
+      minItems: 1
+      items: { type: string }
+    ContractVersion:
+      description: The registered contract version a check compared, and the contract dataset it joined.
+      type: object
+      required: [type, id, version, digest, receiptId, adapter, dataset, join]
+      properties:
+        type: { type: string }
+        id: { type: string }
+        version: { type: string }
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        receiptId: { type: string, format: uuid }
+        adapter:
+          type: object
+          required: [name, version]
+          properties:
+            name: { type: string }
+            version: { type: string }
+        dataset: { type: string }
+        join:
+          description: Whether an agreement mapping or the contract's derived identity joined the observed dataset.
+          enum: [mapping, derived]
+    SchemaCheck:
+      description: >-
+        One observation's schema compared with a contract reference on the agreement revision that covers it. Missing
+        and retyped attributes are drift. Added attributes are a warning. Under a version range, the observation
+        conforms if it matches any registered version in the range, and otherwise drift is reported against the highest.
+      type: object
+      required: [status, agreement, eventTime, contractRef]
+      properties:
+        status: { enum: [conforms, drift, unknown] }
+        agreement: { $ref: '#/components/schemas/AgreementReference' }
+        eventTime: { type: string, format: date-time }
+        contractRef:
+          description: The contract reference as the agreement declares it, without its dataset mappings.
+          type: object
+          required: [type, id]
+          properties:
+            type: { type: string }
+            id: { type: string }
+            version: { type: string }
+            versionRange:
+              type: object
+              required: [min, max]
+              properties:
+                min: { type: string }
+                max: { type: string }
+            digest: { type: string }
+        contract: { $ref: '#/components/schemas/ContractVersion' }
+        reasonCode:
+          enum: [contract_not_registered, dataset_not_joined, join_ambiguous, contract_digest_mismatch, no_schema_evidence]
+        missing:
+          type: array
+          items: { $ref: '#/components/schemas/AttributePath' }
+        retyped:
+          type: array
+          items:
+            type: object
+            required: [path, expected, observed]
+            properties:
+              path: { $ref: '#/components/schemas/AttributePath' }
+              expected: { type: string, description: The contract's physicalType. }
+              observed: { type: string }
+        added:
+          type: array
+          items: { $ref: '#/components/schemas/AttributePath' }
+        presenceUnchecked:
+          type: array
+          items:
+            type: object
+            required: [path, reason]
+            properties:
+              path: { $ref: '#/components/schemas/AttributePath' }
+              reason: { enum: [fields_not_listed, fields_truncated, schema_shows_columns_read] }
+        typeUnchecked:
+          description: Attributes present on both sides where the contract gives no physicalType or the schema no type.
+          type: array
+          items: { $ref: '#/components/schemas/AttributePath' }
+        caseHints:
+          description: A missing and an added attribute whose names differ only in case.
+          type: array
+          items:
+            type: object
+            required: [contract, observed]
+            properties:
+              contract: { $ref: '#/components/schemas/AttributePath' }
+              observed: { $ref: '#/components/schemas/AttributePath' }
+        schemaReceiptId: { type: string, format: uuid }
+        contractDataset: { type: string, description: The mapped contract dataset no covered version defines. }
+        versions:
+          description: The covered versions in which two contract datasets claim the observed dataset.
+          type: array
+          items:
+            type: object
+            required: [version, contractDatasets]
+            properties:
+              version: { type: string }
+              contractDatasets:
+                type: array
+                items: { type: string }
+        declaredDigest: { type: string }
+        registered:
+          description: Each covered version's digest, when none matches the declared one.
+          type: array
+          items:
+            type: object
+            required: [version, digest]
+            properties:
+              version: { type: string }
+              digest: { type: string }
+    AttributeCheck:
+      description: >-
+        The attributes one observation shows moved, compared with the permittedAttributes of the agreement revision
+        that covers it. A permitted name also permits the names beneath it. Without column evidence the check is
+        unknown, never permitted.
+      type: object
+      required: [status, agreement, eventTime]
+      properties:
+        status: { enum: [permitted, out_of_scope, unknown] }
+        agreement: { $ref: '#/components/schemas/AgreementReference' }
+        eventTime: { type: string, format: date-time }
+        basis:
+          description: >-
+            columnLineage uses the observation's column evidence. inputSchema uses the input schema from a source
+            registered as showing only the columns read.
+          enum: [columnLineage, inputSchema]
+        attributes:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              transformations:
+                type: array
+                items: { type: string }
+              receipts:
+                type: array
+                items: { type: string, format: uuid }
+        outOfScope:
+          type: array
+          items: { type: string }
+        lineageOmitsDataset: { const: true }
+        lineageIncomplete: { const: true }
+        reasonCode: { enum: [no_column_evidence, lineage_omits_dataset, lineage_incomplete] }
+        schemaReceiptId: { type: string, format: uuid }
     FindingRevision:
       type: object
       required: [id, reportId, code, status]
@@ -1185,6 +1389,12 @@ components:
               volumeChecks:
                 type: array
                 items: { $ref: '#/components/schemas/MovementCheck' }
+              schemaChecks:
+                type: array
+                items: { $ref: '#/components/schemas/SchemaCheck' }
+              attributeChecks:
+                type: array
+                items: { $ref: '#/components/schemas/AttributeCheck' }
               inferredObservations:
                 type: array
                 items: { $ref: '#/components/schemas/Observation' }
@@ -1210,6 +1420,21 @@ components:
                     code: { $ref: '#/components/schemas/FindingCode' }
                     reason: { type: string }
                     reasonCode: { type: string }
+                    observations:
+                      type: array
+                      items: { $ref: '#/components/schemas/ObservationAssessment' }
+                    checks:
+                      description: The cadence and volume checks in drift, on a drift finding.
+                      type: array
+                      items: { $ref: '#/components/schemas/MovementCheck' }
+                    schemaChecks:
+                      description: The schema checks in drift, on a drift finding.
+                      type: array
+                      items: { $ref: '#/components/schemas/SchemaCheck' }
+                    attributeChecks:
+                      description: The attribute checks out of scope, on an out_of_scope_attributes finding.
+                      type: array
+                      items: { $ref: '#/components/schemas/AttributeCheck' }
                     evidenceReceipts:
                       type: array
                       items: { type: string, format: uuid }

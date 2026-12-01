@@ -1,0 +1,457 @@
+{
+  "version": 1,
+  "id": "schema-drift",
+  "schemaVersions": {
+    "openLineage": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
+    "glineageFacets": "https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json"
+  },
+  "settings": {
+    "ruleVersion": "phase2-draft-1",
+    "defaultEnvironment": "production",
+    "heartbeatSeconds": 86400,
+    "defaultLookbackSeconds": 604800,
+    "cadenceTolerance": 0.2,
+    "lowCoverageThreshold": 0.8
+  },
+  "steps": [
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-1",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "store://crm",
+          "endpointType": "data_store",
+          "environment": "production",
+          "partyId": "crm-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 1,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-2",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "app://billing",
+          "endpointType": "application",
+          "environment": "production",
+          "partyId": "billing-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 2,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-3",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "dataset",
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.*",
+          "endpointId": "store://crm"
+        }
+      },
+      "expect": {
+        "checkpoint": 3,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-4",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "billing-airflow",
+          "name": "billing.load_customers",
+          "endpointId": "app://billing"
+        }
+      },
+      "expect": {
+        "checkpoint": 4,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-5",
+        "kind": "register_source",
+        "data": {
+          "sourceId": "airflow-fixture",
+          "environment": "production",
+          "jobScopes": [
+            {
+              "namespace": "billing-airflow",
+              "name": "*"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "checkpoint": 5,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:05:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-6",
+        "kind": "register_contract",
+        "data": {
+          "providerId": "store://crm",
+          "type": "ODCS",
+          "id": "crm-customer",
+          "version": "2.1.0",
+          "mediaType": "application/yaml",
+          "document": "# A fictional CRM customer contract for the GLineage conformance suite.\n# YAML 1.2 rules apply: `tenant: NO` stays text, the unquoted creation time stays text,\n# and the unquoted version 2.1.0 is text because it is not a number.\napiVersion: v3.2.0\nkind: DataContract\nid: crm-customer\nversion: 2.1.0\nstatus: active\nname: CRM customer data\ntenant: NO\ndomain: crm\ncontractCreatedTs: 2026-11-01T09:00:00Z\nservers:\n  - server: production\n    type: postgres\n    host: crm-db\n    port: 5432\n    database: crm\n    schema: public\n  - server: staging\n    type: postgres\n    host: ${STAGING_DB_HOST}\n    port: 5432\n    database: crm\n    schema: public\n  - server: warehouse\n    type: bigquery\n    project: acme-analytics\n    dataset: crm_raw\n  - server: lake\n    type: s3\n    location: s3://acme-lake/crm/\nschema:\n  - name: customers\n    physicalName: customer\n    physicalType: table\n    description: One row for each customer.\n    properties:\n      - name: customerId\n        physicalName: customer_id\n        logicalType: integer\n        physicalType: bigint\n        required: true\n        classification: internal\n      - name: email\n        logicalType: string\n        physicalType: text\n        required: true\n        classification: restricted\n      - name: address\n        logicalType: object\n        properties:\n          - name: city\n            logicalType: string\n          - name: postcode\n            logicalType: string\n            classification: restricted\n      - name: tags\n        logicalType: array\n        items:\n          logicalType: string\n      - name: orders\n        logicalType: array\n        items:\n          logicalType: object\n          properties:\n            - name: order_id\n              logicalType: string\n              required: true\n            - name: total\n              logicalType: number\n  - name: invoices\n    physicalType: table\n    properties:\n      - name: invoice_id\n        logicalType: string\n        required: true\n      - name: customer_id\n        logicalType: integer\n        required: true\n        classification: internal\n"
+        }
+      },
+      "expect": {
+        "checkpoint": 6,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:10:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-7",
+        "kind": "propose_agreement",
+        "data": {
+          "agreementId": "crm-billing",
+          "revisionId": "v1",
+          "providerId": "store://crm",
+          "consumerId": "app://billing",
+          "purpose": "invoicing",
+          "selectors": [
+            {
+              "namespace": "postgres://crm-db:5432",
+              "name": "crm.public.customer"
+            }
+          ],
+          "validFrom": "2026-11-23T10:00:00Z",
+          "contractRefs": [
+            {
+              "type": "ODCS",
+              "id": "crm-customer",
+              "version": "2.1.0"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "checkpoint": 7,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:10:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "schema-drift-8",
+        "kind": "activate_agreement",
+        "data": {
+          "agreementId": "crm-billing",
+          "revisionId": "v1",
+          "effectiveAt": "2026-11-23T10:10:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 8,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:00:00Z",
+      "actor": "producer",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "6f1d1f0e-5a51-4c39-9d36-6a0c9a3e8b01"
+        },
+        "job": {
+          "namespace": "billing-airflow",
+          "name": "billing.load_customers"
+        },
+        "eventType": "START",
+        "eventTime": "2026-11-23T11:00:00Z",
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer",
+            "facets": {
+              "schema": {
+                "_producer": "https://github.com/arrufus/glineage/conformance",
+                "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+                "fields": [
+                  {
+                    "name": "customer_id",
+                    "type": "VARCHAR"
+                  },
+                  {
+                    "name": "address",
+                    "type": "struct",
+                    "fields": [
+                      {
+                        "name": "city",
+                        "type": "string"
+                      },
+                      {
+                        "name": "postcode",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "tags",
+                    "type": "array",
+                    "fields": [
+                      {
+                        "name": "_element",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "orders",
+                    "type": "array",
+                    "fields": [
+                      {
+                        "name": "_element",
+                        "type": "struct",
+                        "fields": [
+                          {
+                            "name": "order_id",
+                            "type": "string"
+                          },
+                          {
+                            "name": "total",
+                            "type": "double"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "name": "loyalty_tier",
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 9,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:05:00Z",
+      "actor": "producer",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "6f1d1f0e-5a51-4c39-9d36-6a0c9a3e8b01"
+        },
+        "job": {
+          "namespace": "billing-airflow",
+          "name": "billing.load_customers"
+        },
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T11:05:00Z",
+        "inputs": [],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 10,
+        "status": 201
+      }
+    },
+    {
+      "op": "preview",
+      "at": "2026-11-23T12:00:00Z",
+      "actor": "reader",
+      "payload": {
+        "reportEnd": "2026-11-23T12:00:00Z",
+        "minCheckpoint": 10,
+        "environment": "production"
+      },
+      "expect": {
+        "checkpoint": 10,
+        "status": 200,
+        "report": {
+          "T": "2026-11-23T12:00:00Z",
+          "K": 10,
+          "observationCount": 1,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "app://billing",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "drift"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 2,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 2
+            },
+            "edges": {
+              "total": 1,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T12:30:00Z",
+      "actor": "producer",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "6f1d1f0e-5a51-4c39-9d36-6a0c9a3e8b02"
+        },
+        "job": {
+          "namespace": "billing-airflow",
+          "name": "billing.load_customers"
+        },
+        "eventType": "START",
+        "eventTime": "2026-11-23T12:30:00Z",
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 11,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T12:35:00Z",
+      "actor": "producer",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "6f1d1f0e-5a51-4c39-9d36-6a0c9a3e8b02"
+        },
+        "job": {
+          "namespace": "billing-airflow",
+          "name": "billing.load_customers"
+        },
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T12:35:00Z",
+        "inputs": [],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 12,
+        "status": 201
+      }
+    },
+    {
+      "op": "preview",
+      "at": "2026-11-23T13:00:00Z",
+      "actor": "reader",
+      "payload": {
+        "reportEnd": "2026-11-23T13:00:00Z",
+        "minCheckpoint": 12,
+        "environment": "production",
+        "lookbackSeconds": 3600
+      },
+      "expect": {
+        "checkpoint": 12,
+        "status": 200,
+        "report": {
+          "T": "2026-11-23T13:00:00Z",
+          "K": 12,
+          "observationCount": 1,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "app://billing",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "governed_flow"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 2,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 2
+            },
+            "edges": {
+              "total": 1,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 1
+            }
+          }
+        }
+      }
+    }
+  ]
+}

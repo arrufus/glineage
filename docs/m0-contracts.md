@@ -43,6 +43,8 @@ Each case names its schema versions, rule settings and an ordered sequence of ac
 
 - [Plain Airflow case](../conformance/plain-airflow.case.json) uses two authentic provider events. The input appears on `START` and the same run completes without repeating the dataset.
 - [Checkpoint completeness case](../conformance/checkpoint-completeness.case.json) holds the report end at 12:00 UTC. A complete interval through 11:00 produces dormancy. A known gap at a later ledger checkpoint changes the expected result to unverified even with a fresh heartbeat.
+- [Schema drift case](../conformance/schema-drift.case.json) (AC-17, from M8) registers the [ODCS customer contract](../conformance/contracts/odcs/customer-contract.odcs.yaml) and an agreement that cites it. A run whose schema drops `email`, retypes `customer_id` and adds `loyalty_tier` produces drift. The same read without a schema stays governed, and its schema check is unknown.
+- [Out-of-scope attributes case](../conformance/out-of-scope-attributes.case.json) (AC-18, from M8) permits `customer_id` and `address`. A run whose column lineage reads `customer_id`, `address.city` and `email` produces out-of-scope attributes, ranked above the drift its retyped `customer_id` also causes. The same read without column lineage stays governed, and its attribute check is unknown.
 - [Facet examples](../conformance/facet-examples.json) exercise valid and invalid forms at each of the six supported facet definitions.
 
 ## Reproduce the live checks

@@ -1,6 +1,6 @@
 # M8 · Schema drift and out-of-scope attributes · Plan
 
-**Status** In progress. Steps 1 to 5 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 6 of 7 are done · 1 December 2026
 
 M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
 
@@ -208,7 +208,17 @@ Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are don
     - The finding's evidence adds the receipts that show each attribute outside the list: its lineage receipts, or the schema receipt.
 - **Step 5 is done.** Reports use rule version `phase2-draft-1`, set by `RULE_VERSION` in [reconciliation.py](../src/glineage/reconciliation.py). A report issued under `mvp-draft-4` on an M7 database reads the same after the upgrade, its finding histories are unchanged, and reissuing it starts a new series at the same checkpoint. Issued contract findings and their histories survive raw reduction and a rebuild.
 - **Found in the build of step 5.** Rows for agreements without contract terms are identical under both versions. Two parts of a report embed whole observation documents, though: a row's `inferredObservations` and the report's `inferredCandidates`. From M8 those documents also carry `columnEvidence` and `schemaReceiptId` where the evidence has them. That comes from step 1's projection, not from the rules, and reports issued before the upgrade keep their documents as issued.
-- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10, [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules, [test_m8_attribute_checks.py](../tests/test_m8_attribute_checks.py) has 13 and [test_m8_rule_version.py](../tests/test_m8_rule_version.py) has 2. All 550 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
+- **Step 6 is done.**
+    - **OpenAPI.** [openapi.yaml](../contracts/openapi.yaml) adds `out_of_scope_attributes` to `FindingCode`, and new components `ColumnEvidence`, `SchemaCheck`, `AttributeCheck`, `ContractVersion`, `AttributePath` and `SourceRegistration`. Observations gain `columnEvidence`, report rows gain `schemaChecks` and `attributeChecks`, and finding details name their checks. Every addition is optional.
+    - **CLI.** `report preview` and `report show` print a line under a row for each schema or attribute check that isn't clean, and `--finding out_of_scope_attributes` filters as for other codes.
+    - **Conformance.** [schema-drift.case.json](../conformance/schema-drift.case.json) and [out-of-scope-attributes.case.json](../conformance/out-of-scope-attributes.case.json) register the ODCS customer contract and run through HTTP in [test_m8_conformance.py](../tests/test_m8_conformance.py).
+- **Choices made in the build of step 6.**
+    - The cases keep case format 1, because the M6 publication policy pins that schema's digest and a published identity never changes. Format 1 can state a row's primary finding but not its checks, so the runner asserts the checks as well. A second preview in each case uses a one-hour lookback to show the read without evidence on its own: the flow stays governed, and the runner asserts its check is unknown.
+    - The cases carry the contract document inline in the registration command, as the API receives it. The runner asserts it equals the conformance contract file.
+    - `register_source` had no OpenAPI schema for its data. `SourceRegistration` now documents every field, and a test keeps it equal to the command model.
+    - The CLI line for a conforming schema check appears only when the schema adds attributes. Attributes without a type to compare don't make a line.
+    - Tests validate real check, report and observation documents against the components, and check that each component declares every field the code writes. Another test keeps `FindingCode`'s order equal to the precedence reports use.
+- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10, [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules, [test_m8_attribute_checks.py](../tests/test_m8_attribute_checks.py) has 13, [test_m8_rule_version.py](../tests/test_m8_rule_version.py) has 2 and [test_m8_conformance.py](../tests/test_m8_conformance.py) has 2. Step 6 also adds 3 CLI tests and 2 contract tests, and the static case test checks both new cases. All 559 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
 
 ## Acceptance
 

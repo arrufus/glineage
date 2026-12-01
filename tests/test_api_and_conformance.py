@@ -168,3 +168,41 @@ def test_case_schema_requires_one_event_source_and_report_expectation():
     assert not CASE_VALIDATOR.is_valid(double_source)
     del case["steps"][-1]["expect"]["report"]
     assert not CASE_VALIDATOR.is_valid(case)
+
+
+def test_openapi_codes_match_the_rules_that_produce_them(openapi_contract):
+    from typing import get_args
+
+    from glineage import attribute_checks, contract_join, schema_checks
+    from glineage.api import Finding
+    from glineage.models import SourceCommand
+    from glineage.reconciliation import FINDING_ORDER
+
+    schemas = openapi_contract["components"]["schemas"]
+    # FindingCode lists the codes in precedence order, as reports rank them.
+    assert tuple(schemas["FindingCode"]["enum"]) == FINDING_ORDER == get_args(Finding)
+    schema_check = schemas["SchemaCheck"]["properties"]
+    assert set(schema_check["reasonCode"]["enum"]) == {
+        contract_join.CONTRACT_NOT_REGISTERED, contract_join.DATASET_NOT_JOINED, contract_join.JOIN_AMBIGUOUS,
+        contract_join.CONTRACT_DIGEST_MISMATCH, schema_checks.NO_SCHEMA_EVIDENCE,
+    }
+    assert set(schema_check["presenceUnchecked"]["items"]["properties"]["reason"]["enum"]) == {
+        schema_checks.FIELDS_NOT_LISTED, schema_checks.FIELDS_TRUNCATED, schema_checks.SCHEMA_SHOWS_COLUMNS_READ,
+    }
+    attribute_check = schemas["AttributeCheck"]["properties"]
+    assert set(attribute_check["reasonCode"]["enum"]) == {
+        attribute_checks.NO_COLUMN_EVIDENCE, attribute_checks.LINEAGE_OMITS_DATASET, attribute_checks.LINEAGE_INCOMPLETE,
+    }
+    assert set(attribute_check["basis"]["enum"]) == {attribute_checks.COLUMN_LINEAGE, attribute_checks.INPUT_SCHEMA}
+    assert set(schemas["SourceRegistration"]["properties"]) == set(SourceCommand.model_fields)
+
+
+def test_source_registration_contract_accepts_the_columns_read_flag(openapi_contract):
+    validator = _component_validator(openapi_contract, "RegistryCommand")
+    command = {"version": 1, "commandId": "source", "kind": "register_source"}
+    data = {"sourceId": "airflow-fixture", "environment": "production",
+            "jobScopes": [{"namespace": "glineage-m0-airflow", "name": "*"}]}
+    validator.validate({**command, "data": data})
+    validator.validate({**command, "data": {**data, "inputSchemaShowsColumnsRead": True}})
+    assert not validator.is_valid({**command, "data": {**data, "inputSchemaShowsColumnsRead": "yes"}})
+    assert not validator.is_valid({**command, "data": {**data, "inputSchemasShowColumnsRead": True}})
