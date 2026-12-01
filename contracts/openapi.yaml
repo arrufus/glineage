@@ -252,6 +252,103 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/session:
+    get:
+      operationId: readSession
+      description: >-
+        The signed-in principal and its grants, so an interface can show only what they allow. Any signed-in principal
+        may read its own. Every other request is still authorized on its own.
+      responses:
+        '200':
+          description: The principal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/agreements:
+    get:
+      operationId: listAgreements
+      x-permission: graph:read
+      description: >-
+        Agreements in ID order, each with the revision that decides its status at a time: the one active then, or else
+        the one proposed last. Endpoints follow aliases, as reports show them.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { in: query, name: at, description: The time for each status. Defaults to now., schema: { type: string, format: date-time } }
+        - { in: query, name: providerId, schema: { type: string, minLength: 1 } }
+        - { in: query, name: consumerId, schema: { type: string, minLength: 1 } }
+        - in: query
+          name: status
+          schema: { enum: [proposed, scheduled, active, suspended, terminated, expired, superseded] }
+        - in: query
+          name: cursor
+          description: Continuation after the last item of the previous page with the same filters.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Agreements with the materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - required: [at]
+                    properties:
+                      at: { type: string, format: date-time }
+                      items:
+                        items:
+                          type: object
+                          required: [agreementId, providerId, consumerId, status, revisions, revision]
+                          properties:
+                            agreementId: { type: string }
+                            providerId: { type: string }
+                            consumerId: { type: string }
+                            status: { enum: [proposed, scheduled, active, suspended, terminated, expired, superseded] }
+                            revisions: { type: integer, minimum: 1, description: How many revisions the agreement has. }
+                            revision: { $ref: '#/components/schemas/AgreementRevision' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/neighbourhood:
+    get:
+      operationId: readNeighbourhood
+      x-permission: graph:read
+      description: >-
+        One endpoint and the confirmed edges into and out of it, in edge order, for the graph's neighbourhood view. The
+        endpoint follows aliases.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { in: query, name: endpointId, required: true, schema: { type: string, minLength: 1 } }
+        - in: query
+          name: cursor
+          description: Continuation after the last edge of the previous page for the same endpoint.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: The endpoint and its edges, with the materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checkpoint, endpoint, edges]
+                properties:
+                  checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+                  endpoint: { $ref: '#/components/schemas/Endpoint' }
+                  edges:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/Edge' }
+                        - required: [direction]
+                          properties:
+                            direction: { enum: [incoming, outgoing] }
+                  cursor: { type: string }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /api/v1/agreements/{agreementId}:
     get:
       operationId: readAgreementHistory
@@ -437,6 +534,33 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
   /api/v1/reports:
+    get:
+      operationId: listIssuedReports
+      x-permission: graph:read
+      description: Issued reports, newest issued first, each with the finding counts of its stored document.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { in: query, name: environment, schema: { type: string, minLength: 1 } }
+        - { in: query, name: reportEnd, description: Only reports with this report end., schema: { type: string, format: date-time } }
+        - in: query
+          name: cursor
+          description: Continuation after the last item of the previous page with the same filters.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Issued reports with the materialized checkpoint.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Page' }
+                  - properties:
+                      items:
+                        items: { $ref: '#/components/schemas/IssuedReportSummary' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
     post:
       operationId: issueReport
       x-permission: report:issue
@@ -1282,6 +1406,52 @@ components:
                     physicalType: { type: string, minLength: 1 }
                     required: { type: boolean }
                     classification: { type: string, minLength: 1 }
+    Session:
+      type: object
+      required: [subject, permissions, partyIds, developmentSignIn]
+      properties:
+        subject: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
+        partyIds:
+          type: array
+          items: { type: string }
+        sourceId: { type: string }
+        developmentSignIn:
+          type: boolean
+          description: Whether the service runs with local development tokens.
+    FindingCounts:
+      description: >-
+        How many rows and agreement-level results list each finding code, and how many have it as their primary.
+        Computed when a report is served, never stored, and for the whole report whatever finding filter applies.
+      type: object
+      required: [rows, agreementResults, withoutFinding, byCode, byPrimary]
+      properties:
+        rows: { type: integer, minimum: 0 }
+        agreementResults: { type: integer, minimum: 0 }
+        withoutFinding: { type: integer, minimum: 0 }
+        byCode:
+          type: object
+          propertyNames: { $ref: '#/components/schemas/FindingCode' }
+          additionalProperties: { type: integer, minimum: 0 }
+        byPrimary:
+          type: object
+          propertyNames: { $ref: '#/components/schemas/FindingCode' }
+          additionalProperties: { type: integer, minimum: 0 }
+    IssuedReportSummary:
+      type: object
+      required: [reportId, reportEnd, environment, request, ruleVersion, checkpoint, issuedAt, issuedBy, findingCounts]
+      properties:
+        reportId: { type: string, format: uuid }
+        reportEnd: { type: string, format: date-time }
+        environment: { type: string }
+        request: { $ref: '#/components/schemas/ReportRequest' }
+        ruleVersion: { type: string }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        issuedAt: { type: string, format: date-time }
+        issuedBy: { type: string, description: The principal that issued the report. }
+        findingCounts: { $ref: '#/components/schemas/FindingCounts' }
     Page:
       type: object
       required: [checkpoint, items]
@@ -1650,6 +1820,7 @@ components:
         reportEnd: { type: string, format: date-time }
         checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
         ruleVersion: { type: string }
+        findingCounts: { $ref: '#/components/schemas/FindingCounts' }
         classificationScale: { $ref: '#/components/schemas/ClassificationScaleRecord' }
         offListLabels:
           description: >-

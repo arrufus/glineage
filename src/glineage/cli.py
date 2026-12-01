@@ -75,6 +75,39 @@ def _contract_query(args, path):
     return "GET", path + ("?" + urlencode(params) if params else ""), None
 
 
+def _query(path, **params):
+    present = {key: value for key, value in params.items() if value is not None}
+    return "GET", path + ("?" + urlencode(present) if present else ""), None
+
+
+def _show_list(result):
+    """Print a report, agreement or neighbourhood listing, or return False for anything else."""
+    items = result.get("items") if isinstance(result, dict) else None
+    if isinstance(result, dict) and "endpoint" in result and "edges" in result:
+        endpoint = result["endpoint"]
+        print(f"{endpoint['endpointId']} ({endpoint['environment']}) at checkpoint {result['checkpoint']}")
+        for edge in result["edges"]:
+            other, arrow = (edge["consumerId"], "→") if edge["direction"] == "outgoing" else (edge["providerId"], "←")
+            print(f"  {arrow} {other}  {edge['dataset']['namespace']} / {edge['dataset']['name']}")
+    elif isinstance(items, list) and items and all("reportId" in item and "findingCounts" in item for item in items):
+        print(f"Issued reports at checkpoint {result['checkpoint']}")
+        for item in items:
+            counts = item["findingCounts"]
+            primary = ", ".join(f"{count} {code}" for code, count in counts["byPrimary"].items() if count)
+            print(f"{item['reportId']}  {item['environment']} through {item['reportEnd']}  {item['ruleVersion']}  "
+                  f"issued {item['issuedAt']} by {item['issuedBy']}  {primary or 'no findings'}")
+    elif isinstance(items, list) and items and all("agreementId" in item and "status" in item for item in items):
+        print(f"Agreements at {result['at']} (checkpoint {result['checkpoint']})")
+        for item in items:
+            print(f"{item['agreementId']}  {item['providerId']} → {item['consumerId']}  {item['status']}  "
+                  f"revision {item['revision']['revisionId']} of {item['revisions']}")
+    else:
+        return False
+    if isinstance(result, dict) and "cursor" in result:
+        print(f"More with --cursor {result['cursor']}")
+    return True
+
+
 def _classification_query(args):
     params = {"providerId": args.provider, "namespace": args.namespace, "name": args.name}
     if args.min_checkpoint is not None:
@@ -230,6 +263,9 @@ def _parser():
     coverage = groups.add_parser("coverage").add_subparsers(dest="action", required=True)
     contract = groups.add_parser("contract").add_subparsers(dest="action", required=True)
     classification = groups.add_parser("classification").add_subparsers(dest="action", required=True)
+    session = groups.add_parser("session").add_subparsers(dest="action", required=True)
+    session.add_parser("show", help="Show the signed-in principal and its grants").set_defaults(
+        prepare=lambda args: ("GET", "/api/v1/session", None))
     scale = classification.add_parser("scale", help="Set the classification list").add_subparsers(dest="scale_action",
                                                                                                   required=True)
 
@@ -293,6 +329,30 @@ def _parser():
     reduce_raw.set_defaults(
         prepare=lambda args: ("POST", f"{_OPERATOR}/evidence/reduce-raw?" + urlencode({"before": args.before}), None)
     )
+
+    neighbourhood = graph.add_parser("neighbourhood", help="Show one endpoint and the confirmed edges into and out of it")
+    neighbourhood.add_argument("endpoint")
+    neighbourhood.add_argument("--min-checkpoint", type=int)
+    neighbourhood.add_argument("--cursor")
+    neighbourhood.set_defaults(prepare=lambda args: _query("/api/v1/neighbourhood", endpointId=args.endpoint,
+                                                           minCheckpoint=args.min_checkpoint, cursor=args.cursor))
+    reports = report.add_parser("list", help="List issued reports, newest first")
+    reports.add_argument("--environment")
+    reports.add_argument("--at", help="Only reports with this RFC 3339 report end")
+    reports.add_argument("--min-checkpoint", type=int)
+    reports.add_argument("--cursor")
+    reports.set_defaults(prepare=lambda args: _query(_REPORTS, environment=args.environment, reportEnd=args.at,
+                                                     minCheckpoint=args.min_checkpoint, cursor=args.cursor))
+    agreements = agreement.add_parser("list", help="List agreements with their status at a time")
+    agreements.add_argument("--at", help="RFC 3339 time for each agreement's status. Defaults to now.")
+    agreements.add_argument("--provider")
+    agreements.add_argument("--consumer")
+    agreements.add_argument("--status")
+    agreements.add_argument("--min-checkpoint", type=int)
+    agreements.add_argument("--cursor")
+    agreements.set_defaults(prepare=lambda args: _query(
+        "/api/v1/agreements", at=args.at, providerId=args.provider, consumerId=args.consumer, status=args.status,
+        minCheckpoint=args.min_checkpoint, cursor=args.cursor))
 
     for action in ("endpoints", "edges", "observations", "diagnostics"):
         command = graph.add_parser(action)
@@ -423,6 +483,13 @@ def _attribute_line(check):
 
 
 def _show(result):
+    if _show_list(result):
+        return
+    if isinstance(result, dict) and "subject" in result and "permissions" in result:
+        print(f"Signed in as {result['subject']}: {', '.join(result['permissions']) or 'no grants'}")
+        if result["partyIds"]:
+            print(f"  Acts for {', '.join(result['partyIds'])}")
+        return
     if isinstance(result, dict) and "consumers" in result and "changes" in result:
         _show_adoption(result)
         return

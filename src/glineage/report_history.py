@@ -7,7 +7,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from .models import ServiceError, stable_key
-from .reconciliation import evaluate, filter_findings, report_slice
+from .reconciliation import evaluate, filter_findings, finding_counts, report_slice
 
 
 def _canonical(document):
@@ -115,7 +115,7 @@ def read_report(store, report_id, finding):
         row = connection.execute("SELECT data FROM issued_report WHERE id = %s", (report_id,)).fetchone()
     if row is None:
         raise ServiceError(404, "report_not_found", "Issued report was not found")
-    return filter_findings(row["data"], finding)
+    return {**filter_findings(row["data"], finding), "findingCounts": finding_counts(row["data"])}
 
 
 def finding_history(store, finding_id):

@@ -500,6 +500,21 @@ def evaluate(store, scope):
     }
 
 
+def finding_counts(report):
+    """How many rows and agreement-level results list each finding code, and how many have it as their primary.
+
+    Computed when a report is served, never stored, so reports issued before counts existed have them too. Counts
+    describe the whole report, whatever finding filter a request applies.
+    """
+    results = [*report["rows"], *report.get("agreementFindings", [])]
+    return {
+        "rows": len(report["rows"]), "agreementResults": len(results) - len(report["rows"]),
+        "withoutFinding": sum(item["primary"] is None for item in results),
+        "byCode": {code: sum(code in item["findings"] for item in results) for code in FINDING_ORDER},
+        "byPrimary": {code: sum(item["primary"] == code for item in results) for code in FINDING_ORDER},
+    }
+
+
 def filter_findings(report, finding):
     if finding is None:
         return report
@@ -510,4 +525,5 @@ def filter_findings(report, finding):
 
 
 def preview(store, request, default_environment, finding):
-    return filter_findings(evaluate(store, report_slice(store, request, default_environment)), finding)
+    report = evaluate(store, report_slice(store, request, default_environment))
+    return {**filter_findings(report, finding), "findingCounts": finding_counts(report)}

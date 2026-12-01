@@ -31,8 +31,8 @@ from .models import (
 from .operations import ready, status
 from .projection import Projector, ProjectorHealth, rebuild_projection, verify_projection_settings
 from .query import (
-    ProjectionPending, graph_page, list_contracts, read_agreement, read_classification, read_contract_document, read_diagnostic,
-    read_evidence,
+    ProjectionPending, graph_page, list_agreements, list_contracts, list_reports, read_agreement, read_classification,
+    read_contract_document, read_diagnostic, read_evidence, read_neighbourhood,
 )
 from .reconciliation import preview
 from .report_history import finding_history, issue_report, read_report
@@ -49,6 +49,9 @@ _QUERY_MINIMUM = Annotated[int | None, Query(alias="minCheckpoint", ge=0, le=MAX
 _ENVIRONMENT = Annotated[Identifier | None, Query()]
 _PROVIDER = Annotated[Identifier, Query(alias="providerId")]
 _DATASET_NAMESPACE = Annotated[str, Query(alias="namespace", max_length=2048)]
+_CURSOR = Annotated[str | None, Query(min_length=1, max_length=512)]
+_TIME = Annotated[str | None, Query(max_length=64)]
+AgreementStatus = Literal["proposed", "scheduled", "active", "suspended", "terminated", "expired", "superseded"]
 _DATASET_NAME = Annotated[str, Query(alias="name", min_length=1, max_length=2048)]
 _TYPE = Annotated[Identifier, Query(alias="type")]
 _ID = Annotated[Identifier, Query(alias="id")]
@@ -320,6 +323,37 @@ def create_app(
         actor_for(request, "graph:read")
         filters = {"providerId": provider_id, "type": contract_type, "id": contract_id, "version": version}
         return list_contracts(store, filters, minimum, cursor)
+
+    @app.get("/api/v1/session")
+    def session(request: Request):
+        # Any signed-in principal may learn its own grants, so the interface can show what they allow.
+        actor = auth.authenticate(request.headers.get("authorization"))
+        result = {"subject": actor.subject, "permissions": sorted(actor.permissions), "partyIds": sorted(actor.party_ids),
+                  "developmentSignIn": auth.mode == "development"}
+        if actor.source_id is not None:
+            result["sourceId"] = actor.source_id
+        return result
+
+    @app.get("/api/v1/reports")
+    def reports(request: Request, environment: _ENVIRONMENT = None,
+                report_end: Annotated[str | None, Query(alias="reportEnd", max_length=64)] = None,
+                minimum: _QUERY_MINIMUM = None, cursor: _CURSOR = None):
+        actor_for(request, "graph:read")
+        return list_reports(store, environment, report_end, minimum, cursor)
+
+    @app.get("/api/v1/agreements")
+    def agreements(request: Request, at: _TIME = None,
+                   provider_id: Annotated[Identifier | None, Query(alias="providerId")] = None,
+                   consumer_id: Annotated[Identifier | None, Query(alias="consumerId")] = None,
+                   status: AgreementStatus | None = None, minimum: _QUERY_MINIMUM = None, cursor: _CURSOR = None):
+        actor_for(request, "graph:read")
+        return list_agreements(store, at, provider_id, consumer_id, status, minimum, cursor)
+
+    @app.get("/api/v1/neighbourhood")
+    def neighbourhood(request: Request, endpoint_id: Annotated[Identifier, Query(alias="endpointId")],
+                      minimum: _QUERY_MINIMUM = None, cursor: _CURSOR = None):
+        actor_for(request, "graph:read")
+        return read_neighbourhood(store, endpoint_id, minimum, cursor)
 
     @app.get("/api/v1/contracts/adoption")
     def adoption(request: Request, provider_id: _PROVIDER, contract_type: _TYPE, contract_id: _ID,

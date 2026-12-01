@@ -183,4 +183,7 @@ def test_m2_upgrade_replays_preexisting_stream_receipts_and_preserves_issued_rep
     observed, = view["items"]
     assert observed["receipts"] == [original["receiptId"]]
     assert json.loads(read_evidence(store, original["receiptId"]))["admission"] == admission
-    assert read_report(store, report_id, None) == report
+    # A read adds finding counts, computed from the stored document, to reports issued before they existed.
+    served = read_report(store, report_id, None)
+    assert {key: value for key, value in served.items() if key != "findingCounts"} == report
+    assert (served["findingCounts"]["rows"], served["findingCounts"]["agreementResults"]) == (0, 0)

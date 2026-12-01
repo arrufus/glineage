@@ -1,6 +1,6 @@
 # M10 · Browser interface · Plan
 
-**Status** Planned. Every decision is made and the build has not started · 1 December 2026
+**Status** In progress. Step 1 of 7 is done · 1 December 2026
 
 M10 gives stakeholders a browser interface to GLineage. A steward signs in, opens a report, follows a finding to its evidence and history, and sees the graph coloured by finding. The interface reads and explains reconciliation, and it never computes a finding of its own: every screen shows documents the API returns, which are the documents the CLI prints. Registry writes stay in the CLI and API, where CI files keep them repeatable. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m10--browser-interface) defines the milestone, and its exit is:
 
@@ -54,7 +54,7 @@ Every new read takes `minCheckpoint`, reads one consistent checkpoint as the exi
 | `GET /api/v1/session` | The signed-in principal's subject, grants, parties and source, and whether development sign-in is on | Any signed-in principal |
 | `GET /api/v1/reports` | Issued reports, newest first, filtered by environment and report end, with each one's finding counts | `graph:read` |
 | `GET /api/v1/agreements` | Agreements with their current revision and status at a time, filtered by provider, consumer and status | `graph:read` |
-| `GET /api/v1/endpoints/{id}` | One endpoint, with the edges in and out of it in an environment, as neighbours for the graph | `graph:read` |
+| `GET /api/v1/neighbourhood?endpointId=` | One endpoint, with the confirmed edges in and out of it, as neighbours for the graph | `graph:read` |
 
 A report read and preview gain `findingCounts`: the number of rows and agreement-level results for each finding code, and for each primary code. The API computes them from the report document when it serves it, and doesn't store them. Reports issued before M10 have them too, and the interface never counts for itself ([design choice 1](#design-choices)).
 
@@ -116,6 +116,23 @@ Each step ends with its tests passing against PostgreSQL 16.14.
 | 7 · End-to-end check and guide | `tools/check_m10.py`, a `docs/m10-browser-interface.md` guide, the README link, CI, and Phase 2 plan progress | `check_m10` runs the browser suites against the quickstart image. | `check_m10` and every earlier check pass, and CI is green. |
 
 Steps 1 and 2 can run in parallel. Step 3 needs both. Steps 4 and 5 follow step 3, and step 6 follows them.
+
+**Progress, 1 December 2026.**
+
+- **Step 1 is done.** The API serves four new reads, each with its OpenAPI and a CLI command:
+    - `GET /api/v1/session`, which is `glineage session show`
+    - `GET /api/v1/reports`, which is `glineage report list`
+    - `GET /api/v1/agreements`, which is `glineage agreement list`
+    - `GET /api/v1/neighbourhood`, which is `glineage graph neighbourhood`
+
+  Report reads, previews and the report list give `findingCounts`.
+- **Choices made in the build of step 1.**
+    - **The neighbourhood takes the endpoint as a query parameter**, not in the path as the plan first said. Endpoint IDs contain `://`, and proxies often merge or decode slashes in paths. It lists every confirmed edge into and out of the endpoint, whatever the other endpoint's environment, a page at a time.
+    - **Finding counts give every finding code, in precedence order, including zeros,** so their shape doesn't depend on the report. They count rows, agreement-level results and results without a finding. They are computed when a report is served and never stored, and they describe the whole report whatever finding filter a read applies. An M2 upgrade test now checks that a report stored before counts existed has them when read.
+    - **The report list is newest issued first,** by issuance time and then ID. Its filters match environment and report end exactly. Each item names the principal that issued it. Its counts come from the findings the database extracts, not whole documents.
+    - **An agreement's status comes from its deciding revision:** the one active at `at`, or else the one proposed last. Endpoints and the provider and consumer filters follow aliases, as reports do.
+    - **Any signed-in principal can read its own session.** The OpenAPI entry has no `x-permission`, because an M6 test allows only permission names there. `developmentSignIn` is true when the service runs with development tokens, which it allows only with `GLINEAGE_ENABLE_DEV_TOKENS=1`.
+- **Tests.** [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests. All 620 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
 
 ## Acceptance
 

@@ -3,6 +3,7 @@
 from base64 import b64decode, b64encode, urlsafe_b64encode
 import binascii
 from contextlib import contextmanager
+from datetime import timezone
 import json
 
 from .agreements import contract_key, load_revisions, project_revision
@@ -49,6 +50,10 @@ _KEYS = {
     "observations": (("o.event_second", "o.event_fraction", "o.edge_key", "o.run_key", "o.delivery_key", "o.strength"),
                      (int, str, str, str, str, str)),
     "contracts": (("provider_id", "contract_type", "contract_id", "contract_version"), (str, str, str, str)),
+    # Issued reports list newest first, so their cursor continues below its key.
+    "reports": (("r.issued_at", "r.id"), (str, str)),
+    "agreements": (("agreement_id",), (str,)),
+    "neighbourhood": (("o.edge_key",), (str,)),
 }
 
 
@@ -212,6 +217,116 @@ def read_contract_document(store, provider_id, contract_type, contract_id, versi
         raise ServiceError(404, "contract_not_found", "No document is registered for this contract version")
     return {**_contract_identity(row), "receipt": _receipt(row["receipt_id"], row["position"], row["received_at"]),
             "document": row["document"]}
+
+
+def list_reports(store, environment=None, report_end=None, minimum=None, after=None):
+    """Issued reports, newest issued first, each with the finding counts of its stored document."""
+    from .reconciliation import finding_counts
+
+    if report_end is not None:
+        try:
+            report_end = Instant.parse(report_end).isoformat()
+        except (ValueError, OverflowError, OSError) as error:
+            raise ServiceError(422, "invalid_report_window", "reportEnd must be an RFC 3339 time with an offset",
+                               path="/reportEnd") from error
+    scope = json.dumps([environment, report_end])
+    after_time, after_id = _after(after, "reports", scope) or (None, None)
+    with _snapshot(store, minimum) as (cursor, checkpoint):
+        rows = cursor.execute(
+            """SELECT r.id::text AS id, r.checkpoint, r.issued_at, r.issued_by, r.data -> 'request' AS request,
+                      r.data ->> 'reportEnd' AS report_end, r.data ->> 'ruleVersion' AS rule_version,
+                      jsonb_path_query_array(r.data, '$.rows[*].findings') AS row_findings,
+                      jsonb_path_query_array(r.data, '$.rows[*].primary') AS row_primary,
+                      jsonb_path_query_array(r.data, '$.agreementFindings[*].findings') AS agreement_findings,
+                      jsonb_path_query_array(r.data, '$.agreementFindings[*].primary') AS agreement_primary
+                 FROM issued_report r
+                WHERE (%s::text IS NULL OR r.data #>> '{request,environment}' = %s)
+                  AND (%s::text IS NULL OR r.data ->> 'reportEnd' = %s)
+                  AND (%s::timestamptz IS NULL OR (r.issued_at, r.id) < (%s::timestamptz, %s::uuid))
+                ORDER BY r.issued_at DESC, r.id DESC LIMIT %s""",
+            (environment, environment, report_end, report_end, after_time, after_time, after_id, _PAGE_SIZE + 1),
+        ).fetchall()
+    items = []
+    for row in rows[:_PAGE_SIZE]:
+        document = {"rows": [{"findings": findings, "primary": primary}
+                             for findings, primary in zip(row["row_findings"], row["row_primary"], strict=True)],
+                    "agreementFindings": [{"findings": findings, "primary": primary} for findings, primary
+                                          in zip(row["agreement_findings"], row["agreement_primary"], strict=True)]}
+        items.append({
+            "reportId": row["id"], "reportEnd": row["report_end"], "environment": row["request"]["environment"],
+            "request": row["request"], "ruleVersion": row["rule_version"], "checkpoint": row["checkpoint"],
+            "issuedAt": row["issued_at"].astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "issuedBy": row["issued_by"], "findingCounts": finding_counts(document),
+        })
+    result = {"checkpoint": checkpoint, "items": items}
+    if len(rows) > _PAGE_SIZE:
+        last = rows[_PAGE_SIZE - 1]
+        result["cursor"] = _cursor("reports", scope, [last["issued_at"].isoformat(), last["id"]])
+    return result
+
+
+def list_agreements(store, at=None, provider=None, consumer=None, status=None, minimum=None, after=None):
+    """Agreements in ID order, each with the revision that decides its status at `at`: the one active then, or else
+    the one proposed last. Endpoints follow aliases, as reports show them."""
+    try:
+        at = Instant.parse(at) if at is not None else Instant.parse(store.clock().isoformat())
+    except (ValueError, OverflowError, OSError) as error:
+        raise ServiceError(422, "invalid_time", "at must be an RFC 3339 time with an offset", path="/at") from error
+    scope = json.dumps([at.isoformat(), provider, consumer, status])
+    key = _after(after, "agreements", scope)
+    with _snapshot(store, minimum) as (cursor, checkpoint):
+        aliases = load_aliases(cursor, checkpoint)
+        revisions = [project_revision(revision, aliases) for revision in load_revisions(cursor, checkpoint)]
+    provider = canonical(provider, aliases) if provider else None
+    consumer = canonical(consumer, aliases) if consumer else None
+    by_agreement = {}
+    for revision in revisions:
+        by_agreement.setdefault(revision.identity[0], []).append(revision)
+    items = []
+    for agreement_id in sorted(by_agreement):
+        if key is not None and agreement_id <= key[0]:
+            continue
+        group = by_agreement[agreement_id]
+        deciding = next((revision for revision in group if revision.active(at)), None) or max(
+            group, key=lambda revision: revision.data["proposal"]["checkpoint"])
+        document = deciding.as_of(at)
+        endpoints = deciding.endpoints
+        if (provider and endpoints[0] != provider) or (consumer and endpoints[1] != consumer) or (
+                status and document["status"] != status):
+            continue
+        items.append({"agreementId": agreement_id, "providerId": endpoints[0], "consumerId": endpoints[1],
+                      "status": document["status"], "revisions": len(group), "revision": document})
+    result = {"checkpoint": checkpoint, "at": at.isoformat(), "items": items[:_PAGE_SIZE]}
+    if len(items) > _PAGE_SIZE:
+        result["cursor"] = _cursor("agreements", scope, [items[_PAGE_SIZE - 1]["agreementId"]])
+    return result
+
+
+def read_neighbourhood(store, endpoint_id, minimum=None, after=None):
+    """One endpoint and the confirmed edges into and out of it, in edge order. The endpoint follows aliases."""
+    with _snapshot(store, minimum) as (cursor, checkpoint):
+        identity = canonical(endpoint_id, load_aliases(cursor, checkpoint))
+        key = _after(after, "neighbourhood", identity)
+        endpoint = cursor.execute("SELECT data FROM graph_endpoint WHERE endpoint_id = %s", (identity,)).fetchone()
+        if endpoint is None:
+            raise ServiceError(404, "endpoint_not_found", "The endpoint has no record in the graph at this checkpoint")
+        condition, values = _continuation("neighbourhood", ("o.edge_key",), key)
+        rows = cursor.execute(
+            """SELECT DISTINCT o.edge_key, o.provider_id, o.consumer_id, o.dataset_namespace, o.dataset_name,
+                      p.environment AS provider_environment, c.environment AS consumer_environment
+                 FROM graph_observation o
+                 JOIN graph_endpoint p ON p.endpoint_id = o.provider_id
+                 JOIN graph_endpoint c ON c.endpoint_id = o.consumer_id
+                WHERE o.strength = 'confirmed' AND (o.provider_id = %s OR o.consumer_id = %s)""" + condition
+            + " ORDER BY o.edge_key LIMIT %s",
+            (identity, identity, *values, _PAGE_SIZE + 1),
+        ).fetchall()
+    edges = [{"direction": "outgoing" if row["provider_id"] == identity else "incoming", **_edge(row)}
+             for row in rows[:_PAGE_SIZE]]
+    result = {"checkpoint": checkpoint, "endpoint": endpoint["data"], "edges": edges}
+    if len(rows) > _PAGE_SIZE:
+        result["cursor"] = _cursor("neighbourhood", identity, [rows[_PAGE_SIZE - 1]["edge_key"]])
+    return result
 
 
 def read_agreement(store, agreement_id, minimum):
