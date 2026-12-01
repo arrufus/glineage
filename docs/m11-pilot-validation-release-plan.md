@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** Planned. The product owner's decisions are made, and the pilot owner's are open. Steps 1 to 4 can start · 1 December 2026
+**Status** In progress. Steps 2 and 3 are done, and step 4 is done except publishing the candidate. Step 1 has fixed what needed no redesign, and its transit redesign awaits confirmation. The pilot owner's decisions are open · 1 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -138,6 +138,74 @@ Before the repository becomes public, its history is scanned for secrets. After 
 | 7 · Release `0.2.0` | The final tag, publishing, the install docs, and the Phase 2 plan | The published artifacts verified from a clean machine | `0.2.0` is published under the canonical schema host. | After step 6, with the maintainer named |
 
 Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes go into the candidate and its timings into the upgrade guide.
+
+**Progress, 1 December 2026.**
+
+- **Step 1 is in progress.** It has measured the cause and fixed what needed no redesign. The rest needs a redesign of transit scoping, which this note proposes for confirmation, as the [risks](#risks) say.
+    - **A long-ledger generator.** [long_ledger.py](../tools/long_ledger.py) builds a ledger at the pilot profile's rates, hour by hour, with a tenth of the peak hour each hour by default. It ingests in process with the service's clock following the events. Then it times live projection catching up, in the projector's batches, and a full rebuild, optionally under a profiler.
+    - **What the current code took.** On a laptop with PostgreSQL 16.14 in Docker:
+
+      | Hours | Ledger entries | Live catch-up | Rebuild |
+      | --- | --- | --- | --- |
+      | 6 | 3,195 | 30 s | 35 s |
+      | 24 | 12,735 | 506 s | 672 s |
+
+      Four times the ledger took 17 to 19 times as long, so the cost grows roughly with the square of the ledger. At that rate, a rebuild of 28 days would take days.
+    - **Where the time goes.** Coverage notices take nearly all of it: 42 of 43 s in a profiled six-hour rebuild. For each run entry, they derive the entry's runs as they were before it and after it, to find late deliveries and conflicts. Three costs follow:
+        - *Checkpoint reads.* Each entry read every checkpoint received so far, through a query with no index. Its cost grows with the ledger.
+        - *Repeated lookups.* Each derivation looked up each run's job mapping rule and the endpoint aliases again: 68,400 queries in six hours.
+        - *Transit scope.* A run that hands data through a transit store is derived with every hand-off on the same dataset within the transit window, one day by default. Both derivations of each transit entry therefore grow with the hand-offs in the window. At the pilot profile's rates, a day holds 600 or more, so a 28-day rebuild would derive tens of millions of runs.
+    - **Fixed without changing any result.**
+        - Checkpoint assertions are now tracked as a pass moves through the ledger, from one read when the pass starts.
+        - Mapping rules and endpoint resolution are now looked up once for each pass, since they depend only on their arguments and the aliases.
+
+      With these fixes, the same ledgers took:
+
+      | Hours | Ledger entries | Live catch-up | Rebuild |
+      | --- | --- | --- | --- |
+      | 6 | 3,195 | 18 s | 28.5 s |
+      | 24 | 12,735 | 344 s | 547 s |
+      | 24, without transit hand-offs | 11,583 | 18 s | 15 s |
+
+      Without transit, a day rebuilds at about 760 entries a second. If that rate holds, 28 days rebuild in about 8 minutes, within the proposed 30. With transit, the fixes cut a day's rebuild by a fifth, and transit scoping still takes over 95% of the time.
+    - **The redesign, for confirmation.** Link transit legs by delivery ID wherever both carry one, and keep the time window only where one doesn't. A reader with an ID depends only on writers with the same ID. The one exception: when no writer matches, the reader's reason depends on whether a writer with a different ID came within the window. Telling which readers that can affect needs two facts the transit leg index doesn't hold:
+        - whether each leg has a delivery without an ID
+        - whether its run has been corrected
+
+      So the redesign adds both, with a migration whose upgrade rebuilds the projection once, as `0009` does. The work is a migration, transit scoping in [passages.py](../src/glineage/passages.py), and tests. The tests compare tight scoping with the current wide scoping, on generated ledgers mixing IDs, missing IDs, conflicts and corrections. Live projection and a rebuild must stay identical, as they are checked now. Hand-offs without delivery IDs stay window-bound, as M6 bounded them.
+- **Step 2 is done.** When the API refuses a token, as it does once one expires, the interface drops the token and shows the sign-in page. The page says the sign-in has expired. Signing in again, through the provider or locally, returns to the same address, query included. The browser still gets no refresh token and renews nothing silently. A browser test signs in through the test identity provider, has the API refuse the token, and signs in again to the same page. axe checks the sign-in page.
+- **Step 3 is done.**
+    - **The runbook** deploys `0.2.0rc1`. Part 3's rehearsal now also:
+        - registers a contract for the table it reads, the classification list, and an agreement that cites and maps the contract
+        - starts Keycloak with a rehearsal realm, and signs people in through the browser
+        - runs the new readiness checks
+
+      Part 5 explains signing people in, through the enterprise provider or Keycloak. Part 6 registers contracts, the list and agreements, and part 8 explains the new checks.
+    - **`token_issuer.py add-people`** adds a provider for people to the pilot's auth file. It fetches the provider's keys from its discovery document, refuses a provider that names another issuer, and adds the group grants from [people-groups.json](../examples/pilot/people-groups.json). The file moves to its issuers form, and `token` and `rotate` keep working on the pilot issuer's own entry.
+    - **`check_pilot.py`** also checks, without writing:
+        - the interface is served with its Content Security Policy
+        - the sign-in page offers the named providers and no local sign-in
+        - every contract the agreements cite is registered
+        - the classification list is set
+
+      Its `contract check coverage` line counts the edges whose schema and attribute checks had evidence, and never fails.
+    - **Keycloak** is 26.8.2, pinned by digest. The rehearsal realm has the interface's public client with PKCE, an audience mapper, a group mapper, a group for each role and three throwaway users.
+    - **People see their name.** A provider's subject is often an opaque identifier, and Keycloak's is a UUID. The session read now also gives `name`, from the token's `name` or `preferred_username` claim, and the interface shows it. Machine tokens carry neither, so nothing changes for them.
+- **Step 4 is done, except publishing the candidate.**
+    - **The version** is `0.2.0rc1` everywhere it is named: the package and its lock, the image label, the quickstart's image tag, CI's test image, the tools' defaults and the OpenAPI document. A test checks they agree. The `0.1.0rc1` image is left as it was.
+    - **The release job.** CI gains a job that runs only on a version tag, after the service and compatibility jobs pass on that tag:
+        - it takes the wheel and source archive the service job built and tested, and the image the compatibility job qualified
+        - it assembles them with their manifest and checksums
+        - a candidate goes to a GitHub pre-release
+        - a final version also goes to PyPI, through trusted publishing, and to `ghcr.io/arrufus/glineage`, each with a build provenance attestation
+
+      The packaging tool counts passed tests from pytest's JUnit report, pins facet schema `0-2-0` and the interface's lockfile, and labels a candidate as such.
+    - **[The release notes and upgrade guide](release-0.2.0.md)** are the GitHub release's text. They cover what 0.2.0 adds, installing and checking it, upgrading from `0.1.0rc1`, and its limits.
+    - **Not done.** The candidate isn't tagged or pushed yet. That waits for the product owner's go-ahead, and for step 1's fixes.
+- **A conflict for the product owner.** Decision 5 says to claim the PyPI name now. Design choice 9 says candidates go only to GitHub. PyPI gives a name to whoever uploads first, so claiming it needs an upload. `glineage` was still free on PyPI and TestPyPI on 1 December 2026. Three ways forward:
+    - **Upload `0.2.0rc1` to PyPI as a pre-release.** pip skips pre-releases unless asked. This is the recommendation: the name is claimed by a real, qualified build, and choice 9 changes for this one candidate.
+    - **Upload a placeholder `0.0.0`.** It claims the name, but PyPI then carries a package that does nothing.
+    - **Wait for `0.2.0`.** This keeps choice 9, but someone else could take the name first.
 
 ## Acceptance
 

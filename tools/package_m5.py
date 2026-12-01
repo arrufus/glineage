@@ -1,4 +1,8 @@
-"""Export the verified local wheel, source archive, image, and release manifest."""
+"""Export a qualified wheel, source archive, image and release manifest, with their checksums.
+
+CI runs it in the release job on a version tag, from the artifacts the service and compatibility jobs qualified. It
+also runs locally, as M5 assembled its release candidate.
+"""
 
 import argparse
 from datetime import datetime, timezone
@@ -9,6 +13,7 @@ import json
 from pathlib import Path
 from shutil import copy2, copyfileobj
 import subprocess
+from xml.etree import ElementTree
 
 from glineage.contract_adapters import odcs
 from glineage.contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA
@@ -32,6 +37,14 @@ def qualified(verification, reference, release):
             and all(all(values.values()) for values in verification["compatibility"]["preserved"].values())
             and registered.get("adapter") == {"name": odcs.OdcsAdapter.name, "version": odcs.OdcsAdapter.version}
             and registered.get("format", {}).get("version") in odcs.SCHEMA_REVISIONS)
+
+
+def passed_tests(report):
+    """The number of tests that passed, from a pytest JUnit report."""
+    root = ElementTree.parse(report).getroot()
+    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+    return sum(int(suite.get("tests", 0)) - int(suite.get("failures", 0)) - int(suite.get("errors", 0))
+               - int(suite.get("skipped", 0)) for suite in suites)
 
 
 def export(directory, image, compatibility, workload, tests):
@@ -69,7 +82,8 @@ def export(directory, image, compatibility, workload, tests):
             copy2(source, target)
         files.append(name)
     pinned_paths = ("uv.lock", "Dockerfile", "compose.quickstart.yaml", "compose.yaml", "tools/airflow-lock.txt",
-                    "contracts/openapi.yaml", "src/glineage/schemas/GLineageFacets-0-1-0.json",
+                    "ui/package-lock.json", "ui/.nvmrc", "contracts/openapi.yaml",
+                    "src/glineage/schemas/GLineageFacets-0-1-0.json", "src/glineage/schemas/GLineageFacets-0-2-0.json",
                     "src/glineage/schemas/vendor/OpenLineage-2-0-2.json",
                     *(f"src/glineage/schemas/vendor/{name}" for name, _ in odcs.SCHEMA_REVISIONS.values()))
     manifest = {
@@ -78,7 +92,7 @@ def export(directory, image, compatibility, workload, tests):
         "schemas": {"openLineage": OPENLINEAGE_SCHEMA["$id"], "glineage": FACET_SCHEMA_URL},
         "contractFormats": verification["contracts"]["formats"],
         "qualification": {"testsPassed": tests, "referenceWorkload": reference["profile"],
-                          "distribution": "local release candidate"},
+                          "distribution": "release candidate" if "rc" in release else "release"},
         "pinnedInputs": {path: checksum(ROOT / path) for path in pinned_paths},
         "artifacts": {name: {"sha256": checksum(directory / name), "bytes": (directory / name).stat().st_size}
                       for name in files},
@@ -89,15 +103,18 @@ def export(directory, image, compatibility, workload, tests):
     directory.joinpath("SHA256SUMS").write_text(
         "".join(f"{checksum(directory / name)}  {name}\n" for name in files), encoding="utf-8"
     )
-    print(f"Release candidate exported to {directory.resolve()}")
+    print(f"Release {release} exported to {directory.resolve()}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True, type=Path)
-    parser.add_argument("--image", default="glineage:0.1.0rc1")
+    parser.add_argument("--image", default="glineage:0.2.0rc1")
     parser.add_argument("--compatibility", required=True, type=Path)
     parser.add_argument("--workload", required=True, type=Path)
-    parser.add_argument("--tests", required=True, type=int)
+    counted = parser.add_mutually_exclusive_group(required=True)
+    counted.add_argument("--tests", type=int, help="The number of tests that passed")
+    counted.add_argument("--tests-report", type=Path, help="A pytest JUnit report to count passed tests from")
     args = parser.parse_args()
-    export(args.directory, args.image, args.compatibility, args.workload, args.tests)
+    tests = args.tests if args.tests is not None else passed_tests(args.tests_report)
+    export(args.directory, args.image, args.compatibility, args.workload, tests)

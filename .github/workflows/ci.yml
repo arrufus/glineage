@@ -28,10 +28,11 @@ jobs:
       - run: npm --prefix ui run build
       - run: uv sync --locked --extra server
       - run: uv build --wheel
+      - run: uv build --sdist
       - run: .venv/bin/python -m zipfile -l dist/glineage-*.whl | grep -q "glineage/ui/index.html"
       - run: uv pip install --python .venv/bin/python --no-deps --reinstall dist/glineage-*.whl
       - run: docker compose up -d --wait postgres
-      - run: .venv/bin/python -m pytest -ra
+      - run: .venv/bin/python -m pytest -ra --junitxml "$RUNNER_TEMP/pytest.xml"
       - run: .venv/bin/python tools/publish_schemas.py build --out "$RUNNER_TEMP/schema-site"
       - run: .venv/bin/python tools/check_m1.py
       - run: .venv/bin/python tools/check_m2.py
@@ -43,6 +44,14 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: ui
       - run: .venv/bin/python tools/check_m10.py
+      # On a version tag, the release job publishes the wheel and source archive this job qualified.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-python
+          path: |
+            dist/glineage-*
+            ${{ runner.temp }}/pytest.xml
       - if: always()
         run: docker compose down
 
@@ -52,7 +61,7 @@ jobs:
     env:
       GLINEAGE_QUICKSTART_PROJECT: glineage-release
       GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55450/glineage
-      GLINEAGE_TEST_IMAGE: glineage:0.1.0rc1
+      GLINEAGE_TEST_IMAGE: glineage:0.2.0rc1
       GLINEAGE_TEST_NETWORK: glineage-release_default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,7 +106,89 @@ jobs:
           path: |
             ${{ runner.temp }}/compatibility.json
             ${{ runner.temp }}/reference-results.json
+      # On a version tag, the release job publishes the image this job qualified.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: docker image save "$GLINEAGE_TEST_IMAGE" | gzip > "$RUNNER_TEMP/image.tar.gz"
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/image.tar.gz
       - if: always()
         run: docker compose -f compose.quickstart.yaml -p glineage-release down -v
       - if: always()
         run: docker compose --profile compatibility down
+
+  # A version tag publishes what the service and compatibility jobs just qualified, never a rebuild. A release
+  # candidate, such as v0.2.0rc1, becomes a GitHub pre-release only. A final version also goes to PyPI, through trusted
+  # publishing, and to the GitHub container registry, each with a build provenance attestation.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [service, compatibility]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_DIR: ${{ runner.temp }}/release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.9.27'
+      - run: uv sync --locked --extra server
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: ${{ runner.temp }}/qualified
+      - name: The tag names the package version
+        run: |
+          VERSION="$(.venv/bin/python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Assemble the release
+        run: |
+          mkdir -p "$RELEASE_DIR"
+          cp "$RUNNER_TEMP"/qualified/release-python/dist/glineage-* "$RELEASE_DIR/"
+          docker load --input "$RUNNER_TEMP/qualified/release-image/image.tar.gz"
+          .venv/bin/python tools/package_m5.py --directory "$RELEASE_DIR" --image "glineage:$VERSION" \
+            --compatibility "$RUNNER_TEMP/qualified/glineage-qualification/compatibility.json" \
+            --workload "$RUNNER_TEMP/qualified/glineage-qualification/reference-results.json" \
+            --tests-report "$RUNNER_TEMP/qualified/release-python/pytest.xml"
+          (cd "$RELEASE_DIR" && sha256sum -c SHA256SUMS)
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$VERSION" in *rc*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" $kind --verify-tag --title "GLineage $VERSION" \
+            --notes-file docs/release-0.2.0.md "$RELEASE_DIR"/*
+      - if: ${{ !contains(github.ref_name, 'rc') }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.RELEASE_DIR }}/glineage-${{ env.VERSION }}*
+      - if: ${{ !contains(github.ref_name, 'rc') }}
+        run: mkdir -p "$RUNNER_TEMP/pypi" && cp "$RELEASE_DIR/glineage-$VERSION-py3-none-any.whl" "$RELEASE_DIR/glineage-$VERSION.tar.gz" "$RUNNER_TEMP/pypi/"
+      - if: ${{ !contains(github.ref_name, 'rc') }}
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: ${{ runner.temp }}/pypi
+      - if: ${{ !contains(github.ref_name, 'rc') }}
+        id: image
+        name: Push the image to the GitHub container registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "glineage:$VERSION" "ghcr.io/arrufus/glineage:$VERSION"
+          docker push "ghcr.io/arrufus/glineage:$VERSION"
+          echo "digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "ghcr.io/arrufus/glineage:$VERSION" | cut -d@ -f2)" >> "$GITHUB_OUTPUT"
+      - if: ${{ !contains(github.ref_name, 'rc') }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/arrufus/glineage
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true

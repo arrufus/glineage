@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: GLineage MVP
-  version: 0.1.0rc1
-  description: Release candidate interface contract for the GLineage reference server.
+  title: GLineage
+  version: 0.2.0rc1
+  description: Interface contract for the GLineage reference server.
 servers:
   - url: http://localhost:8000
 security:
