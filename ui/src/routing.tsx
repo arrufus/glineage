@@ -32,7 +32,9 @@ export function query(name: string) {
   return new URLSearchParams(window.location.search).get(name);
 }
 
+/** The path with the given parameters added to any query it already has. Empty values are left out. */
 export function withQuery(path: string, params: Record<string, string | null | undefined>) {
   const present = Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1]));
-  return present.length ? `${path}?${new URLSearchParams(present)}` : path;
+  if (!present.length) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams(present)}`;
 }

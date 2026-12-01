@@ -2,32 +2,10 @@ import type { Page } from "@playwright/test";
 import type { FindingRevision, Schemas } from "../src/api/client";
 import { FINDING_CODES } from "../src/findings";
 import {
-  accessible, choose, expect, heading, localService, readApi, scenario, signInLocally, tabTo, test, visit, words,
+  accessible, choose, expect, expectRows, heading, localService, readApi, scenario, signInLocally, tabTo, test, visit, words,
 } from "./fixtures";
 
 type Report = Schemas["Report"];
-type Row = Report["rows"][number];
-
-const rowsSection = (page: Page) => page.locator('section[aria-labelledby="rows-heading"]');
-
-/** The cells the overview shows for a row, from the API's own document. */
-function cells(row: Row) {
-  return [
-    `${row.edge.providerId} → ${row.edge.consumerId}`,
-    `${row.edge.dataset.namespace} / ${row.edge.dataset.name}`,
-    words(row.primary),
-    row.findingDetails?.find((detail) => detail.code === row.primary)?.reason ?? "",
-    row.coverage.level,
-    row.classification ? (row.classification.label ?? "unclassified") : "—",
-  ];
-}
-
-async function expectRows(page: Page, rows: Row[]) {
-  await expect(rowsSection(page)).toHaveAttribute("aria-busy", "false");
-  const shown = rowsSection(page).locator("tbody tr");
-  await expect(shown).toHaveCount(rows.length);
-  for (const [index, row] of rows.entries()) await expect(shown.nth(index).locator("td")).toHaveText(cells(row));
-}
 
 /** Coverage and finding counts describe the whole report, whatever the filters show. */
 async function expectWholeReport(page: Page, report: Report) {

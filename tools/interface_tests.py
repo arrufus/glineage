@@ -6,12 +6,14 @@ disposable schema:
 - one that trusts the provider, as a deployment does
 - one with development tokens, for local sign-in
 
-It seeds the development service with the records in interface_scenario.py, then runs the Playwright suites in ui/. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
+It seeds the development service with the records in interface_scenario.py. Each M8 and M9 conformance case gets a
+development service of its own too, because each starts from an empty ledger. Then the runner runs the Playwright
+suites in ui/. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
 The interface must be built: locally with `npm --prefix ui run build`, or into the image.
 """
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -25,7 +27,7 @@ from uuid import uuid4
 import httpx
 
 from check_m1 import build_auth_file, running_service, test_schema
-from interface_scenario import PRINCIPALS, SETTINGS, seed
+from interface_scenario import CASE_PRINCIPALS, CASES, PRINCIPALS, SETTINGS, replay, seed
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,17 +82,30 @@ def run(dsn, arguments):
     npx = shutil.which("npx")
     if npx is None:
         sys.exit("npx was not found. Install the Node version in ui/.nvmrc.")
-    with identity_provider() as issuer, test_schema(dsn) as first, test_schema(dsn) as second, \
-            TemporaryDirectory(prefix="glineage-ui-") as temp:
-        directory = Path(temp)
+    with ExitStack() as stack:
+        issuer = stack.enter_context(identity_provider())
+        directory = Path(stack.enter_context(TemporaryDirectory(prefix="glineage-ui-")))
         issuer_auth_file(directory / "issuer-auth.json", issuer)
         headers = build_auth_file(directory / "local-auth.json", PRINCIPALS)
-        with running_service(first, directory / "issuer-auth.json", directory / "issuer.log") as (with_issuer, _), \
-                running_service(second, directory / "local-auth.json", directory / "local.log", settings=SETTINGS) as (local, _):
-            scenario = seed(local, headers)
-            env = {**os.environ, "GLINEAGE_ISSUER_UI": str(with_issuer.base_url), "GLINEAGE_LOCAL_UI": str(local.base_url),
-                   "GLINEAGE_UI_SCENARIO": json.dumps(scenario)}
-            result = subprocess.run([npx, "playwright", "test", *arguments], cwd=ROOT / "ui", env=env)
+        case_headers = build_auth_file(directory / "case-auth.json", CASE_PRINCIPALS)
+
+        def service(auth, name, settings=None):
+            schema = stack.enter_context(test_schema(dsn))
+            client, _ = stack.enter_context(running_service(schema, directory / auth, directory / f"{name}.log",
+                                                            settings=settings))
+            return client
+
+        with_issuer = service("issuer-auth.json", "issuer")
+        local = service("local-auth.json", "local", SETTINGS)
+        scenario = seed(local, headers)
+        cases = {}
+        for name in CASES:
+            cases[name] = service("case-auth.json", name)
+            replay(cases[name], case_headers, name)
+        env = {**os.environ, "GLINEAGE_ISSUER_UI": str(with_issuer.base_url), "GLINEAGE_LOCAL_UI": str(local.base_url),
+               "GLINEAGE_UI_SCENARIO": json.dumps(scenario),
+               "GLINEAGE_CASES_UI": json.dumps({name: str(client.base_url) for name, client in cases.items()})}
+        result = subprocess.run([npx, "playwright", "test", *arguments], cwd=ROOT / "ui", env=env)
     return result.returncode
 
 

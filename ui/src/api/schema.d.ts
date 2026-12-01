@@ -769,11 +769,11 @@ export interface components {
             eventTime: string;
             /** Format: uuid */
             runId: string;
-            /** @description The claimed label */
+            /** @description The claimed label, as the tag gave it. */
             label: string;
             /** Format: uuid */
             receiptId: string;
-            /** @description The tag's source */
+            /** @description The tag's source, such as USER or INTEGRATION. */
             source?: string;
             /**
              * @description unverifiable when the dataset is unclassified.
@@ -2130,7 +2130,7 @@ export interface operations {
                 providerId?: string;
                 consumerId?: string;
                 status?: "proposed" | "scheduled" | "active" | "suspended" | "terminated" | "expired" | "superseded";
-                /** @description Continuation after the last item of the previous page with the same filters. */
+                /** @description Continuation after the last item of the previous page with the same filters. It carries the page's time, so at may be left out. A different at is refused. */
                 cursor?: string;
             };
             header?: never;

@@ -2,12 +2,12 @@ import { accessible, expect, issuerService, localService, signInThroughIssuer, t
 
 // AC-24: each role sees only what its grants allow. The API refuses the rest too, which the API tests check.
 const ROLES = [
-  { role: "a reader", user: "rita", groups: ["readers"], screens: ["Reports", "Graph", "Agreements"],
+  { role: "a reader", user: "rita", groups: ["readers"], screens: ["Reports", "Graph", "Agreements", "Contracts"],
     refused: ["/issue", "/operations", "/diagnostics"] },
   { role: "an issuer", user: "isaac", groups: ["readers", "issuers"],
-    screens: ["Reports", "Graph", "Agreements", "Issue a report"], refused: ["/operations", "/diagnostics"] },
+    screens: ["Reports", "Graph", "Agreements", "Contracts", "Issue a report"], refused: ["/operations", "/diagnostics"] },
   { role: "an operator", user: "otto", groups: ["operators"], screens: ["Operations", "Diagnostics"],
-    refused: ["/reports", "/graph", "/issue"] },
+    refused: ["/reports", "/graph", "/contracts", "/issue"] },
   // The producer's grants come from its subject, as a machine client's do, and include no screen.
   { role: "a producer", user: "pilot-producer", groups: [], screens: [], refused: ["/graph", "/reports"] },
 ];
@@ -42,7 +42,7 @@ test("AC-24: local sign-in signs in as a principal from the development auth fil
   await page.getByRole("button", { name: "Sign in as reader" }).click();
   await expect(page.getByRole("banner")).toContainText("Signed in as reader");
   await expect(page.getByRole("navigation", { name: "Screens" }).getByRole("link")).toHaveText(
-    ["Reports", "Graph", "Agreements"]);
+    ["Reports", "Graph", "Agreements", "Contracts"]);
   await accessible(page);
 });
 

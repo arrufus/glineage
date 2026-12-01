@@ -1,7 +1,8 @@
-import { useState } from "react";
-import type { FindingRevision, ReportPage, Schemas } from "../api/client";
-import { Failure, Field, Loading, Receipt, Receipts, useApi, words } from "../components";
+import { Fragment, useState } from "react";
+import type { FindingRevision, IssuedReportSummary, Schemas } from "../api/client";
+import { Failure, Field, Loading, Receipt, Receipts, ShowMore, useApi, usePages, words } from "../components";
 import { FINDING_CODES } from "../findings";
+import { AttributeChecks, ClassificationSection, classificationLabel, SchemaChecks } from "./contracts";
 import { Link, query, useNavigate, withQuery } from "../routing";
 
 export type Report = Schemas["Report"];
@@ -44,17 +45,18 @@ export function previewSource(): ReportSource {
 
 export function ReportList() {
   const reportEnd = query("reportEnd");
-  const { data, error } = useApi<ReportPage>(withQuery("/api/v1/reports", { reportEnd }));
+  const pages = usePages<IssuedReportSummary>(withQuery("/api/v1/reports", { reportEnd }));
   return (
     <>
       <PreviewForm />
       <h2>Issued reports{reportEnd ? ` for the report end ${reportEnd}` : ""}</h2>
       {reportEnd && <p><Link to="/reports">Show every issued report</Link></p>}
-      {error ? <Failure message={error} /> : !data ? <Loading what="issued reports" /> : !data.items.length ? (
+      {pages.error ? <Failure message={pages.error} /> : !pages.items ? <Loading what="issued reports" /> : !pages.items.length ? (
         <p>No reports have been issued yet.</p>
       ) : (
+        <>
         <table>
-          <caption>Newest first, at checkpoint {data.checkpoint}</caption>
+          <caption>Newest first, at checkpoint {pages.checkpoint}</caption>
           <thead>
             <tr>
               <th scope="col">Report end</th>
@@ -65,7 +67,7 @@ export function ReportList() {
             </tr>
           </thead>
           <tbody>
-            {data.items.map((item) => (
+            {pages.items.map((item) => (
               <tr key={item.reportId}>
                 <td><Link to={`/reports/${item.reportId}`}>{item.reportEnd}</Link></td>
                 <td>{item.environment}</td>
@@ -79,6 +81,8 @@ export function ReportList() {
             ))}
           </tbody>
         </table>
+        <ShowMore pages={pages} what="reports" />
+        </>
       )}
     </>
   );
@@ -178,6 +182,22 @@ export function ReportOverview({ source }: { source: ReportSource }) {
           </tbody>
         </table>
       </section>
+      {(data.classificationScale || data.offListLabels?.length) && (
+        <section aria-labelledby="scale-heading">
+          <h2 id="scale-heading">Classification</h2>
+          {data.classificationScale && (
+            <p data-testid="classification-list">
+              Rows rank by this list, most sensitive first. Lowest first, it is: {data.classificationScale.labels.join(", ")}.
+            </p>
+          )}
+          {data.offListLabels?.length ? (
+            <p className="warning" data-testid="off-list">
+              <strong>Labels not on the list:</strong> {data.offListLabels.join(", ")}. They rank above the whole list until it
+              includes them.
+            </p>
+          ) : null}
+        </section>
+      )}
       {counts && (
         <section aria-labelledby="counts-heading">
           <h2 id="counts-heading">Findings</h2>
@@ -271,12 +291,29 @@ function RowTable({ rows, source }: { rows: Row[]; source: ReportSource }) {
               <td>{words(row.primary)}</td>
               <td>{row.findingDetails?.find((detail) => detail.code === row.primary)?.reason ?? ""}</td>
               <td>{row.coverage.level}</td>
-              <td>{row.classification ? (row.classification.label ?? "unclassified") : "—"}</td>
+              <td>{classificationCell(row)}</td>
             </tr>
           );
         })}
       </tbody>
     </table>
+  );
+}
+
+/** A row's classification, with a note of any claim that differs from it or can't be checked. */
+function classificationCell(row: Row) {
+  const claims = row.classificationClaims ?? [];
+  const differ = claims.filter((claim) => claim.status === "differs").length;
+  const unverifiable = claims.filter((claim) => claim.status === "unverifiable").length;
+  const notes = [
+    differ ? `${differ} ${differ === 1 ? "claim differs" : "claims differ"}` : "",
+    unverifiable ? `${unverifiable} ${unverifiable === 1 ? "claim" : "claims"} can't be checked` : "",
+  ].filter(Boolean);
+  return (
+    <>
+      {classificationLabel(row.classification)}
+      {notes.map((note) => <Fragment key={note}>{" · "}<span className="flag">{note}</span></Fragment>)}
+    </>
   );
 }
 
@@ -319,6 +356,9 @@ export function EdgeDetail({ source }: { source: ReportSource }) {
           </ul>
         ) : <p>No finding.</p>}
       </section>
+      <SchemaChecks row={row} />
+      <AttributeChecks row={row} />
+      <ClassificationSection row={row} />
       <section aria-labelledby="coverage-detail">
         <h2 id="coverage-detail">Coverage</h2>
         <dl className="facts">

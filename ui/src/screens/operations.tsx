@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { api, ApiError, type Returned, type Schemas } from "../api/client";
-import { Failure, Field, Loading, Receipt, useApi, words } from "../components";
+import { Failure, Field, Loading, Receipt, ShowMore, useApi, usePages, words } from "../components";
 import { Link, query, useNavigate, withQuery } from "../routing";
 
-type AgreementPage = { checkpoint: number; at: string; items: { agreementId: string; providerId: string; consumerId: string;
-  status: string; revisions: number; revision: Schemas["AgreementRevision"] }[]; cursor?: string };
+type AgreementItem = { agreementId: string; providerId: string; consumerId: string; status: string; revisions: number;
+  revision: Schemas["AgreementRevision"] };
 const STATUSES = ["proposed", "scheduled", "active", "suspended", "terminated", "expired", "superseded"];
 
 export function AgreementList() {
   const [status, setStatus] = useState("");
-  const { data, error } = useApi<AgreementPage>(withQuery("/api/v1/agreements", { status }));
+  const pages = usePages<AgreementItem, { checkpoint: number; at: string; items: AgreementItem[]; cursor?: string }>(
+    withQuery("/api/v1/agreements", { status }));
   return (
     <>
       <div className="filters">
@@ -18,25 +19,28 @@ export function AgreementList() {
           {STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
         </select></label>
       </div>
-      {error ? <Failure message={error} /> : !data ? <Loading what="agreements" /> : !data.items.length ? (
+      {pages.error ? <Failure message={pages.error} /> : !pages.items ? <Loading what="agreements" /> : !pages.items.length ? (
         <p>No agreement matches.</p>
       ) : (
+        <>
         <table>
-          <caption>Agreements and their status at {data.at}</caption>
+          <caption>Agreements and their status at {pages.first?.at}</caption>
           <thead><tr><th scope="col">Agreement</th><th scope="col">Provider and consumer</th><th scope="col">Status</th>
             <th scope="col">Deciding revision</th><th scope="col">Purpose</th></tr></thead>
           <tbody>
-            {data.items.map((item) => (
+            {pages.items.map((item) => (
               <tr key={item.agreementId}>
                 <td><Link to={`/agreements/${encodeURIComponent(item.agreementId)}`}>{item.agreementId}</Link></td>
                 <td>{item.providerId} → {item.consumerId}</td>
                 <td>{item.status}</td>
                 <td>{item.revision.revisionId} of {item.revisions}</td>
-                <td>{(item.revision as { purpose?: string }).purpose}</td>
+                <td>{item.revision.purpose}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        <ShowMore pages={pages} what="agreements" />
+        </>
       )}
     </>
   );

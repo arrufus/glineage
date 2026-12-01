@@ -1,5 +1,6 @@
 """M10 step 1: the reads the browser interface needs, and finding counts on report documents."""
 
+from datetime import datetime
 import json
 
 from fastapi.testclient import TestClient
@@ -153,10 +154,17 @@ def test_agreements_list_each_agreements_status_at_a_time(service, openapi_contr
     aliased = read(service, "/api/v1/agreements", providerId=PROVIDER)
     assert len(aliased["items"]) == 4 and {item["providerId"] for item in aliased["items"]} == {"store://crm-warehouse"}
 
-    monkeypatch.setattr(query, "_PAGE_SIZE", 3)
+    monkeypatch.setattr(query, "_PAGE_SIZE", 2)
     first = read(service, "/api/v1/agreements")
+    # The cursor carries the first page's time, so the next page continues it after the clock moves on. Read now,
+    # the later agreement would be active.
+    service.time = datetime.fromisoformat("2026-11-24T12:00:00Z")
     second = read(service, "/api/v1/agreements", cursor=first["cursor"])
     assert [item["agreementId"] for item in first["items"] + second["items"]] == ["active", "ended", "later", "proposed"]
+    assert second["at"] == first["at"] and [item["status"] for item in second["items"]] == ["scheduled", "proposed"]
+    assert [item["agreementId"] for item in read(service, "/api/v1/agreements", status="active")["items"]] == ["active", "later"]
+    assert read(service, "/api/v1/agreements", expect=422, cursor=first["cursor"], at="2026-11-24T12:00:00Z")["code"] == (
+        "invalid_cursor")
     assert service.request("GET", "/api/v1/agreements", params={"status": "pending"}).status_code == 422
     assert read(service, "/api/v1/agreements", expect=422, at="noon")["code"] == "invalid_time"
 

@@ -1,6 +1,6 @@
 # M10 · Browser interface · Plan
 
-**Status** In progress. Steps 1 to 4 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 5 of 7 are done · 1 December 2026
 
 M10 gives stakeholders a browser interface to GLineage. A steward signs in, opens a report, follows a finding to its evidence and history, and sees the graph coloured by finding. The interface reads and explains reconciliation, and it never computes a finding of its own: every screen shows documents the API returns, which are the documents the CLI prints. Registry writes stay in the CLI and API, where CI files keep them repeatable. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m10--browser-interface) defines the milestone, and its exit is:
 
@@ -223,12 +223,31 @@ Steps 1 and 2 can run in parallel. Step 3 needs both. Steps 4 and 5 follow step 
 
       The browser test then reissues the report through the issue screen.
     - **Keyboard-only journeys.** The tests move by pressing Tab until the target has focus, and act with Enter and typing. They choose an option in a select by typing its label.
+- **Step 5 is done.** The second increment shows contract findings, classification and adoption:
+    - **Edge detail** shows each schema check with the contract version it compared, the joined dataset, the adapter and the evidence. It lists what is missing, retyped or added, and what couldn't be checked. Each attribute check lists the attributes that moved, with whether each is permitted, its classification, its transformations and its evidence.
+    - **Classification.** Edge detail also gives the dataset's classification with its source: the override and who set it, or the contracts and the properties that carry the label. Claims are listed with their check, and a claim that differs or can't be checked is flagged. A classification page adds every override recorded for the dataset and the classification list.
+    - **The report overview** names the classification list and any labels off it. A row flags its claims that differ or can't be checked.
+    - **Contracts.** A new screen lists the registered contract versions. Each opens the adoption view, which gives the consumers at a time and the changes over a period.
+- **Choices made in the build of step 5.**
+    - **The checks sit on edge detail,** where step 4 already shows the edge's findings. One page then holds a finding, the checks that explain it and its evidence.
+    - **The adoption view opens from the contracts list, or from the contract a schema check compared.** It takes the edge's provider as the contract's provider.
+    - **The wording follows the CLI's.** Attribute paths read `address.city` and `tags[]`. Pins, ranges and changes read as `report show` and `contract adoption` print them.
+    - **Attribute classifications sit in the attribute table,** beside whether each attribute is permitted, so an out-of-scope sensitive attribute shows at a glance.
+    - **Long lists load a page at a time.** The report, agreement and contract lists show their first 100 and a "Show more" button. Step 4 showed only the first page.
+    - **An agreement list's cursor carries its page's time.** Before, a later page with no `at` was read at the new time, and its cursor was refused. So the CLI's "More with --cursor" hint failed unless `--at` was repeated. A later page now takes the time from the cursor, and a different `at` is still refused. OpenAPI says so, and the list's test reads a second page after the clock moves.
+    - **A contract correction.** Two descriptions in `ClassificationClaim` held an unquoted comma, so YAML read part of each as a property with no value. A new test fails if any value in the contract is empty.
+    - **The browser tests replay the M8 and M9 conformance cases:** schema drift, out-of-scope attributes, classification and contract adoption.
+        - Each case runs over HTTP on a development service of its own, because each starts from an empty ledger and they register the same endpoints.
+        - The services keep their real clocks. Only receipt times differ from the cases, and every checkpoint and row matches.
+        - The tests read the case files for each preview's request and expected findings. They check the API still gives them, then compare every screen with the API.
+    - **The main scenario adds 98 proposed agreements,** so the agreement list runs past one page.
 - **Tests.**
-    - [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 16. All 636 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
-    - The browser has 15 tests, and they pass against a local service and against an image built from this tree:
+    - [test_m10_read_apis.py](../tests/test_m10_read_apis.py) has 8 tests and [test_m10_sign_in.py](../tests/test_m10_sign_in.py) has 16. All 637 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7` to `check_m9`.
+    - The browser has 19 tests, and they pass against a local service and against an image built from this tree:
         - [e2e/sign-in.spec.ts](../ui/e2e/sign-in.spec.ts): 6 tests for AC-24
         - [e2e/reports.spec.ts](../ui/e2e/reports.spec.ts): AC-25 and AC-26
         - [e2e/graph.spec.ts](../ui/e2e/graph.spec.ts): 2 tests for AC-27
+        - [e2e/contracts.spec.ts](../ui/e2e/contracts.spec.ts): 4 tests for the M8 and M9 conformance cases, AC-17 to AC-20
         - [e2e/screens.spec.ts](../ui/e2e/screens.spec.ts): 5 tests for agreements, preview, the graph screen, operations and diagnostics
 
       Each journey runs by keyboard alone. axe checks every screen, and every figure is compared with the API document it came from.

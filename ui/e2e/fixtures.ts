@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { test as base, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import type { Schemas } from "../src/api/client";
 
 export const issuerService = required("GLINEAGE_ISSUER_UI");
 export const localService = required("GLINEAGE_LOCAL_UI");
@@ -10,6 +12,15 @@ export type Scenario = {
   withdrawnReceipt: string; rejectedReceipt: string; agreements: Record<string, string>;
 };
 export const scenario: Scenario = JSON.parse(required("GLINEAGE_UI_SCENARIO"));
+
+/** The development services that each replayed one M8 or M9 conformance case. */
+export const caseServices: Record<string, string> = JSON.parse(required("GLINEAGE_CASES_UI"));
+
+export type CaseStep = { at: string; op: string; actor: string; payload: Record<string, unknown>;
+  expect: { status: number; checkpoint: number; report?: { T: string; K: number; rows: { edge: Schemas["Edge"]; primary: string | null }[] } } };
+export function conformanceCase(name: string): { id: string; steps: CaseStep[] } {
+  return JSON.parse(readFileSync(new URL(`../../conformance/${name}.case.json`, import.meta.url), "utf-8"));
+}
 
 function required(name: string) {
   const value = process.env[name];
@@ -58,9 +69,9 @@ export async function visit(page: Page, path: string) {
   }, path);
 }
 
-/** Sign in to the development service as one of its principals, by keyboard. */
-export async function signInLocally(page: Page, subject: string) {
-  await page.goto(`${localService}/ui/`);
+/** Sign in to a development service as one of its principals, by keyboard. */
+export async function signInLocally(page: Page, subject: string, service = localService) {
+  await page.goto(`${service}/ui/`);
   const button = page.getByRole("button", { name: `Sign in as ${subject}`, exact: true });
   await tabTo(page, button);
   await page.keyboard.press("Enter");
@@ -70,15 +81,17 @@ export async function signInLocally(page: Page, subject: string) {
 const tokens = new Map<string, string>();
 
 /** Read the API as a development principal, for the figures the screens must equal. */
-export async function readApi<T>(request: APIRequestContext, path: string, body?: unknown, subject = "reader"): Promise<T> {
-  if (!tokens.has(subject)) {
-    const signed = await request.post(`${localService}/api/v1/local-sign-in`, { data: { subject } });
-    tokens.set(subject, (await signed.json()).token);
+export async function readApi<T>(request: APIRequestContext, path: string, body?: unknown, subject = "reader",
+  service = localService): Promise<T> {
+  const key = `${service} ${subject}`;
+  if (!tokens.has(key)) {
+    const signed = await request.post(`${service}/api/v1/local-sign-in`, { data: { subject } });
+    tokens.set(key, (await signed.json()).token);
   }
-  const headers = { Authorization: `Bearer ${tokens.get(subject)}` };
+  const headers = { Authorization: `Bearer ${tokens.get(key)}` };
   const response = body === undefined
-    ? await request.get(`${localService}${path}`, { headers })
-    : await request.post(`${localService}${path}`, { headers, data: body });
+    ? await request.get(`${service}${path}`, { headers })
+    : await request.post(`${service}${path}`, { headers, data: body });
   expect(response.ok(), `${path} returned ${response.status()}`).toBe(true);
   return response.json();
 }
@@ -110,4 +123,40 @@ export async function heading(page: Page, text: string) {
 /** A finding code as the screens write it. */
 export function words(code: string | null | undefined) {
   return code ? code.replaceAll("_", " ") : "none";
+}
+
+type Row = Schemas["Report"]["rows"][number];
+
+/** The cells a report's row table shows for a row, from the API's own document. */
+export function rowCells(row: Row) {
+  const claims = row.classificationClaims ?? [];
+  const differ = claims.filter((claim) => claim.status === "differs").length;
+  const unverifiable = claims.filter((claim) => claim.status === "unverifiable").length;
+  const classification = [
+    row.classification ? (row.classification.label ?? "unclassified") : "—",
+    ...(differ ? [`${differ} ${differ === 1 ? "claim differs" : "claims differ"}`] : []),
+    ...(unverifiable ? [`${unverifiable} ${unverifiable === 1 ? "claim" : "claims"} can't be checked`] : []),
+  ].join(" · ");
+  return [
+    `${row.edge.providerId} → ${row.edge.consumerId}`,
+    `${row.edge.dataset.namespace} / ${row.edge.dataset.name}`,
+    words(row.primary),
+    row.findingDetails?.find((detail) => detail.code === row.primary)?.reason ?? "",
+    row.coverage.level,
+    classification,
+  ];
+}
+
+/** The report's rows as the overview shows them, once any read for a filter has finished. */
+export async function expectRows(page: Page, rows: Row[]) {
+  const section = page.locator('section[aria-labelledby="rows-heading"]');
+  await expect(section).toHaveAttribute("aria-busy", "false");
+  const shown = section.locator("tbody tr");
+  await expect(shown).toHaveCount(rows.length);
+  for (const [index, row] of rows.entries()) await expect(shown.nth(index).locator("td")).toHaveText(rowCells(row));
+}
+
+/** A receipt as the screens link it: the first eight characters of its ID. */
+export function short(id: string) {
+  return id.slice(0, 8);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "./api/client";
-import { Link } from "./routing";
+import { Link, withQuery } from "./routing";
 
 /** Read one API document. Pending reads wait and try again while projection catches up. When the path changes, as a
  * filter does, the previous document stays until the next arrives, so the page and the keyboard focus stay put. */
@@ -35,6 +35,49 @@ export function useApi<T>(path: string | null, init?: RequestInit) {
     };
   }, [path, method, body]);
   return state;
+}
+
+type Page<T> = { checkpoint: number; items: T[]; cursor?: string };
+
+/** Read a paged list. Later pages load when asked, each continuing after the last item shown. */
+export function usePages<T, P extends Page<T> = Page<T>>(path: string) {
+  const first = useApi<P>(path);
+  const [more, setMore] = useState<{ path: string; items: T[]; cursor?: string; loading?: boolean; error?: string } | null>(null);
+  const extra = more?.path === path ? more : null;
+  const cursor = extra ? extra.cursor : first.data?.cursor;
+  const loadMore = () => {
+    if (!cursor) return;
+    setMore({ path, items: extra?.items ?? [], cursor, loading: true });
+    api<Page<T>>(withQuery(path, { cursor }))
+      .then((page) => setMore({ path, items: [...(extra?.items ?? []), ...page.items], cursor: page.cursor }))
+      .catch((reason: ApiError) => setMore({ path, items: extra?.items ?? [], cursor, error: reason.message }));
+  };
+  return {
+    items: first.data ? [...first.data.items, ...(extra?.items ?? [])] : undefined,
+    checkpoint: first.data?.checkpoint,
+    first: first.data,
+    error: first.error ?? extra?.error,
+    refreshing: first.refreshing,
+    more: Boolean(cursor),
+    loading: Boolean(extra?.loading),
+    loadMore,
+  };
+}
+
+/** The control that loads a list's next page, and says how many are shown. */
+export function ShowMore({ pages, what }: { pages: { items?: unknown[]; more: boolean; loading: boolean; loadMore: () => void };
+  what: string }) {
+  if (!pages.items) return null;
+  return (
+    <p className="more">
+      <span aria-live="polite">{pages.items.length} {what} shown{pages.more ? ", and there are more" : ""}.</span>{" "}
+      {pages.more && (
+        <button type="button" onClick={pages.loadMore} disabled={pages.loading}>
+          {pages.loading ? "Loading…" : `Show more ${what}`}
+        </button>
+      )}
+    </p>
+  );
 }
 
 export function Loading({ what, pending }: { what: string; pending?: number }) {

@@ -4,25 +4,35 @@ import {
 } from "./fixtures";
 
 type Report = Schemas["Report"];
-type AgreementPage = { items: { agreementId: string; status: string; providerId: string; consumerId: string }[] };
+type AgreementPage = { items: { agreementId: string; status: string; providerId: string; consumerId: string }[];
+  cursor?: string };
 
-test("Agreements list their status and open to their revisions", async ({ page, request, policyViolations }) => {
+test("Agreements list their status a page at a time and open to their revisions", async ({ page, request, policyViolations }) => {
   void policyViolations;
-  const listed = await readApi<AgreementPage>(request, "/api/v1/agreements");
+  const first = await readApi<AgreementPage>(request, "/api/v1/agreements");
+  expect(first.cursor).toBeTruthy();
+  const second = await readApi<AgreementPage>(request, `/api/v1/agreements?cursor=${encodeURIComponent(first.cursor!)}`);
   await signInLocally(page, "reader");
   await tabTo(page, page.getByRole("link", { name: "Agreements" }));
   await page.keyboard.press("Enter");
   await heading(page, "Agreements");
   const rows = page.locator("tbody tr");
-  await expect(rows).toHaveCount(listed.items.length);
-  for (const item of listed.items) {
-    await expect(rows.filter({ hasText: item.agreementId })).toContainText(item.status);
-  }
+  await expect(rows).toHaveCount(first.items.length);
+  await expect(page.getByText(`${first.items.length} agreements shown, and there are more.`)).toBeVisible();
   await accessible(page);
+  await tabTo(page, page.getByRole("button", { name: "Show more agreements" }));
+  await page.keyboard.press("Enter");
+  const listed = [...first.items, ...second.items];
+  await expect(rows).toHaveCount(listed.length);
+  await expect(page.getByText(`${listed.length} agreements shown.`)).toBeVisible();
+  for (const [index, item] of listed.entries()) {
+    await expect(rows.nth(index).locator("td").nth(0)).toHaveText(item.agreementId);
+    await expect(rows.nth(index).locator("td").nth(2)).toHaveText(item.status);
+  }
   await choose(page, page.getByLabel("Status"), "suspended");
   await expect(page.getByText("No agreement matches.")).toBeVisible();
   await choose(page, page.getByLabel("Status"), "active");
-  await expect(rows).toHaveCount(listed.items.filter((item) => item.status === "active").length);
+  await expect(rows).toHaveCount(listed.filter((item) => item.status === "active").length);
 
   const agreement = scenario.agreements["crm.settlement"];
   await tabTo(page, page.getByRole("link", { name: agreement, exact: true }));

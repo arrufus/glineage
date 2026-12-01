@@ -1,6 +1,7 @@
 """The records the browser tests read, seeded over the HTTP API so they work against an image too.
 
-The scenario follows the M4 coverage check and adds what the screens need:
+`replay` runs an M8 or M9 conformance case, each on a service of its own because every case starts from an empty
+ledger. `seed` seeds a scenario that follows the M4 coverage check and adds what the screens need:
 
 - CRM feeds billing three datasets under agreements, each with a different coverage outcome.
 - An undeclared flow crosses into a staging environment, and a second hop from billing to a ledger gives the graph a
@@ -13,10 +14,11 @@ The browser test reissues the report, which withdraws two findings and keeps the
 
 from datetime import datetime, timedelta, timezone
 from itertools import count
+import json
 import time
 from uuid import uuid4
 
-from check_m1 import LINEAGE
+from check_m1 import CONFORMANCE, LINEAGE
 from glineage.contracts import RUN_SCHEMA_URL
 from glineage.sdk import share_facet
 
@@ -43,9 +45,43 @@ SETTINGS = {
 }
 
 
+# The M8 and M9 conformance cases the contract views show, and the principals their steps act as.
+CASES = ("schema-drift", "out-of-scope-attributes", "classification", "contract-adoption")
+CASE_PRINCIPALS = {
+    "provider": {"permissions": ["agreement:write", "contract:write"], "partyIds": ["crm-team"]},
+    "classifier": {"permissions": ["classification:write"]},
+}
+CASE_PATHS = {"registry": "/api/v1/registry/commands", "ingest": LINEAGE, "preview": "/api/v1/reports/preview"}
+
+
 def require(condition, message):
     if not condition:
         raise RuntimeError(f"The browser test scenario is wrong: {message}")
+
+
+def replay(client, headers, name):
+    """Run a conformance case's steps over HTTP and check what it expects, as the conformance tests do in process.
+
+    The service keeps its real clock. A case's times are in its commands and events, so only receipt times differ.
+    """
+    case = json.loads(CONFORMANCE.joinpath(f"{name}.case.json").read_text(encoding="utf-8"))
+    for step in case["steps"]:
+        deadline = time.monotonic() + 30
+        while True:
+            response = client.post(CASE_PATHS[step["op"]], headers=headers[step["actor"]], json=step["payload"])
+            # A preview waits for projection, which the in-process runner advances by hand.
+            if not (step["op"] == "preview" and response.status_code == 202):
+                break
+            require(time.monotonic() < deadline, f"{name}: projection did not catch up")
+            time.sleep(0.2)
+        expected, body = step["expect"], response.json()
+        require((response.status_code, body.get("checkpoint")) == (expected["status"], expected["checkpoint"]),
+                f"{name}: {step['op']} at {step['at']} gave {response.status_code} {response.text[:300]}")
+        if facts := expected.get("report"):
+            rows = [{"edge": {key: row["edge"][key] for key in ("providerId", "consumerId", "dataset")},
+                     "primary": row["primary"]} for row in body["rows"]]
+            require((body["reportEnd"], body["checkpoint"], rows) == (facts["T"], facts["K"], facts["rows"]),
+                    f"{name}: the preview at {facts['T']} differs from the case")
 
 
 def stamp(value):
@@ -134,6 +170,13 @@ def seed(client, headers):
         registry("activate_agreement", {"agreementId": agreement, "revisionId": "v1", "effectiveAt": stamp(start)}, "provider")
         registry("register_scope", {"scopeId": name, "sourceId": SOURCE, "endpointId": CRM, "direction": "outbound",
                                     "dataset": selection, "counterpartyEndpointIds": [BILLING], "effectiveFrom": stamp(start)})
+
+    # Proposals that make the agreement list run past one page of 100.
+    for number in range(98):
+        registry("propose_agreement", {"agreementId": f"draft-{number:03}", "revisionId": "v1", "providerId": CRM,
+                                       "consumerId": LEDGER, "purpose": "A draft for the ledger",
+                                       "selectors": [{"namespace": WAREHOUSE, "name": f"crm.draft{number:03}"}],
+                                       "validFrom": stamp(start)}, "provider")
 
     producer = lambda event: post(LINEAGE, "producer", event)  # noqa: E731
     producer(run("billing", through - timedelta(minutes=10), [dataset(WAREHOUSE, SETTLEMENT, rows=12)]))

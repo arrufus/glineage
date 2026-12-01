@@ -29,6 +29,18 @@ def test_openapi_validates(openapi_contract):
     assert set(paths["/api/v1/lineage"]["post"]["responses"]) >= {"200", "201", "400", "401", "403", "409", "422"}
 
 
+def test_openapi_has_no_empty_values(openapi_contract):
+    """An unquoted comma in a flow mapping makes YAML split a description into a key with no value."""
+    def empty(node, path):
+        items = node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ()
+        for key, value in items:
+            if value is None:
+                yield "/".join((*path, str(key)))
+            yield from empty(value, (*path, str(key)))
+
+    assert list(empty(openapi_contract, ())) == []
+
+
 def _component_validator(contract, name):
     contract_uri = OPENAPI_PATH.as_uri()
     vendor_uri = ROOT.joinpath("src/glineage/schemas/vendor/OpenLineage-2-0-2.json").as_uri()

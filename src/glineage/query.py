@@ -52,7 +52,8 @@ _KEYS = {
     "contracts": (("provider_id", "contract_type", "contract_id", "contract_version"), (str, str, str, str)),
     # Issued reports list newest first, so their cursor continues below its key.
     "reports": (("r.issued_at", "r.id"), (str, str)),
-    "agreements": (("agreement_id",), (str,)),
+    # An agreement cursor carries its page's time, so a later page needs only the cursor and the same filters.
+    "agreements": (("at", "agreement_id"), (str, str)),
     "neighbourhood": (("o.edge_key",), (str,)),
 }
 
@@ -70,6 +71,17 @@ def _after(after, collection, environment):
     except (TypeError, ValueError, binascii.Error) as error:
         raise ServiceError(422, "invalid_cursor", "Cursor does not match this graph query") from error
     return key
+
+
+def _cursor_time(after):
+    """The time an agreement cursor's page was read at. _after checks the rest of the cursor."""
+    try:
+        marker, at, *_ = json.loads(b64decode(after, altchars=b"-_", validate=True))
+        if type(at) is not str:
+            raise ValueError
+    except (TypeError, ValueError, binascii.Error) as error:
+        raise ServiceError(422, "invalid_cursor", "Cursor does not match this graph query") from error
+    return at
 
 
 def _continuation(collection, columns, after):
@@ -268,6 +280,8 @@ def list_reports(store, environment=None, report_end=None, minimum=None, after=N
 def list_agreements(store, at=None, provider=None, consumer=None, status=None, minimum=None, after=None):
     """Agreements in ID order, each with the revision that decides its status at `at`: the one active then, or else
     the one proposed last. Endpoints follow aliases, as reports show them."""
+    if at is None and after is not None:
+        at = _cursor_time(after)
     try:
         at = Instant.parse(at) if at is not None else Instant.parse(store.clock().isoformat())
     except (ValueError, OverflowError, OSError) as error:
@@ -284,7 +298,7 @@ def list_agreements(store, at=None, provider=None, consumer=None, status=None, m
         by_agreement.setdefault(revision.identity[0], []).append(revision)
     items = []
     for agreement_id in sorted(by_agreement):
-        if key is not None and agreement_id <= key[0]:
+        if key is not None and agreement_id <= key[1]:
             continue
         group = by_agreement[agreement_id]
         deciding = next((revision for revision in group if revision.active(at)), None) or max(
@@ -298,7 +312,7 @@ def list_agreements(store, at=None, provider=None, consumer=None, status=None, m
                       "status": document["status"], "revisions": len(group), "revision": document})
     result = {"checkpoint": checkpoint, "at": at.isoformat(), "items": items[:_PAGE_SIZE]}
     if len(items) > _PAGE_SIZE:
-        result["cursor"] = _cursor("agreements", scope, [items[_PAGE_SIZE - 1]["agreementId"]])
+        result["cursor"] = _cursor("agreements", scope, [at.isoformat(), items[_PAGE_SIZE - 1]["agreementId"]])
     return result
 
 

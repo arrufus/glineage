@@ -374,7 +374,9 @@ paths:
           schema: { enum: [proposed, scheduled, active, suspended, terminated, expired, superseded] }
         - in: query
           name: cursor
-          description: Continuation after the last item of the previous page with the same filters.
+          description: >-
+            Continuation after the last item of the previous page with the same filters. It carries the page's time,
+            so at may be left out. A different at is refused.
           schema: { type: string, minLength: 1 }
       responses:
         '200':
@@ -1152,9 +1154,9 @@ components:
       properties:
         eventTime: { type: string, format: date-time }
         runId: { type: string, format: uuid }
-        label: { type: string, description: The claimed label, as the tag gave it. }
+        label: { type: string, description: 'The claimed label, as the tag gave it.' }
         receiptId: { type: string, format: uuid }
-        source: { type: string, description: The tag's source, such as USER or INTEGRATION. }
+        source: { type: string, description: "The tag's source, such as USER or INTEGRATION." }
         status:
           description: unverifiable when the dataset is unclassified.
           enum: [matches, differs, unverifiable]
