@@ -1,0 +1,188 @@
+# M11 · Pilot validation and release 0.2.0 · Plan
+
+**Status** Planned. The product owner's decisions are made, and the pilot owner's are open. Steps 1 to 4 can start · 1 December 2026
+
+M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
+
+> The pilot meets its agreed targets. Operators explain a contract finding from retained evidence in the browser. `0.2.0` is published under the canonical schema host.
+
+M7 to M10 needed only the product owner's decisions. M11 needs other people too:
+- The pilot owner chooses the source and agrees the targets.
+- The pilot source team runs the producer and the monitor.
+- The product owner chooses where `0.2.0` is published.
+
+So the plan has two halves. Steps 1 to 4 prepare the pilot and the release, and they can start now. Steps 5 to 7 run the pilot, validate it and publish, and each waits for the decisions it needs.
+
+## Where M11 starts
+
+| Input | State on 1 December 2026 |
+| --- | --- |
+| Pilot decisions | The [M6 runbook](m6-pilot-readiness.md#pilot-decisions) proposes them:<br>• a source that emits column lineage<br>• a 28-day period<br>• a peak hour of 2,400 runs<br>• 30-day raw and 395-day normalized retention<br>• ingest p95 of 1 s and report p95 of 2 s<br>• catch-up within 60 s<br><br>The pilot owner hasn't agreed them, so the `pilot` profile in [reference-workload.json](../conformance/reference-workload.json) is `proposed` and can't qualify the pilot. |
+| Pilot deployment | Rehearsed locally with the pilot's own token issuer. Not deployed. The runbook predates M7 to M10, so it doesn't register contracts, set a classification list or sign people in through a browser. |
+| Projection at pilot scale | With four workers, the M6 rehearsal met the proposed budgets for one peak hour. But projection slows as the ledger grows. The local reference missed its catch-up budget on a stack that had already carried the pilot workload. M8's upgrade rebuild took 3.8 s for 592 entries and 99 s for 5,296, one peak hour. Nobody has measured a ledger of 28 days. |
+| The interface at scale | On the reference workload, the graph opens in 44 to 76 ms at p95 on a laptop, and in 181 to 522 ms on CI. That workload's environments are small. A report carries every observation in its window, and no page has been timed at pilot scale. |
+| Interface sessions | Tokens stay in memory and aren't renewed. When one expires, reads fail until the person reloads the page. |
+| Facet schemas | Version `0-2-0` is defined, packaged and served by the service, under the canonical host `https://arrufus.github.io/glineage/`. It isn't published there, because Pages isn't enabled for the private repository. |
+| Packages and repository | Version `0.1.0rc1`, assembled locally. Nothing is published, and the names aren't claimed. The repository is private. |
+
+A ledger of 28 days could be large. If an average hour carries a tenth of the peak hour, 28 days add about 350,000 entries. That is 67 times the peak hour that M8 rebuilt in 99 s, and rebuild time grows faster than the ledger.
+
+## Decisions
+
+The product owner confirmed four decisions on 1 December 2026.
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Who signs people in during the pilot | The enterprise identity provider, if its team can register a public client for GLineage in time. Otherwise a self-hosted [Keycloak](https://www.keycloak.org/), pinned by digest and run beside the pilot service, with a group for each role. Step 3 rehearses with Keycloak either way. | Keycloak supports public clients with PKCE, group claims and the CORS a browser client needs, and it runs in one container. |
+| Where `0.2.0` is published, and the repository's visibility | The repository becomes public at `0.2.0`, which also enables Pages without a paid plan. The package is `glineage` on PyPI and the image `ghcr.io/arrufus/glineage`, both published from CI. Step 4 claims both names. If the pilot's events carry GLineage facets, the schemas must be on Pages before step 5, so the repository becomes public by then, or Pages runs on a paid plan. | PyPI names go to whoever uploads first. A public repository lets anyone check the published schemas and the release's provenance. |
+| What `0.2.x` receives after `0.2.0` | Security and correctness fixes for six months, as the README will say. The product owner names the maintainer in the README before step 7. | Pilot users and early adopters need to know what support to expect before the release is public. |
+| When to raise the facets with the OpenLineage community | After the pilot validates, with the pilot's evidence of the facets in use, and no later than `0.2.0`. | Evidence of use makes a stronger case than a specification alone. |
+
+These decisions belong to the pilot owner and are still open. The product owner can't confirm them on the pilot owner's behalf. Step 5 records them in the workload profile, with the date and the record of the pilot owner's agreement, as `measure_m5.py` already requires before a profile qualifies.
+
+| Decision | Recommendation | Needed before |
+| --- | --- | --- |
+| The pilot source, monitor, period, workload, retention, and the host the pilot runs on | Confirm or replace the M6 proposals. Choose a source that emits column lineage, so the attribute checks have evidence. State how often people and dashboards read reports, because report load decided the M6 latency results. | Step 5 |
+| The pilot's targets, now including page loads and recovery | Keep the M6 proposals, and add two. A report page and the graph open within 2 s at p95, or within 4 s on a first open, which also loads the interface. A full rebuild of the pilot's ledger finishes within 30 minutes, so a restore or an upgrade doesn't keep readers waiting for long. | Step 5. Step 1 measures against the proposals. |
+| Who gives feedback on the interface, and how | Two to four stewards and reviewers from the pilot's provider and consumer teams. Each has a 45-minute session in the pilot's third week, working through set tasks on the pilot's own findings. | Step 6 |
+
+The product owner also confirmed the plan's eleven [design choices](#design-choices) on the same day.
+
+## Scope
+
+**In M11**
+
+- Projection and rebuild that scale with a long ledger, and report and page loads measured at pilot scale
+- Expired sign-ins handled in the interface
+- The pilot runbook brought up to Phase 2: contracts, the classification list, people signing in through a provider, and daily checks of contract evidence
+- The release candidate `0.2.0rc1`, a release workflow, an upgrade guide from `0.1.0rc1`, and release notes
+- The pilot: deployment, the agreed period, daily checks and retention, and a backup, restore, retention and rebuild drill on pilot data
+- Validation: the targets measured, contract findings on pilot evidence or the reason they can't be shown, an operator's explanation of a contract finding in the browser, and feedback on the interface
+- Publishing `0.2.0`, and closing Phase 2
+
+**Not in M11**
+
+- **Features the feedback asks for.** They go to the scoping of Phase 4.
+- **An enterprise token issuer for producers and monitors.** The pilot keeps its own, as M6 decided.
+- **A hosted or replicated deployment.** The pilot runs on one host, as the M6 runbook deploys it.
+- **Removing normalized evidence by age.** No command removes it yet, and its proposed 395-day retention outlasts the pilot. It goes to the backlog.
+- **Fine-grained read controls and read auditing** (Phase 5), and **harvesters** (Phase 3).
+
+## How it works
+
+### Before the pilot: scale, sessions and the runbook
+
+- **Projection at scale.** A generator builds ledgers at the pilot profile's rates, from one peak hour up to an estimated 28 days. Step 1 profiles both live projection and a full rebuild on them, finds what grows faster than the ledger, and fixes it. The aim is constant throughput per entry, a catch-up time that doesn't depend on the ledger's length, and a rebuild of the 28-day estimate within the proposed 30 minutes.
+- **Reports and pages at scale.** Step 1 also times previews, report reads, and the browser's report page, edge detail and graph on the long ledger. The page timings use marks like the graph's. M6's cheaper encoding of previews follows only if the agreed load needs it ([design choice 3](#design-choices)).
+- **Expired sign-ins.** When the API refuses an expired token, the interface keeps the page's address and says the sign-in has expired. Signing in again returns to the same page. The browser gets no refresh token and renews nothing silently ([design choice 8](#design-choices)).
+- **The runbook.** The [M6 runbook](m6-pilot-readiness.md) becomes the runbook for deploying `0.2.0rc1`. It gains parts for registering the pilot's contracts, setting the classification list, and signing people in through a provider, with the issuers form of the auth file. Part 3's local rehearsal adds Keycloak. `check_pilot.py` also checks, without writing:
+    - the interface is served with its Content Security Policy
+    - the sign-in options name the provider
+    - each pilot agreement's contract is registered
+    - the classification list is set
+    - for each pilot edge, whether the schema and attribute checks could be evaluated, as coverage is reported now
+
+### The release candidate
+
+- **Versions.** The version becomes `0.2.0rc1`. The quickstart's image tag follows it, and the `0.1.0rc1` image stays as it is.
+- **A release workflow.** Pushing a tag such as `v0.2.0rc1` builds the wheel, the source archive and the image in CI, and qualifies them:
+    - every test and check
+    - `check_m10` against the image
+    - the compatibility and reference-workload runs
+
+  It assembles the artifacts with their checksums and manifest, as M5's packaging tool does, adding the browser and contract results. A candidate is attached to a GitHub pre-release only ([design choice 9](#design-choices)).
+- **Upgrade guide and release notes.** They cover the upgrade from `0.1.0rc1`:
+    - migrations `0007` to `0011`, and the rebuild `0009` starts, timed after step 1
+    - the two auth file forms
+    - facet schema `0-2-0`, with `0-1-0` accepted through `0.2.x`
+    - rule versions: reports issued under `mvp-draft-4` stay as issued, and a reissue starts a series under `phase2-draft-2`
+
+### The pilot
+
+1. Deploy `0.2.0rc1` with the runbook. Register the pilot's endpoints, sources, scopes, contracts, agreements and classification list. Connect the producer and the monitor.
+2. Run the agreed period. Run the readiness check daily, and apply raw retention as the runbook says.
+3. In the middle of the period, run the drill on a copy ([design choice 5](#design-choices)):
+    1. Back up the pilot database and restore the backup into a separate database.
+    2. Remove raw bodies received before a cutoff inside the period.
+    3. Rebuild, and time the rebuild.
+    4. Compare the reports and contract findings with those on the live pilot.
+4. Let contract findings arise from the pilot's own evidence: drift, out-of-scope attributes and adoption. If the sources don't exercise them, record why ([design choice 6](#design-choices)).
+
+### Validation
+
+- **The targets.** The rehearsal runs the agreed workload against the release candidate and checks every budget, page loads included. The deployment confirms them at the pilot's real volume. Its daily check times reads of the documents the report page and the graph load ([design choice 4](#design-choices)).
+- **The explanation (AC-23).** On the drill's copy, after raw removal, an operator uses only the browser to explain one issued contract finding: its observation, agreement revision, contract version and coverage evidence. This is the readiness test the [implementation plan](../GLineage%20Implementation%20Plan.md) sets.
+- **Feedback.** The feedback sessions the pilot owner agrees are written up as notes, ranked by how often each issue came up, as input to Phase 4's views.
+- **The record.** A validation report, `docs/m11-pilot-validation.md`, records each target with its measurement, the drill, the contract findings, the explanation and the feedback. Pilot data stays out of the repository ([design choice 7](#design-choices)).
+
+### Publishing `0.2.0`
+
+The final tag is the validated candidate's commit, with only the version changed ([design choice 1](#design-choices)). CI builds, qualifies and publishes:
+- the package to PyPI, through trusted publishing
+- the image to the GitHub container registry, with a build provenance attestation
+- the artifacts and checksums to a GitHub release
+- the facet schemas to the canonical host, through the existing Pages workflow
+
+Before the repository becomes public, its history is scanned for secrets. After publishing, a clean machine installs the package from PyPI, pulls the image, runs `check_m10` against it, and verifies the schema identities. The README gives the install route, and the Phase 2 plan closes.
+
+## Work plan
+
+| Step | Work | Tests and evidence | Done when | Can start |
+| --- | --- | --- | --- | --- |
+| 1 · Pilot scale | The long-ledger generator. Profiling and fixing projection and rebuild. Timing reports and pages at pilot scale, and cheaper previews if needed. | Rebuild throughput from one peak hour to the 28-day estimate. Catch-up on a long ledger. Page timings in the browser. Every existing test and check. | The 28-day estimate rebuilds within the proposed 30 minutes, and the proposed budgets hold on it. | Now |
+| 2 · Sessions | Expired sign-ins in the interface | A browser test in which the API refuses an expired token. axe and the keyboard, as for every screen. | An expired sign-in leads back to the same page after signing in again. | Now |
+| 3 · Runbook for Phase 2 | Runbook parts for contracts, the classification list and people's sign-in. Keycloak in the local rehearsal. The new readiness checks. | The rehearsal, run as written, with browser sign-in. Tests for the new checks. | The rehearsed deployment signs people in through Keycloak and passes the readiness check. | Now |
+| 4 · Release candidate | Version `0.2.0rc1`, the release workflow, packaging for `0.2.0`, the upgrade guide and release notes | The workflow builds and qualifies a candidate in CI. An upgrade from a `0.1.0rc1` database keeps its reports. | `0.2.0rc1`'s artifacts are on a GitHub pre-release. | Now |
+| 5 · The pilot | Deployment, registration, the agreed period, daily checks, retention, and the drill | The daily check, and the drill's comparison and rebuild time | The period ends with every daily check passed, or each failure explained and fixed. | After the pilot owner's decisions on the pilot and its targets. Pages first, if the pilot's events carry GLineage facets. |
+| 6 · Validation | Targets, contract findings, the explanation, feedback, and the validation report | AC-23 | The validation report shows each agreed target met, and the explanation made from retained evidence alone. | After step 5, with the feedback sessions agreed |
+| 7 · Release `0.2.0` | The final tag, publishing, the install docs, and the Phase 2 plan | The published artifacts verified from a clean machine | `0.2.0` is published under the canonical schema host. | After step 6, with the maintainer named |
+
+Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes go into the candidate and its timings into the upgrade guide.
+
+## Acceptance
+
+| Criterion | What M11 closes |
+| --- | --- |
+| AC-23 · Run the pilot workload for the agreed period | All of it |
+| AC-01 to AC-22 and AC-24 to AC-28 | They pass on `0.2.0`'s published artifacts, as well as in CI. |
+
+**Quality gates.** Every test and check passes, `check_m10` included, on the published image. The agreed targets hold in the rehearsal and on the deployment. The validation report records the explanation. CI is green on the release tag.
+
+## Design choices
+
+These choices come from this plan, not from the Phase 2 plan. The product owner confirmed all eleven on 1 December 2026.
+
+1. **The pilot runs a release candidate, and `0.2.0` is that candidate's commit with only the version changed.** A fix during the pilot makes a new candidate. The targets the fix could affect are then measured again, and the validation report says so.
+2. **The rule version stays `phase2-draft-2` unless M11 changes a rule.** Renaming it alone would start a new series for every report, the pilot's included.
+3. **Long-ledger projection is fixed whatever the targets. Cheaper previews follow only if the agreed load needs them.** A slow rebuild delays every restore and upgrade, whatever the load. Paging the observations in report rows would change the API, so it would come back as a decision.
+4. **Targets are qualified in the rehearsal and confirmed on the deployment.** The rehearsal measures page loads in a browser at the agreed workload. The deployment's daily check times the reads those pages wait on, at the pilot's real volume. People sign in to the deployment through the provider, so a scripted browser can't sign in there without a person's credentials.
+5. **The retention and explanation drill runs on a restored copy.** Raw retention of 30 days removes nothing within a 28-day period, so the live pilot never shows evidence surviving raw removal. The copy shows it without losing raw bodies the pilot might still need.
+6. **Contract findings on pilot evidence aren't manufactured.** If the pilot's sources don't drift, the validation report says so, and the conformance cases remain the evidence for those findings.
+7. **Pilot data stays out of the repository.** The validation report records measurements and anonymised excerpts. Results files, screenshots and pilot contracts stay in the pilot's folder.
+8. **An expired sign-in returns to the same page.** Tokens stay in memory, and there is no silent renewal and no refresh token in the browser, as M10 decided.
+9. **CI builds and publishes releases from tags, and nothing is published from a laptop.** Publishing uses PyPI trusted publishing and a build provenance attestation for the image. Release candidates go to GitHub pre-releases only, so PyPI receives only versions that passed the pilot.
+10. **The quickstart keeps building its image locally,** tagged with the release version. The published image is an alternative for those who don't build.
+11. **The M6 runbook is updated in place** to deploy `0.2.0rc1`. It keeps its links, and it notes what changed for Phase 2.
+
+## Risks
+
+| Risk | Effect | Mitigation |
+| --- | --- | --- |
+| The pilot decisions don't arrive | Phase 2 can't close | Steps 1 to 4 proceed. Request the decisions with a date. Publishing `0.2.0` without pilot validation would need the product owner to decide it, with the gate recorded as open. |
+| The long-ledger fix needs a redesign of projection | M11 grows | Step 1 measures first, and reports the cause and the size of the fix before committing to it. |
+| The pilot's emitters rarely send column lineage | Attribute checks stay *unknown* on most edges | The pilot owner's choice of source covers it, and the readiness check reports the share of edges each check could evaluate. |
+| Setting up the identity provider fails on CORS, audience or group claims | People can't sign in | Step 3 rehearses with Keycloak. The [M10 guide](m10-browser-interface.md#the-identity-provider) lists what the provider needs. |
+| Report documents are too large for the browser at pilot scale | Slow pages | Step 1 measures them. Paging observations would come back as a decision. |
+| The pilot host is slower than the laptop | The targets miss | Run the rehearsal on the pilot host before the period starts. |
+| Publishing can't be undone | A PyPI version can't be reused, and public history can't be withdrawn | Release candidates go only to GitHub. Scan the history for secrets before going public. The final tag reuses the validated commit. |
+| Pilot contracts and findings are sensitive | Wider exposure | Reader access covers the whole graph until Phase 5. Keep the pilot's readers to its teams, and keep pilot data out of the repository. |
+
+## References
+
+- [Phase 2 plan · M11](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020), its acceptance criteria and its open decisions
+- [Implementation plan](../GLineage%20Implementation%20Plan.md): the pilot readiness test and the release gates
+- [M6 pilot readiness runbook](m6-pilot-readiness.md) and [why pilot ingest misses its latency budget](m6-ingest-latency.md)
+- [M8 contract checks guide](m8-contract-checks.md#upgrade-back-up-and-roll-back), for the rebuild timings
+- [M10 browser interface guide](m10-browser-interface.md)
+- [M5 quickstart and release qualification](m5-release.md)
+- [PyPI trusted publishing](https://docs.pypi.org/trusted-publishers/), and GitHub's artifact attestations for build provenance

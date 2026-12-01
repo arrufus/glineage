@@ -651,11 +651,14 @@ Part of this step is undone. Version `0-2-0` is defined, served by the service a
 | --- | --- | --- |
 | Pilot source, workload, retention and targets | Confirm or replace the proposals in part 1, choosing a source that emits column lineage. | Pilot owner |
 | How the monitor confirms receipts | Agree the design in part 7 before the pilot period starts. | Pilot source team |
-| Pages enablement and package names | Enable Pages and claim the names before any external user sees a `_schemaURL`. | Product owner |
-| OpenLineage community review | Raise the facets with the community once the pilot shows them in use, at M11. | Product owner |
-| Sustainability route | Decide who maintains GLineage before 0.2.0 is public. | Product owner |
+| The maintainer for `0.2.x` | Name them in the README before 0.2.0 is published. | Product owner |
 
 Record each decision in this table and in the [Phase 2 plan](../GLineage%20Phase%202%20Plan.md).
+
+Decided on 1 December 2026, as the [M11 plan](m11-pilot-validation-release-plan.md#decisions) records:
+- **Pages and package names.** The repository becomes public at 0.2.0, which enables Pages without a paid plan. The package is `glineage` on PyPI and the image `ghcr.io/arrufus/glineage`, claimed in M11 before the pilot. If the pilot's events carry GLineage facets, the schemas are published before the pilot starts.
+- **The OpenLineage community review.** After the pilot validates, with its evidence of the facets in use, and no later than 0.2.0.
+- **Sustainability.** 0.2.x receives security and correctness fixes for six months.
 
 Decided on 26 November 2026: while GLineage is experimental, the pilot runs its own token issuer, as part 4 describes. The service verifies its tokens as it would an enterprise issuer's, so moving to one later changes only the auth file.
 

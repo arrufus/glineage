@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8, M9 and M10 are complete · 1 December 2026
+**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8, M9 and M10 are complete, and M11 is planned · 1 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -223,6 +223,23 @@ The [M10 browser interface guide](docs/m10-browser-interface.md) covers opening 
 4. Gather stewards' and reviewers' feedback on the interface. Use it to scope Phase 4's views.
 5. Publish `0.2.0`: the facet specification under the canonical host, the conformance set with the new cases, the CLI and helper packages, and the container image with the interface.
 
+**Decision, 1 December 2026.** The product owner decided how `0.2.0` is published and supported:
+
+- **Publication.** The repository becomes public at `0.2.0`. The package is `glineage` on PyPI and the image `ghcr.io/arrufus/glineage`, both published from CI.
+- **Support.** `0.2.x` receives security and correctness fixes for six months, under a maintainer the README names.
+- **Community review.** The facets go to the OpenLineage community after the pilot validates, no later than `0.2.0`.
+- **People's sign-in for the pilot.** The enterprise provider, or else a self-hosted Keycloak.
+
+The pilot owner's decisions on the source, workload and targets are still open. Their targets now include page loads and a rebuild of the pilot's ledger.
+
+The [M11 plan](docs/m11-pilot-validation-release-plan.md) sets out the design and the work steps. Steps 1 to 4 can start now:
+- projection on a long ledger
+- expired sign-ins
+- the pilot runbook for Phase 2
+- the release candidate `0.2.0rc1`
+
+The plan also records eleven design choices, which the product owner confirmed the same day.
+
 ## Acceptance criteria
 
 Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specification.md#acceptance-criteria), which must keep passing.
@@ -264,16 +281,21 @@ Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specificati
 | Who signs people in to the pilot | GLineage trusts more than one issuer. The pilot keeps its token issuer for producers and monitors, and adds an OpenID Connect provider for people: the enterprise provider if one is available, or a self-hosted one. | [M10](#m10--browser-interface), 1 December 2026 |
 | Interface scope | Read-first, plus report preview and issuance. Registry writes stay in the CLI and API. | [M10](#m10--browser-interface), 1 December 2026 |
 | Accessibility standard | WCAG 2.2 AA for core screens, usable with a keyboard alone. A table lists the graph's edges. | [M10](#m10--browser-interface), 1 December 2026 |
+| Self-hosted sign-in for the pilot | If the enterprise identity provider can't register a public client for GLineage in time, the pilot runs Keycloak, pinned by digest, beside the service. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
+| Publication and repository visibility | The repository becomes public at `0.2.0`. The package is `glineage` on PyPI and the image `ghcr.io/arrufus/glineage`, both published from CI. M11 claims both names before the pilot. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
+| Support after `0.2.0` | `0.2.x` receives security and correctness fixes for six months. The README names the maintainer before `0.2.0` is published. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
+| OpenLineage community review | After the pilot validates, with its evidence of the facets in use, and no later than `0.2.0` | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
 
-The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices), the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices) and the [M10 plan](docs/m10-browser-interface-plan.md#design-choices).
+The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices), the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices), the [M10 plan](docs/m10-browser-interface-plan.md#design-choices) and the [M11 plan](docs/m11-pilot-validation-release-plan.md#design-choices).
 
 ## Decisions needed
 
 | Decision | Recommendation | Owner | Needed before |
 | --- | --- | --- | --- |
-| Pilot source, workload, retention and targets | Choose a source that already emits OpenLineage with column lineage, so M8 has evidence to check. | Pilot owner | M6 |
-| Package names and repository organisation | Reserve both before `0.2.0` is public, alongside the published schema host. | Product owner | M6 |
-| OpenLineage community review timing and sustainability route | Raise the facets with the community once the pilot shows them in use, and decide sustainability before `0.2.0` is public. | Product owner | M11 |
+| Pilot source, monitor, period, workload, retention and host | Confirm or replace the [M6 proposals](docs/m6-pilot-readiness.md#pilot-decisions). Choose a source that already emits OpenLineage with column lineage, so M8 has evidence to check, and state how often people and dashboards read reports. | Pilot owner | M11 step 5 |
+| Pilot targets | Keep the M6 proposals, and add page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes. | Pilot owner | M11 step 5 |
+| Interface feedback | Two to four stewards and reviewers from the pilot's teams, each in a 45-minute session in the pilot's third week | Pilot owner | M11 step 6 |
+| The maintainer for `0.2.x` | Name them in the README. | Product owner | M11 step 7 |
 
 ## Risks
 
