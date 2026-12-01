@@ -1,6 +1,6 @@
 # M8 · Schema drift and out-of-scope attributes · Plan
 
-**Status** In progress. Steps 1 to 4 of 7 are done · 1 December 2026
+**Status** In progress. Steps 1 to 5 of 7 are done · 1 December 2026
 
 M8 makes reconciliation contract-aware. A report compares the schema an observation carries with the contract its agreement cites, and the attributes a consumer read with the attributes the agreement permits. A missing or retyped attribute produces *Drift*. Reading an attribute outside the permitted list produces a new finding, *Out-of-scope attributes*. Where the evidence isn't there, the check says *unknown*, never compliant. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m8--schema-drift-and-out-of-scope-attributes) defines the milestone, and its exit is:
 
@@ -206,7 +206,9 @@ Step 1 comes first. Steps 3 and 4 can run in parallel once steps 1 and 2 are don
     - For a push, the basis is the output's lineage, which lists the attributes written. A provider's output schema never counts as the columns read.
     - A transit trace whose field-level lineage takes every delivered field from other inputs shows no attribute of the origin, so its check is permitted with no attributes.
     - The finding's evidence adds the receipts that show each attribute outside the list: its lineage receipts, or the schema receipt.
-- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10, [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules, and [test_m8_attribute_checks.py](../tests/test_m8_attribute_checks.py) has 13. All 548 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
+- **Step 5 is done.** Reports use rule version `phase2-draft-1`, set by `RULE_VERSION` in [reconciliation.py](../src/glineage/reconciliation.py). A report issued under `mvp-draft-4` on an M7 database reads the same after the upgrade, its finding histories are unchanged, and reissuing it starts a new series at the same checkpoint. Issued contract findings and their histories survive raw reduction and a rebuild.
+- **Found in the build of step 5.** Rows for agreements without contract terms are identical under both versions. Two parts of a report embed whole observation documents, though: a row's `inferredObservations` and the report's `inferredCandidates`. From M8 those documents also carry `columnEvidence` and `schemaReceiptId` where the evidence has them. That comes from step 1's projection, not from the rules, and reports issued before the upgrade keep their documents as issued.
+- **Tests.** [test_m8_column_evidence.py](../tests/test_m8_column_evidence.py) has 9 tests, [test_m8_contract_join.py](../tests/test_m8_contract_join.py) has 10, [test_m8_schema_checks.py](../tests/test_m8_schema_checks.py) has 26, 16 of them type rules, [test_m8_attribute_checks.py](../tests/test_m8_attribute_checks.py) has 13 and [test_m8_rule_version.py](../tests/test_m8_rule_version.py) has 2. All 550 tests pass against PostgreSQL 16.14, and so do `check_m1` to `check_m4` and `check_m7`.
 
 ## Acceptance
 

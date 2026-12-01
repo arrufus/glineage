@@ -15,6 +15,10 @@ from .query import _OBSERVATIONS, _snapshot
 from .schema_checks import SchemaChecks, load_columns_read
 
 
+# Names the rules a report applies. A report series is keyed by it, so a new version starts new series and leaves
+# reports issued under earlier versions, and their finding histories, as they were. Bump it whenever a rule changes.
+# M8 added schema and attribute checks and the out_of_scope_attributes finding.
+RULE_VERSION = "phase2-draft-1"
 FINDING_ORDER = (
     "claim_mismatch", "expired_but_flowing", "undeclared_flow", "out_of_scope_attributes", "drift", "version_lag",
     "dormant_agreement", "unverified_agreement", "governed_flow",
@@ -37,7 +41,7 @@ class ReportSlice:
     minimum: int | None
     settings: dict
     provisional: bool = False
-    rule_version: str = "mvp-draft-4"
+    rule_version: str = RULE_VERSION
 
     @property
     def request(self):
@@ -65,7 +69,7 @@ def report_slice(store, request, default_environment, *, issuing=False):
         **store.report_settings,
     }
     return ReportSlice(end, request.environment or default_environment, request.lookbackSeconds, request.minCheckpoint, settings,
-                       provisional=end > now)
+                       provisional=end > now, rule_version=RULE_VERSION)
 
 
 def _authority(revisions, at):
