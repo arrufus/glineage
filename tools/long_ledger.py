@@ -5,6 +5,10 @@ datasets, transit hand-offs, and a checkpoint and heartbeat for the monitoring s
 events, so receipts arrive as they would. Ingest runs in process with the projector off. Then the tool times live
 projection as it catches up, in the projector's batches, and a full rebuild.
 
+With --reads, it then times previews of each environment's report, and reads of a report issued for it, through the API
+in process. With --browser, it also starts the service on the ledger and times the report page, an edge's detail and the
+report's graph in a browser. The interface must be built into the package, as for check_m10.
+
 An hour carries a share of the profile's peak hour, a tenth by default. At that share, 672 hours, 28 days, give about
 350,000 ledger entries.
 """
@@ -16,6 +20,8 @@ import json
 import os
 from pathlib import Path
 import pstats
+import shutil
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -23,7 +29,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from check_m1 import CONFORMANCE, test_schema
+from check_m1 import CONFORMANCE, running_service, test_schema
 from check_m5 import headers_by_role
 from glineage.api import create_app
 from glineage.auth import AuthConfig, Authenticator
@@ -31,7 +37,10 @@ from glineage.projection import project_batch, rebuild_projection
 from glineage.quickstart import _credentials
 from glineage.sdk import run_event, share_facet
 from glineage.storage import Store
-from measure_m5 import EMITTER, LINEAGE, fixture, load_profile, updates
+from measure_m5 import EMITTER, LINEAGE, fixture, load_profile, percentile, updates
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class Clock:
@@ -123,6 +132,64 @@ def timed_rebuild(store, profile_path=None):
     return {**result, "seconds": round(time.perf_counter() - began, 2)}
 
 
+def _timed(action, samples):
+    """Run `action` `samples` times. Returns the last response and the times in milliseconds."""
+    times, response = [], None
+    for _ in range(samples):
+        began = time.perf_counter()
+        response = action()
+        times.append((time.perf_counter() - began) * 1000)
+        if response.status_code >= 300:
+            raise RuntimeError(f"{response.request.url} returned {response.status_code}: {response.text[:300]}")
+    return response, times
+
+
+def _summary(times, document):
+    rows = document["rows"]
+    return {"samples": len(times), "p50Milliseconds": round(percentile(times, 0.5)),
+            "p95Milliseconds": round(percentile(times, 0.95)), "maxMilliseconds": round(max(times)),
+            "rows": len(rows), "observations": sum(len(row["observations"]) for row in rows)}
+
+
+def time_reads(client, headers, environments, report_end, samples):
+    """Time previews and reads of an issued report for each environment. Returns the timings, and for each
+    environment, the issued report and its edge with the most observations, for the browser to open."""
+    timings, opened = [], []
+    for environment in environments:
+        scope = {"environment": environment, "reportEnd": report_end.isoformat()}
+        previewed, previews = _timed(lambda: client.post("/api/v1/reports/preview", headers=headers["reader"], json=scope),
+                                     samples)
+        issued = client.post("/api/v1/reports", headers=headers["issuer"], json=scope)
+        if issued.status_code >= 300:
+            raise RuntimeError(f"Issuing a report returned {issued.status_code}: {issued.text[:300]}")
+        report_id = issued.json()["reportId"]
+        read, reads = _timed(lambda: client.get(f"/api/v1/reports/{report_id}", headers=headers["reader"]), samples)
+        document = read.json()
+        timings.append({"environment": environment, "documentBytes": len(read.content),
+                        "preview": _summary(previews, previewed.json()), "read": _summary(reads, document)})
+        busiest = max(document["rows"], key=lambda row: len(row["observations"]))["edge"]
+        opened.append({"environment": environment, "reportId": report_id, "rows": len(document["rows"]),
+                       "edge": {"provider": busiest["providerId"], "consumer": busiest["consumerId"],
+                                "namespace": busiest["dataset"]["namespace"], "name": busiest["dataset"]["name"]}})
+    return timings, opened
+
+
+def time_pages(dsn, credentials, opened, samples):
+    """Start the service on the ledger and time its pages in a browser, with ui/e2e/scale.spec.ts."""
+    with TemporaryDirectory(prefix="glineage-scale-") as temp:
+        auth, output = Path(temp) / "auth.json", Path(temp) / "pages.json"
+        auth.write_text(json.dumps(credentials))
+        with running_service(dsn, auth, Path(temp) / "service.log") as (client, _):
+            env = {**os.environ, "GLINEAGE_SCALE_UI": str(client.base_url).rstrip("/"),
+                   "GLINEAGE_SCALE": json.dumps({"reports": opened, "samples": samples, "output": str(output)})}
+            # Playwright's report goes to stderr, so stdout carries only this tool's JSON.
+            code = subprocess.run([shutil.which("npx"), "playwright", "test", "scale.spec.ts"], cwd=ROOT / "ui", env=env,
+                                  stdout=sys.stderr).returncode
+        if code or not output.exists():
+            raise RuntimeError("The browser timing failed")
+        return json.loads(output.read_text())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--hours", type=int, default=24, help="Hours of traffic after the fixture")
@@ -132,6 +199,8 @@ def main():
     parser.add_argument("--skip-catch-up", action="store_true", help="Time only the rebuild")
     parser.add_argument("--profile-rebuild", help="Write a cProfile of the rebuild to this file")
     parser.add_argument("--top", type=int, default=0, help="Print the rebuild's most expensive functions")
+    parser.add_argument("--reads", type=int, default=0, help="Time this many previews and report reads per environment")
+    parser.add_argument("--browser", type=int, default=0, help="Time this many opens of each page in a browser")
     args = parser.parse_args()
     if not os.environ.get("GLINEAGE_TEST_DSN"):
         parser.error("Set GLINEAGE_TEST_DSN to a disposable PostgreSQL database")
@@ -166,6 +235,15 @@ def main():
         print(f"Rebuild took {result['rebuild']['seconds']} s", file=sys.stderr)
         if args.top:
             pstats.Stats(profile_path, stream=sys.stderr).sort_stats("cumulative").print_stats(args.top)
+        if args.reads or args.browser:
+            environments = [generated["environment"], generated["transitEnvironment"]]
+            with TestClient(create_app(dsn, auth, run_projector=False, clock=clock)) as client:
+                result["reads"], opened = time_reads(client, headers, environments, clock.at, max(args.reads, 1))
+            for item in result["reads"]:
+                print(f"{item['environment']}: preview p95 {item['preview']['p95Milliseconds']} ms, read p95 "
+                      f"{item['read']['p95Milliseconds']} ms, {item['documentBytes']:,} bytes", file=sys.stderr)
+            if args.browser:
+                result["pages"] = time_pages(dsn, credentials, opened, args.browser)
     print(json.dumps(result, indent=2))
 
 

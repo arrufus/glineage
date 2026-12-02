@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import type { FindingRevision, IssuedReportSummary, Schemas } from "../api/client";
-import { Failure, Field, Loading, Receipt, Receipts, ShowMore, useApi, usePages, words } from "../components";
+import { Failure, Field, Loading, Receipt, Receipts, ShowMore, useApi, usePages, useShownMark, words } from "../components";
 import { FINDING_CODES } from "../findings";
 import { AttributeChecks, ClassificationSection, classificationLabel, SchemaChecks } from "./contracts";
 import { Link, query, useNavigate, withQuery } from "../routing";
@@ -126,6 +126,7 @@ export function ReportOverview({ source }: { source: ReportSource }) {
   const [environment, setEnvironment] = useState("");
   // The filter by finding is the API's own, so the rows shown are the API's for that filter.
   const { data, error, pending, refreshing } = useReport(source, finding || null);
+  useShownMark("glineage:report-shown", Boolean(data));
   if (error) return <Failure message={error} />;
   if (!data) return <Loading what="the report" pending={pending} />;
   const environments = [...new Set(data.rows.flatMap((row) => [row.edge.providerEnvironment, row.edge.consumerEnvironment]))]
@@ -319,6 +320,7 @@ function classificationCell(row: Row) {
 
 export function EdgeDetail({ source }: { source: ReportSource }) {
   const { data, error, pending } = useReport(source);
+  useShownMark("glineage:edge-shown", Boolean(data));
   if (error) return <Failure message={error} />;
   if (!data) return <Loading what="the report" pending={pending} />;
   const wanted = { provider: query("provider"), consumer: query("consumer"), namespace: query("namespace"), name: query("name") };

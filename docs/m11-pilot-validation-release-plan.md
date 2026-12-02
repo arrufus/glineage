@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 2 and 3 are done, and step 4 is done except publishing the candidate. Step 1 is done. The pilot owner's decisions are open · 1 December 2026
+**Status** In progress. Steps 2 and 3 are done, and step 4 is done except publishing the candidate. Step 1 is done. The pilot owner's decisions are open · 2 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -139,9 +139,9 @@ Before the repository becomes public, its history is scanned for secrets. After 
 
 Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes go into the candidate and its timings into the upgrade guide.
 
-**Progress, 1 December 2026.**
+**Progress, 2 December 2026.**
 
-- **Step 1 is done.** It measured the cause, fixed what needed no redesign, and then redesigned transit scoping, which the product owner confirmed on 1 December 2026, as the [risks](#risks) required.
+- **Step 1 is done.** It measured the cause, fixed what needed no redesign, and then redesigned transit scoping, which the product owner confirmed on 1 December 2026, as the [risks](#risks) required. Then it timed reports and pages on 28 days, and fixed a preview cost that grew with the ledger.
     - **A long-ledger generator.** [long_ledger.py](../tools/long_ledger.py) builds a ledger at the pilot profile's rates, hour by hour, with a tenth of the peak hour each hour by default. It ingests in process with the service's clock following the events. Then it times live projection catching up, in the projector's batches, and a full rebuild, optionally under a profiler.
     - **What the current code took.** On a laptop with PostgreSQL 16.14 in Docker:
 
@@ -199,6 +199,27 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
 
       A day's rebuild fell from 672 s to 18 s, and 28 days rebuild in under 14 minutes, within the proposed 30. Live catch-up takes the same time for each entry: every 5,000 entries of the week took 7 to 8.4 s, from the first to the last. A rebuild still grows a little faster than the ledger, from 1.4 ms an entry for a day to 1.6 ms for a week and 2.3 ms for 28 days. The day's and the week's rebuilds matched live projection. The 28-day ledger was rebuilt without catching up first, so there was nothing to compare it with.
     - **What producers need.** A hand-off pairs by ID only if every event that lists the dataset carries it. Part 7 of the [runbook](m6-pilot-readiness.md#producer) now says so. Hand-offs without IDs still pair by window, bounded as M6 bounded them.
+    - **Reports and pages on 28 days.** With `--reads N`, the generator times previews and reads of an issued report for each environment, through the API in process. With `--browser N`, it also starts the service on the ledger and runs [scale.spec.ts](../ui/e2e/scale.spec.ts), which times three pages in a browser: the report, the detail of its edge with the most observations, and its graph. A first open uses a new browser with nothing cached, so the interface loads first. Signing in isn't timed, because it depends on the person and the provider. The report page and edge detail now mark when they first show the report, as the graph marks its first draw.
+    - **A preview grew with the ledger.** The main environment's preview took 87 ms at p95 on six hours, but 1,971 ms on 28 days, against the pilot's report budget of 2,000 ms. Its report held the same 240 observations. Each cadence check's historical support read every checkpoint since the scope began, and parsed each one's interval again. Now:
+        - historical support finds by bisection the few checkpoints that can cover the interval
+        - a report clips each scope's checkpoints once, not once for each edge
+        - each checkpoint's interval is parsed once
+
+      [test_m11_coverage_lookup.py](../tests/test_m11_coverage_lookup.py) checks that the bisection decides as reading every checkpoint does, on 12,000 random intervals, about a fifth of them covered. [test_m11_long_ledger.py](../tests/test_m11_long_ledger.py) runs the generator on an hour, so the tool keeps working.
+    - **Timings on 28 days, 356,175 entries, after the fix.** Each is over 20 samples:
+
+      | Environment | Report | Preview p95 | Read p95 | Document |
+      | --- | --- | --- | --- | --- |
+      | The profile's 60 datasets | 60 rows, 240 observations | 1,305 ms | 24 ms | 496 KB |
+      | The transit store | 1 row, 4,032 hand-offs | 384 ms | 125 ms | 3.0 MB |
+
+      | Page | Report p95 (first open) | Edge detail p95 (first open) | Graph p95 (first open) |
+      | --- | --- | --- | --- |
+      | The profile's 60 datasets | 28 ms (26 ms) | 24 ms (29 ms) | 30 ms (378 ms) |
+      | The transit store | 132 ms (123 ms) | 316 ms (323 ms) | 132 ms (455 ms) |
+
+      Loading the interface took 61 to 91 ms before each first open. A graph's first open also loads the graph library. Every page meets the proposed 2 s at p95 and 4 s on a first open, and every read meets the report budget. The **Graph** tab previews an environment, so it opens in about a preview's time.
+    - **What a preview still costs.** A preview reads every observation in the environment from the last 7 days. An edge without a cadence uses the default lookback of 7 days, so a report's reading horizon is 7 days for every edge. At the pilot profile's rates, that is about 40,000 observations, which take about 0.8 s of each preview to read and decode. The cost stops growing after 7 days. A horizon for each edge would cut it, but the volume check counts measurements across the whole horizon, so a narrower one could change a result. That would be a rule change, made only if the agreed load needs it ([design choice 3](#design-choices)). An issued report is read as stored, in 24 ms.
 - **Step 2 is done.** When the API refuses a token, as it does once one expires, the interface drops the token and shows the sign-in page. The page says the sign-in has expired. Signing in again, through the provider or locally, returns to the same address, query included. The browser still gets no refresh token and renews nothing silently. A browser test signs in through the test identity provider, has the API refuse the token, and signs in again to the same page. axe checks the sign-in page.
 - **Step 3 is done.**
     - **The runbook** deploys `0.2.0rc1`. Part 3's rehearsal now also:

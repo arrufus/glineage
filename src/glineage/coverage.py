@@ -1,7 +1,10 @@
 """Evaluate completeness and recency from scoped, immutable coverage records."""
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import cached_property
+from itertools import accumulate
 
 from .aliases import canonical
 from .models import Instant, selector_matches
@@ -66,6 +69,8 @@ class Scope:
     assertions: list = field(default_factory=list)
     invalidations: list = field(default_factory=list)
     repairs: dict = field(default_factory=lambda: defaultdict(list))
+    # A scope is loaded for one evaluation, so what it derives from its assertions is kept for that evaluation.
+    _clipped: dict = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def from_data(cls, data, aliases):
@@ -110,10 +115,36 @@ class Scope:
                 and namespace == selector["namespace"] and selector_matches(selector["name"], name))
 
     def clipped(self, end):
-        # Use the clipped end of every assertion, including those which a gap will invalidate.
-        bounds = Interval(self.start, min(self.end or end, end))
-        return [(clipped, entry) for entry in self.assertions
-                if (clipped := entry.interval.intersection(bounds))]
+        # Use the clipped end of every assertion, including those which a gap will invalidate. Every edge in a report
+        # clips at the report's end, so the result is kept for each end.
+        if end not in self._clipped:
+            bounds = Interval(self.start, min(self.end or end, end))
+            self._clipped[end] = [(clipped, entry) for entry in self.assertions
+                                  if (clipped := entry.interval.intersection(bounds))]
+        return self._clipped[end]
+
+    @cached_property
+    def _ordered(self):
+        """The assertions clipped to the scope's own bounds, in the order `cover` reads them, with their start times and
+        the latest end reached so far, for finding the few that can cover an interval."""
+        spans = []
+        for entry in self.assertions:
+            start = max(entry.interval.start, self.start)
+            end = entry.interval.end if self.end is None else min(entry.interval.end, self.end)
+            if start < end:
+                spans.append((Interval(start, end), entry))
+        spans.sort(key=lambda pair: (pair[0].start, pair[1].position))
+        return spans, [span.start for span, _ in spans], list(accumulate((span.end for span, _ in spans), max))
+
+    def covering(self, interval):
+        """The assertions `cover` can use for `interval`, as `clipped(interval.end)` gives them.
+
+        `cover` skips a span that ends by the point it has reached, and stops at one that starts after it, or once it
+        reaches the interval's end. So the spans before the first whose running latest end passes the interval's
+        start, and those starting at or after its end, never change its result, and clipping at the end doesn't either.
+        """
+        spans, starts, reach = self._ordered
+        return spans[bisect_right(reach, interval.start):bisect_left(starts, interval.end)]
 
     def blockers(self, interval, edge):
         blocking = []
@@ -168,7 +199,7 @@ class Record:
     received: Instant
     aliases: dict
 
-    @property
+    @cached_property
     def interval(self):
         interval = self.data.get("interval")
         return Interval.parse(interval) if interval else None
@@ -340,7 +371,7 @@ def edge_completeness(scopes, edge, end, seconds):
 
 def historical_support(scopes, edge, interval):
     for scope in scopes:
-        complete, used, _, repairs = scope.cover(interval, edge, scope.clipped(interval.end))
+        complete, used, _, repairs = scope.cover(interval, edge, scope.covering(interval))
         if complete:
             return {"scopeId": scope.id, "evidenceReceipts": _records([*used, *repairs])}
     return None

@@ -2,6 +2,14 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "./api/client";
 import { Link, withQuery } from "./routing";
 
+/** Mark when a page first shows its document, as the graph marks its first draw, for the browser tests' timing and any
+ * page monitor. */
+export function useShownMark(name: string, shown: boolean) {
+  useEffect(() => {
+    if (shown) performance.mark(name);
+  }, [name, shown]);
+}
+
 /** Read one API document. Pending reads wait and try again while projection catches up. When the path changes, as a
  * filter does, the previous document stays until the next arrives, so the page and the keyboard focus stay put. */
 export function useApi<T>(path: string | null, init?: RequestInit) {
