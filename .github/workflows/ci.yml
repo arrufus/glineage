@@ -160,23 +160,31 @@ jobs:
             --workload "$RUNNER_TEMP/qualified/glineage-qualification/reference-results.json" \
             --tests-report "$RUNNER_TEMP/qualified/release-python/pytest.xml"
           (cd "$RELEASE_DIR" && sha256sum -c SHA256SUMS)
+      # Each publishing step can run again, so a rerun of this job finishes what an earlier attempt began.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          case "$VERSION" in *rc*) kind=--prerelease ;; *) kind=--latest ;; esac
-          gh release create "$GITHUB_REF_NAME" $kind --verify-tag --title "GLineage $VERSION" \
-            --notes-file docs/release-0.2.0.md "$RELEASE_DIR"/*
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber "$RELEASE_DIR"/*
+          else
+            case "$VERSION" in *rc*) kind=--prerelease ;; *) kind=--latest ;; esac
+            gh release create "$GITHUB_REF_NAME" $kind --verify-tag --title "GLineage $VERSION" \
+              --notes-file docs/release-0.2.0.md "$RELEASE_DIR"/*
+          fi
       - if: ${{ !contains(github.ref_name, 'rc') }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ env.RELEASE_DIR }}/glineage-${{ env.VERSION }}*
-      - if: ${{ !contains(github.ref_name, 'rc') }}
+      # 0.2.0rc1 also goes to PyPI, as a pre-release, to claim the package's name. The product owner decided this on
+      # 2 December 2026. Other candidates stay on GitHub only.
+      - if: ${{ !contains(github.ref_name, 'rc') || github.ref_name == 'v0.2.0rc1' }}
         run: mkdir -p "$RUNNER_TEMP/pypi" && cp "$RELEASE_DIR/glineage-$VERSION-py3-none-any.whl" "$RELEASE_DIR/glineage-$VERSION.tar.gz" "$RUNNER_TEMP/pypi/"
-      - if: ${{ !contains(github.ref_name, 'rc') }}
+      - if: ${{ !contains(github.ref_name, 'rc') || github.ref_name == 'v0.2.0rc1' }}
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: ${{ runner.temp }}/pypi
+          skip-existing: true
       - if: ${{ !contains(github.ref_name, 'rc') }}
         id: image
         name: Push the image to the GitHub container registry

@@ -255,10 +255,7 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
       The tag matched the version, the evidence qualified `0.2.0rc1`, and every checksum verified. Publishing itself, to GitHub, PyPI and the registry, can only run on a real tag.
     - **[The release notes and upgrade guide](release-0.2.0.md)** are the GitHub release's text. They cover what 0.2.0 adds, installing and checking it, upgrading from `0.1.0rc1`, and its limits.
     - **Not done.** The candidate isn't tagged or pushed yet. That waits for the product owner's go-ahead.
-- **A conflict for the product owner.** Decision 5 says to claim the PyPI name now. Design choice 9 says candidates go only to GitHub. PyPI gives a name to whoever uploads first, so claiming it needs an upload. `glineage` was still free on PyPI and TestPyPI on 1 December 2026. Three ways forward:
-    - **Upload `0.2.0rc1` to PyPI as a pre-release.** pip skips pre-releases unless asked. This is the recommendation: the name is claimed by a real, qualified build, and choice 9 changes for this one candidate.
-    - **Upload a placeholder `0.0.0`.** It claims the name, but PyPI then carries a package that does nothing.
-    - **Wait for `0.2.0`.** This keeps choice 9, but someone else could take the name first.
+- **PyPI's name, decided on 2 December 2026.** Decision 5 said to claim the PyPI name now, and design choice 9 said candidates go only to GitHub. PyPI gives a name to whoever uploads first, so claiming it needs an upload. The product owner chose to upload `0.2.0rc1` to PyPI as a pre-release, which pip skips unless asked. The name is then claimed by a real, qualified build. The release job's PyPI steps run for this one tag as well as for final versions. Its publishing steps can run again, so a rerun finishes what an earlier attempt began. The other options were a placeholder `0.0.0`, or waiting for `0.2.0` and risking the name.
 
 ## Acceptance
 
@@ -281,7 +278,7 @@ These choices come from this plan, not from the Phase 2 plan. The product owner 
 6. **Contract findings on pilot evidence aren't manufactured.** If the pilot's sources don't drift, the validation report says so, and the conformance cases remain the evidence for those findings.
 7. **Pilot data stays out of the repository.** The validation report records measurements and anonymised excerpts. Results files, screenshots and pilot contracts stay in the pilot's folder.
 8. **An expired sign-in returns to the same page.** Tokens stay in memory, and there is no silent renewal and no refresh token in the browser, as M10 decided.
-9. **CI builds and publishes releases from tags, and nothing is published from a laptop.** Publishing uses PyPI trusted publishing and a build provenance attestation for the image. Release candidates go to GitHub pre-releases only, so PyPI receives only versions that passed the pilot.
+9. **CI builds and publishes releases from tags, and nothing is published from a laptop.** Publishing uses PyPI trusted publishing and a build provenance attestation for the image. Release candidates go to GitHub pre-releases only, so PyPI receives only versions that passed the pilot. The one exception is `0.2.0rc1`, which also goes to PyPI as a pre-release to claim the name, as the product owner decided on 2 December 2026.
 10. **The quickstart keeps building its image locally,** tagged with the release version. The published image is an alternative for those who don't build.
 11. **The M6 runbook is updated in place** to deploy `0.2.0rc1`. It keeps its links, and it notes what changed for Phase 2.
 

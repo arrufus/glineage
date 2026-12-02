@@ -2,7 +2,7 @@
 
 GLineage 0.2.0 makes reconciliation contract-aware and puts GLineage in a browser. Reports now check observed schemas and attributes against the contract each agreement cites, rank flows by classification, and show which consumers pin which contract version. People sign in through an OpenID Connect provider to read reports, follow a finding to its evidence and history, and see the graph coloured by finding.
 
-Release candidates, such as `0.2.0rc1`, are GitHub pre-releases for the pilot. `0.2.0` follows once the pilot validates, as the [M11 plan](m11-pilot-validation-release-plan.md) sets out.
+Release candidates, such as `0.2.0rc1`, are GitHub pre-releases for the pilot. `0.2.0rc1` is also on PyPI, as a pre-release that pip installs only when asked: `pip install "glineage[server]==0.2.0rc1"`. `0.2.0` follows once the pilot validates, as the [M11 plan](m11-pilot-validation-release-plan.md) sets out.
 
 ## What's new since 0.1.0rc1
 
