@@ -68,7 +68,8 @@ def export(directory, image, compatibility, workload, tests):
     pending = archive.with_suffix(".tmp")
     try:
         with subprocess.Popen(["docker", "image", "save", image], stdout=subprocess.PIPE) as process:
-            with pending.open("wb") as destination, gzip.GzipFile(fileobj=destination, filename="", mtime=0) as compressed:
+            with (pending.open("wb") as destination,
+                  gzip.GzipFile(fileobj=destination, mode="wb", filename="", mtime=0) as compressed):
                 copyfileobj(process.stdout, compressed)
             if process.wait(timeout=30):
                 raise RuntimeError("Docker could not export the image")

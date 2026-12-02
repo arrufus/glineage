@@ -247,6 +247,12 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
         - a final version also goes to PyPI, through trusted publishing, and to `ghcr.io/arrufus/glineage`, each with a build provenance attestation
 
       The packaging tool counts passed tests from pytest's JUnit report, pins facet schema `0-2-0` and the interface's lockfile, and labels a candidate as such.
+    - **The release job, rehearsed.** The job runs only on a tag, so it was rehearsed before tagging. An upload of several paths keeps them under their common folder, and the service job's wheel and test report sat in two folders. The release job would have found neither. The service job now copies them into one folder before uploading. A test checks that each file the release job reads sits at the root of an artifact another job uploads. Then the release job's own scripts ran locally for the tag `v0.2.0rc1`:
+        - the compatibility evidence came from CI's run on `362e3c8`
+        - the wheel and source archive were built here
+        - the image was loaded back from its archive, as on the runner
+
+      The tag matched the version, the evidence qualified `0.2.0rc1`, and every checksum verified. Publishing itself, to GitHub, PyPI and the registry, can only run on a real tag.
     - **[The release notes and upgrade guide](release-0.2.0.md)** are the GitHub release's text. They cover what 0.2.0 adds, installing and checking it, upgrading from `0.1.0rc1`, and its limits.
     - **Not done.** The candidate isn't tagged or pushed yet. That waits for the product owner's go-ahead.
 - **A conflict for the product owner.** Decision 5 says to claim the PyPI name now. Design choice 9 says candidates go only to GitHub. PyPI gives a name to whoever uploads first, so claiming it needs an upload. `glineage` was still free on PyPI and TestPyPI on 1 December 2026. Three ways forward:

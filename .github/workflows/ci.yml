@@ -44,14 +44,15 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: ui
       - run: .venv/bin/python tools/check_m10.py
-      # On a version tag, the release job publishes the wheel and source archive this job qualified.
+      # On a version tag, the release job publishes the wheel and source archive this job qualified, and counts the tests
+      # that passed. An artifact of several paths keeps them under their common folder, so they go up from one folder.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: mkdir -p "$RUNNER_TEMP/release-python" && cp dist/glineage-* "$RUNNER_TEMP/pytest.xml" "$RUNNER_TEMP/release-python/"
       - if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-python
-          path: |
-            dist/glineage-*
-            ${{ runner.temp }}/pytest.xml
+          path: ${{ runner.temp }}/release-python
       - if: always()
         run: docker compose down
 
@@ -152,7 +153,7 @@ jobs:
       - name: Assemble the release
         run: |
           mkdir -p "$RELEASE_DIR"
-          cp "$RUNNER_TEMP"/qualified/release-python/dist/glineage-* "$RELEASE_DIR/"
+          cp "$RUNNER_TEMP"/qualified/release-python/glineage-* "$RELEASE_DIR/"
           docker load --input "$RUNNER_TEMP/qualified/release-image/image.tar.gz"
           .venv/bin/python tools/package_m5.py --directory "$RELEASE_DIR" --image "glineage:$VERSION" \
             --compatibility "$RUNNER_TEMP/qualified/glineage-qualification/compatibility.json" \
