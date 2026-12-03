@@ -5,6 +5,8 @@ GLineage compares provider–consumer data agreements with observed OpenLineage 
 
 The source, the guides and the plans are in the repository `github.com/arrufus/glineage`. Paths below are relative to it.
 
+**New to GLineage?** Start with `docs/getting-started.md`. It explains what GLineage does, runs a sample in five minutes, and sets GLineage up for your own pipelines step by step.
+
 ## Install
 
 GLineage needs Python 3.12. The service also needs PostgreSQL 16.
@@ -35,6 +37,7 @@ The service starts on port 8088 and issues a sample report showing governed, dor
 
 | Guide | What it covers |
 | --- | --- |
+| `docs/getting-started.md` | What GLineage does, installing it, and running it for the first time. Start here. |
 | `docs/m1-service.md` | Starting the API |
 | `docs/m2-agreements-reports.md` | Registering agreements, and report history |
 | `docs/m3-projection-replay.md` | Streaming, transit, corrections and replay |
