@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 1 to 4 are done, and `0.2.0rc1` is on PyPI. The product owner decided to release `0.2.0` before the pilot, so step 7 is prepared, and steps 5 and 6 stay open. The pilot owner's decisions are open · 3 December 2026
+**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. Steps 5 and 6 stay open until the pilot owner's decisions arrive · 3 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -266,6 +266,14 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
     - **Support.** The README names the maintainer, Rotimi Ademola, and the six months of fixes. [SECURITY.md](../SECURITY.md) takes reports through GitHub's private vulnerability reporting. The README's links are absolute, because PyPI shows it as the package's page, where relative links don't resolve.
     - **Order of publishing.** GitHub attests build provenance only for public repositories, unless the plan is Enterprise Cloud. So the repository becomes public before the tag, or the release job would stop at its first attestation, before PyPI. Then Pages publishes the facet schemas, and the tag publishes the package, the image and the release.
     - **Still to decide.** The facets' community review was to follow the pilot's validation, and come no later than `0.2.0`. With `0.2.0` first, both can't hold. The product owner decides whether to raise the facets now, without pilot evidence, or after the pilot.
+- **Step 7 is done.** On 3 December 2026:
+    - **Public, before the tag.** The repository became public, private vulnerability reporting was turned on, and Pages was enabled with GitHub Actions as its source. The schema workflow published facet schema `0-2-0` and the conformance case schema, and `publish_schemas.py verify` found both live and identical to the packaged bytes.
+    - **The tag.** `main` moved forward to the release branch's commit, `2c3c7a6`, tagged `v0.2.0`. CI qualified it again on the tag, and the release job published:
+        - the wheel and source archive to [PyPI](https://pypi.org/project/glineage/0.2.0/), with a build provenance attestation
+        - the image to `ghcr.io/arrufus/glineage:0.2.0`, with its own attestation
+        - the [GitHub release](https://github.com/arrufus/glineage/releases/tag/v0.2.0), marked latest, with the wheel, the source archive, the image archive, the manifest and the checksums
+    - **Checked from clean environments.** Every checksum on the release verified, and PyPI's files match them. `gh attestation verify` passed for the wheel, the source archive and the image. A new environment's `pip install "glineage[server]"`, with no version, installed `0.2.0`. Docker pulled the image without signing in. Every link in the release notes resolves.
+    - **`check_m10` on the published image.** It ran against `ghcr.io/arrufus/glineage:0.2.0` on an Apple silicon laptop, which runs the `linux-amd64` image under emulation. Every scene passed, and all 329 API exchanges matched the OpenAPI contract. The reference graph opened in 110 ms at p95, against the 2,000 ms budget.
 
 ## Acceptance
 

@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. M7, M8, M9 and M10 are complete. M11 has prepared `0.2.0`, which the product owner decided to release before the pilot, with the pilot gate open. Pilot decisions and schema publication are open · 3 December 2026
+**Status** In progress. M6 engineering is complete. M7, M8, M9 and M10 are complete. M11 published `0.2.0` on 3 December 2026, before the pilot, as the product owner decided, with the pilot gate open. Facet schema `0-2-0` is published under the canonical host. The pilot decisions, the pilot and its validation are open · 3 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 

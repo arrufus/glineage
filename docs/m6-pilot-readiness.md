@@ -1,6 +1,6 @@
 # M6 · Pilot readiness runbook
 
-**Status** Updated for `0.2.0` in M11: contracts, the classification list and people's sign-in. Pilot decisions, deployment and schema publication are open · 3 December 2026
+**Status** Updated for `0.2.0` in M11: contracts, the classification list and people's sign-in. The facet schemas are published. Pilot decisions and deployment are open · 3 December 2026
 
 This runbook takes GLineage from the M6 build to a connected pilot source. Work through the parts in order. Each part says who does it, what must be in place first, the exact commands, and what you should see. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m6--pilot-readiness-and-release-gates) defines the milestone. [What M6 changed](#what-m6-changed) lists the code changes.
 
@@ -15,7 +15,7 @@ This runbook takes GLineage from the M6 build to a connected pilot source. Work 
 | [7 · Connect the producer and the monitor](#part-7--connect-the-producer-and-the-monitor) | Pilot source team | After part 6. It needs a monitor that the pilot source team provides. |
 | [8 · Confirm readiness](#part-8--confirm-readiness) | You | After part 7, then daily through the pilot |
 | [9 · Remove expired raw submissions](#part-9--remove-expired-raw-submissions) | You | Daily through the pilot |
-| [10 · Publish the facet schemas](#part-10--publish-the-facet-schemas) | Repository owner | No. It needs GitHub Pages enabled. |
+| [10 · Publish the facet schemas](#part-10--publish-the-facet-schemas) | Repository owner | Done on 3 December 2026. Run it again only for a new schema version. |
 | [11 · Record the open decisions](#part-11--record-the-open-decisions) | Product owner | Open |
 
 ## Before you start
@@ -713,7 +713,7 @@ Run only the `BEFORE` line for your system. The last command prints the number o
 
 **Who** The repository owner.
 
-Part of this step is undone. Version `0-2-0` is defined, served by the service and packaged. Its public identity under GitHub Pages is not yet published, because Pages is not enabled for the repository.
+This part was done on 3 December 2026. The repository became public with `0.2.0`, Pages publishes from GitHub Actions, and `verify` reports both identities as published. Run steps 2 and 3 again only when a new schema version is added.
 
 1. Enable GitHub Pages. In the repository's **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**. Pages for a private repository needs a paid GitHub plan. The alternative is making the repository public. The schema site is public either way.
 2. Run the publishing workflow and wait for it to finish.
@@ -734,7 +734,7 @@ Part of this step is undone. Version `0-2-0` is defined, served by the service a
 
    It prints a `published` line for each of the two identities under the canonical host, facet schema `0-2-0` and the conformance case schema, and exits 0. `0-1-0` keeps its draft identity, so `verify` does not check it. Allow a few minutes after the first deployment. An `unpublished` line means the identity is not live yet.
 
-**Package names.** Claim `glineage` on PyPI and `ghcr.io/arrufus/glineage` before 0.2.0. PyPI has no reservation: a name belongs to whoever uploads first. Check that [pypi.org/project/glineage](https://pypi.org/project/glineage/) is free, then upload the release candidate with `uv publish` when you decide to. A container name is created by its first push to `ghcr.io/arrufus/glineage`.
+**Package names.** Both are claimed. [`glineage`](https://pypi.org/project/glineage/) on PyPI was claimed by `0.2.0rc1`, and `ghcr.io/arrufus/glineage` by `0.2.0`. CI published both, through PyPI trusted publishing and the GitHub token.
 
 ## Part 11 · Record the open decisions
 
@@ -742,7 +742,7 @@ Part of this step is undone. Version `0-2-0` is defined, served by the service a
 | --- | --- | --- |
 | Pilot source, workload, retention and targets | Confirm or replace the proposals in part 1, choosing a source that emits column lineage. | Pilot owner |
 | How the monitor confirms receipts | Agree the design in part 7 before the pilot period starts. | Pilot source team |
-| The maintainer for `0.2.x` | Name them in the README before 0.2.0 is published. | Product owner |
+| The maintainer for `0.2.x` | Decided on 3 December 2026: Rotimi Ademola, named in the README | Product owner |
 
 Record each decision in this table and in the [Phase 2 plan](../GLineage%20Phase%202%20Plan.md).
 
