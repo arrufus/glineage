@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 2 and 3 are done, and step 4 is done except the PyPI upload, which waits for its trusted publisher. Step 1 is done. The pilot owner's decisions are open · 2 December 2026
+**Status** In progress. Steps 1 to 4 are done, and `0.2.0rc1` is on PyPI. The pilot owner's decisions are open · 3 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -238,7 +238,7 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
       Its `contract check coverage` line counts the edges whose schema and attribute checks had evidence, and never fails.
     - **Keycloak** is 26.8.2, pinned by digest. The rehearsal realm has the interface's public client with PKCE, an audience mapper, a group mapper, a group for each role and three throwaway users.
     - **People see their name.** A provider's subject is often an opaque identifier, and Keycloak's is a UUID. The session read now also gives `name`, from the token's `name` or `preferred_username` claim, and the interface shows it. Machine tokens carry neither, so nothing changes for them.
-- **Step 4 is done, except the PyPI upload.**
+- **Step 4 is done.**
     - **The version** is `0.2.0rc1` everywhere it is named: the package and its lock, the image label, the quickstart's image tag, CI's test image, the tools' defaults and the OpenAPI document. A test checks they agree. The `0.1.0rc1` image is left as it was.
     - **The release job.** CI gains a job that runs only on a version tag, after the service and compatibility jobs pass on that tag:
         - it takes the wheel and source archive the service job built and tested, and the image the compatibility job qualified
@@ -255,8 +255,8 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
       The tag matched the version, the evidence qualified `0.2.0rc1`, and every checksum verified. Publishing itself, to GitHub, PyPI and the registry, can only run on a real tag.
     - **[The release notes and upgrade guide](release-0.2.0.md)** are the GitHub release's text. They cover what 0.2.0 adds, installing and checking it, upgrading from `0.1.0rc1`, and its limits.
     - **The candidate is published.** `v0.2.0rc1` was tagged on `c2fd4cd` on 2 December 2026. CI qualified it again on the tag, and the release job put it on a [GitHub pre-release](https://github.com/arrufus/glineage/releases/tag/v0.2.0rc1). The release holds the wheel, the source archive, the `linux-amd64` image archive, the manifest and the checksums. The manifest counts 661 passed tests. Every checksum verified after downloading the release again.
-    - **Not done: PyPI.** PyPI refused the upload with `invalid-publisher`, because no trusted publisher was registered for the project yet. The token's claims named the expected repository, workflow and environment. Once the product owner adds the pending publisher, rerunning the release job uploads `0.2.0rc1`.
-- **PyPI's name, decided on 2 December 2026.** Decision 5 said to claim the PyPI name now, and design choice 9 said candidates go only to GitHub. PyPI gives a name to whoever uploads first, so claiming it needs an upload. The product owner chose to upload `0.2.0rc1` to PyPI as a pre-release, which pip skips unless asked. The name is then claimed by a real, qualified build. The release job's PyPI steps run for this one tag as well as for final versions. Its publishing steps can run again, so a rerun finishes what an earlier attempt began. The other options were a placeholder `0.0.0`, or waiting for `0.2.0` and risking the name.
+    - **The name is claimed on PyPI.** PyPI first refused the upload with `invalid-publisher`, because no trusted publisher was registered for the project yet. The token's claims named the expected repository, workflow and environment. On 3 December 2026 the product owner added the pending publisher, for the workflow `ci.yml` and the environment `release`. Rerunning the release job then uploaded `0.2.0rc1`, and the publisher became the project's trusted publisher, so `0.2.0` needs no more setup. The wheel and source archive on PyPI match the GitHub release's checksums. A clean environment installed `glineage[server]==0.2.0rc1` from PyPI and ran the CLI.
+- **PyPI's name, decided on 2 December 2026.** Decision 5 said to claim the PyPI name now, and design choice 9 said candidates go only to GitHub. PyPI gives a name to whoever uploads first, so claiming it needs an upload. The product owner chose to upload `0.2.0rc1` to PyPI as a pre-release. While it is the only version, pip installs it even when not asked, as `pip install glineage` showed. Once `0.2.0` is out, pip skips pre-releases unless asked. The name is then claimed by a real, qualified build. The release job's PyPI steps run for this one tag as well as for final versions. Its publishing steps can run again, so a rerun finishes what an earlier attempt began. The other options were a placeholder `0.0.0`, or waiting for `0.2.0` and risking the name.
 
 ## Acceptance
 
