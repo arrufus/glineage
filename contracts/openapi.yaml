@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: GLineage
-  version: 0.2.0rc1
+  version: 0.2.0
   description: Interface contract for the GLineage reference server.
 servers:
   - url: http://localhost:8000

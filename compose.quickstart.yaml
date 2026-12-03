@@ -16,7 +16,7 @@ services:
       - database:/var/lib/postgresql/data
   glineage:
     build: .
-    image: glineage:0.2.0rc1
+    image: glineage:0.2.0
     command: ["python", "-m", "glineage.quickstart", "serve"]
     environment:
       GLINEAGE_DSN: postgresql://glineage:glineage@postgres:5432/glineage

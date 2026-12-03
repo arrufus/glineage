@@ -2,7 +2,7 @@
 
 GLineage 0.2.0 makes reconciliation contract-aware and puts GLineage in a browser. Reports now check observed schemas and attributes against the contract each agreement cites, rank flows by classification, and show which consumers pin which contract version. People sign in through an OpenID Connect provider to read reports, follow a finding to its evidence and history, and see the graph coloured by finding.
 
-Release candidates, such as `0.2.0rc1`, are GitHub pre-releases for the pilot. `0.2.0rc1` is also on PyPI: `pip install "glineage[server]==0.2.0rc1"`. Until `0.2.0` is out it is the only version there, so pip installs it even without a version. `0.2.0` follows once the pilot validates, as the [M11 plan](m11-pilot-validation-release-plan.md) sets out.
+`0.2.0` is on PyPI as `glineage`, and in the GitHub container registry as `ghcr.io/arrufus/glineage`. It is released before the pilot the [M11 plan](m11-pilot-validation-release-plan.md) set out, as its [known limits](#known-limits) explain. `0.2.x` receives security and correctness fixes for six months, as the [README](../README.md#support) says.
 
 ## What's new since 0.1.0rc1
 
@@ -30,6 +30,10 @@ sha256sum -c SHA256SUMS
 
 A final release's wheel, source archive and image also carry build provenance. Check them against the repository with `gh attestation verify <file> --repo arrufus/glineage`, or `gh attestation verify oci://ghcr.io/arrufus/glineage:0.2.0 --repo arrufus/glineage` for the image.
 
+## Upgrade from 0.2.0rc1
+
+`0.2.0` is `0.2.0rc1`'s code with its version changed. It adds no migrations. Replace the package or the image, and restart the service.
+
 ## Upgrade from 0.1.0rc1
 
 1. **Back up** the database, as the [M5 backup check](m5-release.md#verify-a-backup-and-restore) describes. A 0.1.0rc1 service refuses a database with migrations it doesn't know, so rolling back means restoring that backup.
@@ -54,6 +58,7 @@ A final release's wheel, source archive and image also carry build provenance. C
 
 ## Known limits
 
+- **No pilot has validated it yet.** The product owner chose on 3 December 2026 to release `0.2.0` before the pilot. Its latency and rebuild targets were measured on a laptop and in CI, on the reference workload and on a generated 28-day ledger at the proposed pilot rates, not on a real source. The pilot readiness test, an operator explaining a contract finding in the browser from retained evidence alone, hasn't run on pilot data. The pilot's validation stays open.
 - **The interface reads, previews and issues.** Registry commands, events, coverage, corrections and retention stay in the CLI and the API.
 - **Expired sign-ins.** The interface doesn't renew a token. When one expires, it asks the person to sign in again and returns to the same page.
 - **Reader access covers the whole graph.** Fine-grained read controls follow in a later phase.

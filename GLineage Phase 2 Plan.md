@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. Pilot decisions and schema publication are open. M7, M8, M9 and M10 are complete, and M11 is planned · 1 December 2026
+**Status** In progress. M6 engineering is complete. M7, M8, M9 and M10 are complete. M11 has prepared `0.2.0`, which the product owner decided to release before the pilot, with the pilot gate open. Pilot decisions and schema publication are open · 3 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -285,6 +285,8 @@ Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specificati
 | Publication and repository visibility | The repository becomes public at `0.2.0`. The package is `glineage` on PyPI and the image `ghcr.io/arrufus/glineage`, both published from CI. M11 claims both names before the pilot. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
 | Support after `0.2.0` | `0.2.x` receives security and correctness fixes for six months. The README names the maintainer before `0.2.0` is published. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
 | OpenLineage community review | After the pilot validates, with its evidence of the facets in use, and no later than `0.2.0` | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
+| `0.2.0` before the pilot | The pilot owner's decisions haven't arrived, so `0.2.0` is published without pilot validation. The pilot gate is recorded as open: AC-23 and the pilot's targets are validated when the pilot runs, and the release notes say so. | [M11](#m11--pilot-validation-and-release-020), 3 December 2026 |
+| The maintainer for `0.2.x` | Rotimi Ademola, named in the README. Security reports go through GitHub's private vulnerability reporting. | [M11](#m11--pilot-validation-and-release-020), 3 December 2026 |
 
 The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices), the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices), the [M10 plan](docs/m10-browser-interface-plan.md#design-choices) and the [M11 plan](docs/m11-pilot-validation-release-plan.md#design-choices).
 
@@ -295,7 +297,7 @@ The product owner also confirmed the design choices in the [M7 plan](docs/m7-con
 | Pilot source, monitor, period, workload, retention and host | Confirm or replace the [M6 proposals](docs/m6-pilot-readiness.md#pilot-decisions). Choose a source that already emits OpenLineage with column lineage, so M8 has evidence to check, and state how often people and dashboards read reports. | Pilot owner | M11 step 5 |
 | Pilot targets | Keep the M6 proposals, and add page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes. | Pilot owner | M11 step 5 |
 | Interface feedback | Two to four stewards and reviewers from the pilot's teams, each in a 45-minute session in the pilot's third week | Pilot owner | M11 step 6 |
-| The maintainer for `0.2.x` | Name them in the README. | Product owner | M11 step 7 |
+| When to raise the facets with the OpenLineage community | `0.2.0` now comes before the pilot, so "after the pilot validates" and "no later than `0.2.0`" can't both hold. Raise them after the pilot, with its evidence, since that makes the stronger case. | Product owner | The pilot's end |
 
 ## Risks
 

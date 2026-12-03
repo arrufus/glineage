@@ -62,7 +62,7 @@ jobs:
     env:
       GLINEAGE_QUICKSTART_PROJECT: glineage-release
       GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55450/glineage
-      GLINEAGE_TEST_IMAGE: glineage:0.2.0rc1
+      GLINEAGE_TEST_IMAGE: glineage:0.2.0
       GLINEAGE_TEST_NETWORK: glineage-release_default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

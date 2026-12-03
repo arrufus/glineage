@@ -110,7 +110,7 @@ def export(directory, image, compatibility, workload, tests):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", required=True, type=Path)
-    parser.add_argument("--image", default="glineage:0.2.0rc1")
+    parser.add_argument("--image", default="glineage:0.2.0")
     parser.add_argument("--compatibility", required=True, type=Path)
     parser.add_argument("--workload", required=True, type=Path)
     counted = parser.add_mutually_exclusive_group(required=True)
