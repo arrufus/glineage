@@ -169,8 +169,11 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" --clobber "$RELEASE_DIR"/*
           else
             case "$VERSION" in *rc*) kind=--prerelease ;; *) kind=--latest ;; esac
+            # A release page resolves relative links from the repository's root, so the notes link to the tag's files.
+            .venv/bin/python tools/release_notes.py docs/release-0.2.0.md \
+              --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
             gh release create "$GITHUB_REF_NAME" $kind --verify-tag --title "GLineage $VERSION" \
-              --notes-file docs/release-0.2.0.md "$RELEASE_DIR"/*
+              --notes-file "$RUNNER_TEMP/notes.md" "$RELEASE_DIR"/*
           fi
       - if: ${{ !contains(github.ref_name, 'rc') }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
