@@ -274,6 +274,7 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
         - the [GitHub release](https://github.com/arrufus/glineage/releases/tag/v0.2.0), marked latest, with the wheel, the source archive, the image archive, the manifest and the checksums
     - **Checked from clean environments.** Every checksum on the release verified, and PyPI's files match them. `gh attestation verify` passed for the wheel, the source archive and the image. A new environment's `pip install "glineage[server]"`, with no version, installed `0.2.0`. Docker pulled the image without signing in. Every link in the release notes resolves.
     - **`check_m10` on the published image.** It ran against `ghcr.io/arrufus/glineage:0.2.0` on an Apple silicon laptop, which runs the `linux-amd64` image under emulation. Every scene passed, and all 329 API exchanges matched the OpenAPI contract. The reference graph opened in 110 ms at p95, against the 2,000 ms budget.
+    - **Only a version tag can publish.** Once the repository was public, the `release` environment was limited to tags matching `v*`. PyPI's trusted publisher names that environment, so a job on a branch can't obtain a publishing token. The release job already runs only on such tags.
 
 ## Acceptance
 
