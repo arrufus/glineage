@@ -22,7 +22,7 @@ COPY --from=interface /build/src/glineage/ui ./src/glineage/ui
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --extra server --no-editable
 
 FROM python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
-LABEL org.opencontainers.image.title="GLineage" org.opencontainers.image.version="0.2.0" org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.title="GLineage" org.opencontainers.image.version="0.2.1" org.opencontainers.image.licenses="Apache-2.0"
 ENV PATH="/opt/glineage/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY --from=builder /opt/glineage/.venv /opt/glineage/.venv
 RUN install -d -m 0700 -o 10001 -g 10001 /var/lib/glineage && touch /var/lib/glineage/.keep

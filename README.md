@@ -9,17 +9,17 @@ The source, the guides and the plans are in the repository `github.com/arrufus/g
 
 ## Install
 
-GLineage needs Python 3.12. The service also needs PostgreSQL 16.
+GLineage needs Python 3.12 or later. The service also needs PostgreSQL 16.
 
 | To get | Run |
 | --- | --- |
 | The CLI and the producer SDK | `pip install glineage` |
 | The service as well | `pip install "glineage[server]"` |
-| The image, which runs the service and serves the browser interface under `/ui/` | `docker pull ghcr.io/arrufus/glineage:0.2.0` |
+| The image, which runs the service and serves the browser interface under `/ui/` | `docker pull ghcr.io/arrufus/glineage:0.2.1` |
 
-Each release's files carry build provenance. To check one you downloaded, run `gh attestation verify <file> --repo arrufus/glineage`, or for the image, `gh attestation verify oci://ghcr.io/arrufus/glineage:0.2.0 --repo arrufus/glineage`.
+Each release's files carry build provenance. To check one you downloaded, run `gh attestation verify <file> --repo arrufus/glineage`, or for the image, `gh attestation verify oci://ghcr.io/arrufus/glineage:0.2.1 --repo arrufus/glineage`.
 
-The release notes, `docs/release-0.2.0.md`, cover what's new, upgrading from an earlier version, and the known limits.
+The release notes, `docs/release-0.2.1.md`, cover what's new, upgrading from an earlier version, and the known limits.
 
 ## Try the quickstart
 

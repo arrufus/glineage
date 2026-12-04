@@ -45,9 +45,9 @@ def test_the_release_notes_link_to_files_the_tag_holds():
     if tools not in sys.path:
         sys.path.insert(0, tools)
     release_notes = importlib.import_module("release_notes")
-    notes = (ROOT / "docs/release-0.2.0.md").read_text(encoding="utf-8")
-    prefix = "https://github.com/arrufus/glineage/blob/v0.2.0/"
-    written = release_notes.absolute_links(notes, "arrufus/glineage", "v0.2.0")
+    notes = (ROOT / "docs/release-0.2.1.md").read_text(encoding="utf-8")
+    prefix = "https://github.com/arrufus/glineage/blob/v0.2.1/"
+    written = release_notes.absolute_links(notes, "arrufus/glineage", "v0.2.1")
     assert not release_notes.RELATIVE_LINK.search(written)
     targets = re.findall(rf"\]\({re.escape(prefix)}([^)#\s]+)", written)
     assert len(targets) == len(release_notes.RELATIVE_LINK.findall(notes)) > 0
@@ -57,7 +57,7 @@ def test_the_release_notes_link_to_files_the_tag_holds():
         "[a](https://github.com/o/r/blob/v1/README.md#setup) [b](#here) [c](https://x.org/y.md)")
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     script = "\n".join(step.get("run", "") for step in workflow["jobs"]["release"]["steps"])
-    assert "tools/release_notes.py docs/release-0.2.0.md" in script and "--notes-file docs/" not in script
+    assert "tools/release_notes.py docs/release-0.2.1.md" in script and "--notes-file docs/" not in script
 
 
 def test_the_release_job_reads_each_artifact_as_the_qualifying_jobs_upload_it():

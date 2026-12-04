@@ -89,7 +89,7 @@ jobs:
     env:
       GLINEAGE_QUICKSTART_PROJECT: glineage-release
       GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55450/glineage
-      GLINEAGE_TEST_IMAGE: glineage:0.2.0
+      GLINEAGE_TEST_IMAGE: glineage:0.2.1
       GLINEAGE_TEST_NETWORK: glineage-release_default
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -198,7 +198,7 @@ jobs:
           else
             case "$VERSION" in *rc*) kind=--prerelease ;; *) kind=--latest ;; esac
             # A release page resolves relative links from the repository's root, so the notes link to the tag's files.
-            .venv/bin/python tools/release_notes.py docs/release-0.2.0.md \
+            .venv/bin/python tools/release_notes.py docs/release-0.2.1.md \
               --repository "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
             gh release create "$GITHUB_REF_NAME" $kind --verify-tag --title "GLineage $VERSION" \
               --notes-file "$RUNNER_TEMP/notes.md" "$RELEASE_DIR"/*

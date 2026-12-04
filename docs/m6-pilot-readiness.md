@@ -1,6 +1,6 @@
 # M6 · Pilot readiness runbook
 
-**Status** Updated for `0.2.0` in M11: contracts, the classification list and people's sign-in. The facet schemas are published. Pilot decisions and deployment are open · 3 December 2026
+**Status** Updated for `0.2.0` in M11: contracts, the classification list and people's sign-in. It now deploys `0.2.1`. The facet schemas are published. Pilot decisions and deployment are open · 4 December 2026
 
 This runbook takes GLineage from the M6 build to a connected pilot source. Work through the parts in order. Each part says who does it, what must be in place first, the exact commands, and what you should see. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m6--pilot-readiness-and-release-gates) defines the milestone. [What M6 changed](#what-m6-changed) lists the code changes.
 
@@ -171,7 +171,7 @@ This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools
 2. Build the image, then start PostgreSQL and the service on a private Docker network.
 
    ```sh
-   docker build -t glineage:0.2.0 .
+   docker build -t glineage:0.2.1 .
    docker network create glineage-rehearsal
    docker run -d --name glineage-rehearsal-db --network glineage-rehearsal \
      -e POSTGRES_DB=glineage -e POSTGRES_USER=glineage -e POSTGRES_PASSWORD=glineage \
@@ -183,7 +183,7 @@ This runs parts 5 to 8 on your machine. It uses [tools/token_issuer.py](../tools
      -e GLINEAGE_DB_POOL_SIZE=20 \
      -e WEB_CONCURRENCY=4 \
      -v "$PILOT_DIR/auth.json:/etc/glineage/auth.json:ro" \
-     glineage:0.2.0
+     glineage:0.2.1
    until curl -fs http://127.0.0.1:8000/readyz; do sleep 1; done; echo
    ```
 
@@ -374,7 +374,7 @@ Docker runs PostgreSQL and the service on a private network. PostgreSQL publishe
 
    ```sh
    export PILOT_DIR=~/glineage-pilot
-   docker build -t glineage:0.2.0 .
+   docker build -t glineage:0.2.1 .
    docker network create glineage-pilot
    docker volume create glineage-pilot-db
    ```
@@ -401,7 +401,7 @@ Docker runs PostgreSQL and the service on a private network. PostgreSQL publishe
      -e GLINEAGE_DB_POOL_SIZE=20 \
      -e WEB_CONCURRENCY=4 \
      -v "$PILOT_DIR/auth.json:/etc/glineage/auth.json:ro" \
-     glineage:0.2.0
+     glineage:0.2.1
    echo 'export GLINEAGE_URL=http://127.0.0.1:8000' > "$PILOT_DIR/pilot.env"
    ```
 
@@ -423,7 +423,7 @@ Go on to [Check the service](#check-the-service).
 1. Build the image for the host, and push it to a registry the host can pull from. Add `--platform linux/amd64` when this machine and the host differ, such as an Apple silicon laptop and an x86 host.
 
    ```sh
-   docker build -t glineage:0.2.0 .
+   docker build -t glineage:0.2.1 .
    ```
 
 2. Copy `$PILOT_DIR/auth.json` to `/etc/glineage/auth.json` on the host. Copy no other file from `$PILOT_DIR`. On the host, make the file readable by all with `chmod 644 /etc/glineage/auth.json`, because the service runs as another user inside its container.
@@ -453,7 +453,7 @@ Go on to [Check the service](#check-the-service).
    docker run -d --name glineage --restart unless-stopped -p 127.0.0.1:8000:8000 \
      --env-file /etc/glineage/glineage.env \
      -v /etc/glineage/auth.json:/etc/glineage/auth.json:ro \
-     glineage:0.2.0
+     glineage:0.2.1
    ```
 
    Point the TLS endpoint at port 8000. The service speaks plain HTTP, so do not expose port 8000 beyond the host.

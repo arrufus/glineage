@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. Steps 5 and 6 stay open until the pilot owner's decisions arrive · 3 December 2026
+**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. `0.2.1`, which installs on Python 3.12 and later, is prepared. Steps 5 and 6 stay open until the pilot owner's decisions arrive · 4 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -275,6 +275,19 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
     - **Checked from clean environments.** Every checksum on the release verified, and PyPI's files match them. `gh attestation verify` passed for the wheel, the source archive and the image. A new environment's `pip install "glineage[server]"`, with no version, installed `0.2.0`. Docker pulled the image without signing in. Every link in the release notes resolves.
     - **`check_m10` on the published image.** It ran against `ghcr.io/arrufus/glineage:0.2.0` on an Apple silicon laptop, which runs the `linux-amd64` image under emulation. Every scene passed, and all 329 API exchanges matched the OpenAPI contract. The reference graph opened in 110 ms at p95, against the 2,000 ms budget.
     - **Only a version tag can publish.** Once the repository was public, the `release` environment was limited to tags matching `v*`. PyPI's trusted publisher names that environment, so a job on a branch can't obtain a publishing token. The release job already runs only on such tags.
+- **`0.2.1`, asked for on 4 December 2026.** `pip install glineage` failed on Python 3.13 and later, because `0.2.0` capped `requires-python` below 3.13. The product owner had the package support Python 3.12 and later, and asked for the change as `0.2.1`, a `0.2.x` fix. The pilot hasn't started, so, like `0.2.0`, it isn't validated by one.
+- **`0.2.1`, prepared.** The branch `release/0.2.1` is `main` with the version changed to `0.2.1` everywhere the version test checks, and in the runbook's image tags.
+    - **What changed since `0.2.0`.** The package accepts Python 3.12 and later. The `server` extra and the image move from psycopg 3.2.13 to 3.3.9, the first series with wheels for Python 3.15. Nothing under `src/` or `ui/` and no Dockerfile instruction has changed. CI runs the tests on 3.13, 3.14 and 3.15 as well as 3.12, and the release job waits for them. The rest is documents: the getting-started guide and the README's install routes.
+    - **The driver doesn't move the targets.** psycopg is the database driver, so the targets it could affect were measured again. On CI's reference workload, the merged change stayed within every budget: ingest at 409 ms and report reads at 116 ms at p95, against 456 ms and 137 ms in `0.2.0`'s release. On a laptop, with PostgreSQL 16.14 in Docker, the long-ledger generator built the same week-long ledger for `0.2.0` and for `main`:
+
+      | Psycopg | Ledger entries | Live catch-up | Rebuild | Preview p95, datasets / transit | Read p95, datasets / transit |
+      | --- | --- | --- | --- | --- | --- |
+      | 3.2.13, `0.2.0` | 89,055 | 143.7 s | 143.6 s | 1,164 / 353 ms | 27 / 136 ms |
+      | 3.3.9, `main` | 89,055 | 142.4 s | 130.1 s | 1,023 / 363 ms | 25 / 118 ms |
+
+      Both rebuilds matched live projection. The 28-day rebuild wasn't repeated.
+    - **The install instructions.** The README and the getting-started guide ask for Python 3.12 or later. The guide's install step uses `python3`, and says what to do when that is older than 3.12. Its commands will be run again on the published `0.2.1`.
+    - **The pilot runs `0.2.1`.** The runbook's image tags name it.
 
 ## Acceptance
 

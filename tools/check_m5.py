@@ -324,7 +324,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, help="Name of a disposable Compose quickstart project")
     parser.add_argument("--port", type=int, default=int(os.environ.get("GLINEAGE_QUICKSTART_PORT", "8088")))
-    parser.add_argument("--image", default="glineage:0.2.0")
+    parser.add_argument("--image", default="glineage:0.2.1")
     parser.add_argument("--airflow-python", required=True)
     parser.add_argument("--marquez-url", default="http://127.0.0.1:55040")
     parser.add_argument("--results", type=Path)

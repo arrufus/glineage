@@ -55,10 +55,10 @@ A report gives each edge one primary finding. When several apply, the one higher
 | For | You need | Check it with |
 | --- | --- | --- |
 | Part 1, the sample | Git, and Docker with Compose: Docker Desktop on macOS or Windows, or Docker Engine with its Compose plugin on Linux | `git --version` and `docker compose version` |
-| Part 2, the command-line tool | Python 3.12. GLineage 0.2.0 supports only 3.12. | `python3.12 --version` |
+| Part 2, the command-line tool | Python 3.12 or later | `python3 --version` |
 | Part 3, your own setup | Docker with Compose, the command-line tool from part 2, and `curl` | `curl --version` |
 
-If you don't have Python 3.12, install it from python.org, or with your package manager, for example `brew install python@3.12` on macOS. Docker Desktop must be running before you start.
+If `python3 --version` shows a version older than 3.12, install a newer Python from python.org, or with your package manager, for example `brew install python@3.14` on macOS. Then use that version's own command, such as `python3.14`, where part 2 says `python3`. Docker Desktop must be running before you start.
 
 ## Part 1 · Try the sample
 
@@ -144,13 +144,13 @@ The sample uses ports 8088 for GLineage and 55450 for PostgreSQL. If either is t
 The `glineage` command talks to a running GLineage service. Install it into its own Python environment:
 
 ```sh
-python3.12 -m venv ~/glineage-cli
+python3 -m venv ~/glineage-cli
 source ~/glineage-cli/bin/activate
 pip install glineage
 glineage --version
 ```
 
-The last command prints `glineage 0.2.0`. Each new terminal needs `source ~/glineage-cli/bin/activate` before `glineage` works.
+If you installed a newer Python because `python3` was older than 3.12, use its command in the first line, for example `python3.14 -m venv ~/glineage-cli`. The last command prints `glineage 0.2.1`. Each new terminal needs `source ~/glineage-cli/bin/activate` before `glineage` works.
 
 `pip install glineage` gives you the command-line tool and a Python library for sending run events. To run the GLineage service itself outside Docker, install `pip install "glineage[server]"` instead. This guide runs the service in Docker, so you don't need it.
 
@@ -264,7 +264,7 @@ services:
       interval: 2s
       retries: 30
   glineage:
-    image: ghcr.io/arrufus/glineage:0.2.0
+    image: ghcr.io/arrufus/glineage:0.2.1
     environment:
       GLINEAGE_DSN: postgresql://glineage:glineage@postgres:5432/glineage
       GLINEAGE_AUTH_FILE: /etc/glineage/auth.json
@@ -583,7 +583,7 @@ The namespace and names your pipelines use must match your mappings. Look at one
 | --- | --- |
 | `Cannot connect to the Docker daemon` | Start Docker Desktop, or the Docker service on Linux, and try again. |
 | `port is already allocated` | Something else uses the port. For the sample, set other ports as part 1 shows. For your setup, change `127.0.0.1:8000:8000` in `compose.yaml` to, for example, `127.0.0.1:9000:8000`, and add `--url http://127.0.0.1:9000` to `glineage` commands. |
-| `pip` says `Could not find a version that satisfies the requirement glineage`, after versions that `require a different python version` | The environment uses another Python version. Create it with Python 3.12, as part 2 shows. |
+| `pip` says `Could not find a version that satisfies the requirement glineage`, after versions that `require a different python version` | The environment uses a Python older than 3.12. Run `deactivate` and `rm -r ~/glineage-cli`, then create it again with Python 3.12 or later, as part 2 shows. |
 | `glineage: command not found` | Activate the environment: `source ~/glineage-cli/bin/activate`. |
 | `{"code": "forbidden", "message": "The principal lacks …"}` | The principal doesn't have that grant. Check the table in step 2, and use the principal it names. |
 | The service rejects a token you just added | GLineage reads the auth file at start. Run `docker compose restart glineage`. |
@@ -615,5 +615,5 @@ These guides are in the `docs` folder of the repository:
 | Classifying datasets and ranking flows by classification | `docs/m9-classification-adoption.md` |
 | Everything the browser interface shows | `docs/m10-browser-interface.md` |
 | A guided demonstration for an audience | `docs/stakeholder-demo.md` |
-| What's in this release, and its known limits | `docs/release-0.2.0.md` |
+| What's in this release, and its known limits | `docs/release-0.2.1.md` |
 | The full design and rules | `GLineage Product Specification.md` |
