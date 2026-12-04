@@ -56,6 +56,33 @@ jobs:
       - if: always()
         run: docker compose down
 
+  # The package supports Python 3.12 and later. The service job tests 3.12, which the project environment and the
+  # image use. This job runs the same tests on each later release. The project's uv predates Python 3.15, so
+  # setup-python provides the interpreter.
+  python-versions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.13.18', '3.14.10', '3.15.2']
+    env:
+      GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55432/glineage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.9.27'
+      - run: uv sync --locked --extra server --python "${{ steps.python.outputs.python-path }}"
+      - run: docker compose up -d --wait postgres
+      - run: .venv/bin/python -m pytest -ra
+      - if: always()
+        run: docker compose down
+
   compatibility:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -120,12 +147,13 @@ jobs:
       - if: always()
         run: docker compose --profile compatibility down
 
-  # A version tag publishes what the service and compatibility jobs just qualified, never a rebuild. A release
-  # candidate, such as v0.2.0rc1, becomes a GitHub pre-release only. A final version also goes to PyPI, through trusted
-  # publishing, and to the GitHub container registry, each with a build provenance attestation.
+  # A version tag publishes what the service and compatibility jobs just qualified, never a rebuild, and only once the
+  # tests pass on every supported Python. A release candidate, such as v0.2.0rc1, becomes a GitHub pre-release only. A
+  # final version also goes to PyPI, through trusted publishing, and to the GitHub container registry, each with a
+  # build provenance attestation.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [service, compatibility]
+    needs: [service, python-versions, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
