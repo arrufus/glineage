@@ -6,7 +6,7 @@ This guide assumes you have never used GLineage. It explains what GLineage does,
 2. **Install the command-line tool,** so you can work with GLineage from your own terminal.
 3. **Set GLineage up for your own pipelines.** You register two systems and an agreement between them, send pipeline runs, and read the report GLineage gives back.
 
-Every command in parts 1 to 3 was run as written on GLineage 0.2.0. The commands are for a macOS or Linux terminal. On Windows, run them in WSL, the Windows Subsystem for Linux.
+Every command in parts 1 to 3 was run as written on GLineage 0.2.1. The commands are for a macOS or Linux terminal. On Windows, run them in WSL, the Windows Subsystem for Linux.
 
 ## What GLineage does
 
@@ -296,10 +296,10 @@ GLineage reads the auth file when it starts. If you change the file later, run `
 Every command in this part names the auth file and a principal. This shortcut saves typing. It lasts until you close the terminal:
 
 ```sh
-gl() { principal="$1"; shift; glineage --auth-file glineage-auth.json --principal "$principal" "$@"; }
+glineage_as() { principal="$1"; shift; glineage --auth-file glineage-auth.json --principal "$principal" "$@"; }
 ```
 
-`gl admin endpoint register FILE` now means `glineage --auth-file glineage-auth.json --principal admin endpoint register FILE`.
+`glineage_as admin endpoint register FILE` now means `glineage --auth-file glineage-auth.json --principal admin endpoint register FILE`. A shorter name such as `gl` can clash with your shell: in zsh with Oh My Zsh, `gl` already means `git pull`.
 
 ### 5 · Register the two systems
 
@@ -332,8 +332,8 @@ cat > 02-billing-app.json <<'EOF'
   }
 }
 EOF
-gl admin endpoint register 01-crm-warehouse.json
-gl admin endpoint register 02-billing-app.json
+glineage_as admin endpoint register 01-crm-warehouse.json
+glineage_as admin endpoint register 02-billing-app.json
 ```
 
 Each command prints a receipt, such as `Receipt e745d904-… at checkpoint 1`. The `commandId` makes a command safe to repeat: sending the same file again returns the same receipt instead of registering twice.
@@ -369,8 +369,8 @@ cat > 04-map-jobs.json <<'EOF'
   }
 }
 EOF
-gl admin endpoint map 03-map-tables.json
-gl admin endpoint map 04-map-jobs.json
+glineage_as admin endpoint map 03-map-tables.json
+glineage_as admin endpoint map 04-map-jobs.json
 ```
 
 Every table in `crm.public` now belongs to the CRM warehouse, and every job in the `billing-airflow` namespace belongs to the billing application. So when a billing job reads a CRM table, GLineage sees a flow from `store://crm-warehouse` to `app://billing`.
@@ -392,7 +392,7 @@ cat > 05-source.json <<'EOF'
   }
 }
 EOF
-gl admin source register 05-source.json
+glineage_as admin source register 05-source.json
 ```
 
 ### 8 · Record the agreement for the customer table
@@ -424,12 +424,12 @@ cat > 07-activate-customers.json <<'EOF'
   "data": {"agreementId": "crm-billing-customers", "revisionId": "v1", "effectiveAt": "2026-01-01T00:00:00Z"}
 }
 EOF
-gl crm-steward agreement propose 06-propose-customers.json
-gl crm-steward agreement activate 07-activate-customers.json
-gl reader agreement list
+glineage_as crm-steward agreement propose 06-propose-customers.json
+glineage_as crm-steward agreement activate 07-activate-customers.json
+glineage_as reader agreement list --min-checkpoint 7
 ```
 
-The last command shows the agreement as `active`:
+Each command that changes something prints a receipt with a checkpoint, and the activation's is 7. GLineage applies changes in the background, so `--min-checkpoint 7` makes the list wait until the activation is applied. The last command shows the agreement as `active`:
 
 ```text
 crm-billing-customers  store://crm-warehouse → app://billing  active  revision v1 of 1
@@ -489,14 +489,14 @@ Each prints a receipt. Note the `checkpoint` of the second, here 9:
 `--min-checkpoint` makes the report wait until GLineage has processed everything up to that receipt, so it includes both runs. Use the checkpoint your second run printed.
 
 ```sh
-gl issuer report issue --min-checkpoint 9
-gl reader report list
+glineage_as issuer report issue --min-checkpoint 9
+glineage_as reader report list
 ```
 
 `report issue` prints the new report's ID. Show it in full with that ID:
 
 ```sh
-gl reader report show REPORT_ID
+glineage_as reader report show REPORT_ID
 ```
 
 ```text
@@ -513,7 +513,7 @@ store://crm-warehouse → app://billing  postgresql://crm-db:5432 / crm.public.o
 - **The orders table is an undeclared flow.** Billing read it, and no agreement covers it. In practice, this is the finding to act on: either agree the flow, or stop it.
 - **Coverage is low,** because nothing monitors these systems yet. Without monitoring, GLineage can report what it was told about, but it can't prove that nothing else moved. The guide `docs/m4-coverage.md` explains monitoring.
 
-A report covers the 7 days before its end time, unless you set `--lookback-seconds`. Issued reports are stored and never change. To try a report without storing it, use `gl reader report preview`.
+A report covers the 7 days before its end time, unless you set `--lookback-seconds`. Issued reports are stored and never change. To try a report without storing it, use `glineage_as reader report preview`.
 
 ### 11 · Look at it in the browser
 
@@ -548,10 +548,10 @@ cat > 09-activate-orders.json <<'EOF'
   "data": {"agreementId": "crm-billing-orders", "revisionId": "v1", "effectiveAt": "2026-01-01T00:00:00Z"}
 }
 EOF
-gl crm-steward agreement propose 08-propose-orders.json
-gl crm-steward agreement activate 09-activate-orders.json
-gl issuer report issue --min-checkpoint 11
-gl reader report list
+glineage_as crm-steward agreement propose 08-propose-orders.json
+glineage_as crm-steward agreement activate 09-activate-orders.json
+glineage_as issuer report issue --min-checkpoint 11
+glineage_as reader report list
 ```
 
 Use the checkpoint the activation printed. The list now holds two reports. The new one finds `2 governed_flow`, and the first still says `1 undeclared_flow, 1 governed_flow`, exactly as it was issued. Reports are a record of what GLineage knew at the time, so a later change never rewrites them.
@@ -590,7 +590,7 @@ The namespace and names your pipelines use must match your mappings. Look at one
 | A report doesn't include a run you just sent | Issue it again with `--min-checkpoint` set to the run's receipt checkpoint. |
 | Sending a run fails with `403` and `job_out_of_scope` | The event's job isn't in the source's `jobScopes`. Check the job's namespace and name against `05-source.json`. |
 | A report shows an endpoint called `urn:glineage:unregistered:…` | A run read or wrote a dataset that no mapping covers. GLineage still reports the flow, from an unregistered endpoint, rather than drop it. Add a mapping for the dataset's namespace and name, as in step 6. |
-| You can't tell whether GLineage received your events | `gl admin operator status` counts the events it accepted and rejected. |
+| You can't tell whether GLineage received your events | `glineage_as admin operator status` counts the events it accepted and rejected. |
 | The browser shows no development sign-in | It only appears with `"mode": "development"`, `GLINEAGE_ENABLE_DEV_TOKENS=1`, and an address of `127.0.0.1` or `localhost`. |
 
 ## Before you use it for real
