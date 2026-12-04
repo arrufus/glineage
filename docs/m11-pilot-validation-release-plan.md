@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. `0.2.1`, which installs on Python 3.12 and later, is prepared. Steps 5 and 6 stay open until the pilot owner's decisions arrive · 4 December 2026
+**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. `0.2.1`, which installs on Python 3.12 and later, was published on 4 December 2026. Steps 5 and 6 stay open until the pilot owner's decisions arrive · 4 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -288,6 +288,19 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
       Both rebuilds matched live projection. The 28-day rebuild wasn't repeated.
     - **The install instructions.** The README and the getting-started guide ask for Python 3.12 or later. The guide's install step uses `python3`, and says what to do when that is older than 3.12. Its commands will be run again on the published `0.2.1`.
     - **The pilot runs `0.2.1`.** The runbook's image tags name it.
+- **`0.2.1` is done.** On 4 December 2026:
+    - **The tag.** CI qualified `release/0.2.1` at `87abc52`, on Python 3.12 to 3.15. `main` moved forward to that commit, tagged `v0.2.1`. CI qualified it again on the tag, and the release job published:
+        - the wheel and source archive to [PyPI](https://pypi.org/project/glineage/0.2.1/), with a build provenance attestation
+        - the image to `ghcr.io/arrufus/glineage:0.2.1`, with its own attestation
+        - the [GitHub release](https://github.com/arrufus/glineage/releases/tag/v0.2.1), marked latest, with the wheel, the source archive, the image archive, the manifest and the checksums. The manifest counts 662 passed tests.
+    - **Checked from clean environments.** Every checksum on the release verified, and PyPI's files match them. `gh attestation verify` passed for the wheel, the source archive and the image, each attested from the tag. Docker pulled the image without signing in, and it runs `0.2.1` with psycopg 3.3.9 on Python 3.12.12. A new environment's `pip install "glineage[server]"`, with no version, installed `0.2.1` on Python 3.12, 3.13, 3.14 and 3.15. Every link in the release notes resolves.
+    - **PyPI's index took minutes to catch up.** The first install on 3.12, about three minutes after publishing, got `0.2.0`, because PyPI's network still served a cached index page, which it keeps for up to 10 minutes. A new environment two minutes later installed `0.2.1`. On 3.13 and later, which `0.2.0` doesn't support, `0.2.1` installed from the start.
+    - **`check_m10` on the published image.** It ran against `ghcr.io/arrufus/glineage:0.2.1` on an Apple silicon laptop, under emulation. Every scene passed, and all 329 API exchanges matched the OpenAPI contract. The reference graph opened in 64 ms at p95, against the 2,000 ms budget.
+    - **The getting-started guide, run again.** Parts 1 to 3 ran on `0.2.1` from a fresh clone and the published image, with `python3` at 3.14. Two commands failed as written, and both are fixed:
+        - Part 3's shortcut was named `gl`, which zsh with Oh My Zsh already defines as `git pull`. Defining it was a parse error, and every later `gl` command would have run `git pull`. It is now `glineage_as`.
+        - Step 8, pasted as one block, listed the agreement before GLineage had applied its activation, so the list showed it as `proposed`. The list now waits for the activation's checkpoint.
+
+      With the fixes, every command ran as written, and every output matched the guide's.
 
 ## Acceptance
 
