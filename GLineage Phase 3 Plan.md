@@ -1,0 +1,279 @@
+# GLineage Phase 3 Plan
+
+**Status** Draft for the product owner's review. No Phase 3 work has started · 4 December 2026
+
+Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
+
+- people get started without writing registry files by hand
+- they act on a report without leaving the browser
+- they can ask the questions they bring to lineage
+- they hear when something changes
+- they see consumers that emit no lineage
+
+To do that, Phase 3 changes the order that the [product specification](GLineage%20Product%20Specification.md#after-the-mvp) set after the MVP:
+
+- **Brought forward.** The consumer register, impact analysis and policy checks come from Phase 4, and file-based agreement import from Phase 6.
+- **Kept.** The warehouse harvester and the external transfer register stay from the specification's Phase 3.
+- **Added.** Discovery, writes in the browser and scheduled reports, which no phase held before.
+- **Postponed.** The transfer-gateway harvester waits for a boundary interface whose transfer log it can read.
+
+[Decision 2](#decisions-needed) asks the product owner to confirm the new order.
+
+The phase ends with release `0.3.0`, validated in task sessions with the people who will use it.
+
+## Is Phase 2 complete?
+
+Not formally. Its engineering and its release are complete. Its pilot is not.
+
+| Part of Phase 2 | State on 4 December 2026 |
+| --- | --- |
+| M6 to M10 | Complete and verified. Each has its own end-to-end check, which CI runs on every change. |
+| M11 steps 1 to 4, and step 7 | Complete. `0.2.0` was published on 3 December and `0.2.1` on 4 December. Facet schema `0-2-0` is published under the canonical host. |
+| M11 steps 5 and 6 | Open. The pilot hasn't started, because the pilot owner hasn't confirmed the source, workload, retention or targets. AC-23 and the interface feedback wait on it. |
+| OpenLineage community review | Open. It waits for the pilot's evidence. |
+
+The [Phase 2 plan](GLineage%20Phase%202%20Plan.md) stays "In progress" until the pilot validates. Nothing in Phase 3 depends on the pilot, so this plan starts Phase 3 alongside it ([decision 3](#decisions-needed)). If the pilot owner decides during Phase 3, the pilot runs on the newest release at that time and closes Phase 2 there.
+
+## What "too light" means in 0.2.1
+
+The feedback came without detail. This plan reads it as six gaps, each of which can be seen in `0.2.1`. [Decision 1](#decisions-needed) asks the product owner to check this reading with whoever gave the feedback.
+
+| A person wants to | What 0.2.1 does |
+| --- | --- |
+| Start on pipelines that already emit OpenLineage | Every endpoint, name mapping, source and agreement is a JSON command written by hand. The [getting-started guide](docs/getting-started.md#part-3--set-glineage-up-for-your-own-pipelines) writes nine of them before its report shows two governed flows. An unregistered endpoint shows as `urn:glineage:unregistered:…`, and nothing suggests what to register. |
+| Act on what a report shows | The interface reads, previews and issues. To record a missing agreement, a person leaves the browser and writes two command files. |
+| Ask who consumes a dataset, or what a change would break | Edges, endpoints and observations can be filtered only by environment. Answering means reading every edge, and nothing compares a proposed change with the attributes consumers read. |
+| Know what leaves the enterprise, and under what authority | Boundary endpoints record direction and counterparty, but nothing lists external transfers. |
+| Hear when something changes | People issue reports by hand. Nothing runs on a schedule, checks a rule or notifies anyone. |
+| See consumers that emit no lineage | Evidence comes only from OpenLineage producers. Dashboards, notebooks and services that query a warehouse directly are invisible. The *harvested* coverage level that CV-3 specifies hasn't been built. |
+
+## Goal and scope
+
+**Goal.** In one sitting each, without writing a command file:
+
+- a steward brings the undeclared flows on their data under agreements, or proposes agreements to the provider
+- a data owner sees who a change would break, with the evidence and how certain GLineage is
+- a governance reviewer lists what leaves the enterprise, and is told when a policy fails
+- a platform engineer sees the consumers that query the warehouse directly
+
+| In scope | Out of scope for Phase 3 |
+| --- | --- |
+| Endpoint discovery, and agreement drafts from observed evidence | The transfer-gateway harvester, until a boundary interface with a readable transfer log is available (Phase 4) |
+| Agreement import from Data Usage Agreement Specification and Open Data Product Standard files | Agreement import from marketplace or ticketing APIs (Phase 6) |
+| History backfill from an OpenLineage backend | Catalogue export and declared-lineage export (Phase 4) |
+| Registry writes in the browser, as the same commands the CLI sends | Approvals, assignment, reminders and comments on findings. GLineage records approvals made elsewhere. It isn't a workflow tool. |
+| The consumer register, impact analysis and the external transfer register, with exports | Search, glossary and asset documentation, which stay catalogue features |
+| Policy checks in CI and on a schedule, scheduled reports, and webhook notifications | Enforcement of any finding or policy. A check can fail a build, but GLineage never blocks a flow. |
+| A harvester kit, one warehouse harvester and harvested coverage | Fine-grained read controls, read auditing and history queries (Phase 5) |
+| Summarized observations from applications, through the SDK | Custom contract adapters and scale-out (Phase 6) |
+| Task sessions with users, and release `0.3.0` | Email and chat-specific notification formats |
+
+## Phase 3 at a glance
+
+```mermaid
+flowchart LR
+  M12["M12 · Discovery and<br/>agreement onboarding"] --> M13["M13 · Stewardship<br/>in the browser"]
+  M14["M14 · Consumer register,<br/>impact and external transfers"] --> M15["M15 · Policy checks, scheduled<br/>reports and notifications"]
+  M16["M16 · Warehouse harvester and<br/>application observations"] -. "harvested consumers" .-> M14
+  M13 --> M17["M17 · Validation with users<br/>and release 0.3.0"]
+  M15 --> M17
+  M16 --> M17
+```
+
+M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14's registers. Short task sessions after M12 and after M14 test the direction early, so M17 isn't the first time a user sees the work.
+
+## Milestones
+
+| Milestone | Depends on | Demonstrable exit |
+| --- | --- | --- |
+| M12 · Discovery and agreement onboarding | `0.2.1` | The registry starts with only a source. An operator and a steward reach a report in which every flow is either governed or has a proposal awaiting its provider. Neither writes a command file. |
+| M13 · Stewardship in the browser | M12 for drafts. Agreement writes can start at once. | In the browser, a steward drafts an agreement from an undeclared finding and the provider's party activates it. The next report shows the flow as governed. The command file the browser offers, replayed through the CLI, returns the same receipt. |
+| M14 · Consumer register, impact analysis and external transfers | `0.2.1`. M16 adds harvested consumers. | A provider asks who reads an attribute and what a new contract version would break. The browser, the CLI and the API each list every consumer with its agreement, contract version, evidence and coverage. A reviewer lists every external transfer with its authority. |
+| M15 · Policy checks, scheduled reports and notifications | M14 | A scheduled report is issued. A policy rule fails on an outbound flow of a classified dataset that has no active agreement. A webhook receives the signed summary, and the same policy fails a CI job against that report. |
+| M16 · Warehouse harvester and application observations | `0.2.1`, and the warehouse decision | A dashboard that queries the warehouse and emits no lineage appears as a consumer, with the columns it read, under harvested coverage. A stopped harvester produces a gap, never dormancy. |
+| M17 · Validation with users and release 0.3.0 | M12 to M16 | Participants in each role complete their tasks unaided, against targets the product owner sets. `0.3.0` is published. |
+
+### M12 · Discovery and agreement onboarding
+
+1. **Suggest endpoints and mappings.** `glineage discover endpoints`, and a matching API read, group unregistered endpoints by kind, environment, namespace and longest shared name prefix. Each group:
+    - lists the datasets, jobs, edges and observations it would cover
+    - proposes a `register_endpoint` and `register_mapping` pair, with an ID the operator can edit
+
+   A group whose rule would overlap a registered rule or another group is flagged rather than proposed, because the registry refuses ambiguous rules.
+2. **Suggest source scopes.** Suggest job scopes for a source from the out-of-scope submissions it has sent, which GLineage already keeps as diagnostics. An operator can then connect a producer first and scope it from what it sent.
+3. **Draft agreements from evidence.** `glineage discover agreements` works on an issued report or a preview. It drafts a `propose_agreement` for each undeclared flow, or for the flows chosen. Each term comes from evidence and names its basis:
+    - exact selectors for the datasets seen
+    - `validFrom` at the first observation
+    - cadence from the gaps between observations, with the default tolerance
+    - a volume range from row counts
+    - permitted attributes from column evidence
+    - the provider's contract, where a registered contract maps the dataset
+
+   A term without enough evidence is left out ([decision 5](#decisions-needed)). Purpose stays empty for a person to write, because purpose can't be observed. A draft changes nothing on its own. A proposal made from a draft records that it was drafted from evidence, and only the provider's party can activate it.
+4. **Import agreements from files.** Import as proposals:
+    - Data Usage Agreement Specification documents
+    - Open Data Product Standard input ports that cite a contract
+
+   Keep each source document in the ledger with its digest, as M7 does for contracts. Importing the same document again returns the original receipts. Changed content under the same identity is refused. An input port with no contract is listed with a reason. Pin the versions at kickoff. The concept definition reviewed DUAS 0.0.1 and ODPS v1.0.0.
+5. **Backfill history.** `glineage backfill` reads a period of stored events from an OpenLineage backend and sends them through ordinary ingest under a source's credential. It starts with Marquez's lineage events API. Discovery and the first report then have history on the first day. Backfilled events keep their event times and carry no checkpoints. So for the time before GLineage was connected, a flow with no observed movement stays unverified, never dormant.
+6. **Rewrite the guide.** Rewrite part 3 of the getting-started guide around discovery and drafts. It no longer writes any registry command by hand.
+
+### M13 · Stewardship in the browser
+
+1. **Registry writes.** Add the writes that stewards and operators make most often ([decision 4](#decisions-needed)):
+    - propose, activate, amend, suspend and terminate an agreement
+    - supersede a contract version
+    - override a dataset's classification
+    - for operators, accept discovery's suggestions for endpoints, mappings and source scopes
+
+   Each action builds the registry command the CLI would send, with a command ID. It posts the command to the existing registry API under the person's own token. Permissions don't change: only the provider's party can activate, and the API checks every write.
+2. **Show the effect first.** Before a write is sent, show:
+    - the edges its selectors match, and their current findings
+    - any overlap the registry would refuse
+
+   A validation-only registry call provides this without appending anything. The registry checks again when the command is sent.
+3. **Keep CI's record.** Every write offers its command document and the CLI command that sends it. A team that keeps registrations in CI commits the file. Running it returns the original receipt.
+4. **Show what awaits each party.** List the proposals the signed-in person's party can activate, and the agreements that lapse soon. The list only reads registry state. It assigns nothing and sends no reminders.
+5. **Test as M10 does.** Run browser tests by keyboard alone, with axe's WCAG 2.2 AA rules on every new screen. Check every write against the OpenAPI contract.
+
+### M14 · Consumer register, impact analysis and external transfers
+
+1. **Filtered reads.** Let reads of edges and observations filter by dataset, provider, consumer and contract, at a checkpoint, as the existing reads do.
+2. **Consumer register.** For a dataset, an endpoint or a contract, list each consumer with:
+    - the agreement revision and its status, and the purpose
+    - the contract version or range it pins
+    - the first and last observed movement, and the observed cadence and volume
+    - the attributes it read, and the basis for them
+    - its classification and coverage, and whether the evidence is confirmed or inferred
+
+   The same document answers "who consumes this?", "what do I provide, and to whom?" and "what do I depend on, and on what terms?".
+3. **Impact analysis.** Take a dataset and a set of attributes, or the change between two registered contract versions. For each consumer, show:
+    - whether it reads an affected attribute, from column evidence, with the last read
+    - whether its agreement permits the attribute
+    - whether its contract pin admits the new version
+
+   A consumer with no column evidence is *unknown*, never unaffected. Follow confirmed transit paths downstream, and show inferred paths separately, as reports do. A provider can register a new contract version before releasing it, and see who it would break.
+4. **External transfer register.** List every edge that has a boundary endpoint, with:
+    - direction and counterparty
+    - the dataset and its classification
+    - the agreement, and the contract or legal document it cites
+    - the last movement, the volume, and the edge's primary finding
+
+   Outbound flows of the most sensitive data come first.
+5. **Exports.** Export each register as CSV and JSON, stamped with the checkpoint or report it reflects, as evidence for records of processing. Exports need their own grant ([decision 9](#decisions-needed)).
+6. **Screens and commands.** Add four browser screens: a dataset page, an endpoint page, the impact view and the external transfer register. Add a CLI command for each read. People reach the screens from findings, edges, contracts and the graph, or by entering a dataset's namespace and name. There is no free-text search.
+
+### M15 · Policy checks, scheduled reports and notifications
+
+1. **Policy files.** Define a versioned policy document whose rules read a report's findings and coverage, and M14's registers ([decision 8](#decisions-needed)). The first rules:
+    - no finding with the chosen codes on datasets at or above a classification, optionally only through an outbound boundary
+    - edge coverage of at least a set share in an environment
+    - no consumer pinning a superseded contract version for more than a set number of days
+    - an active agreement for every outbound boundary flow
+
+   Each rule passes or fails, or is *unknown* when the coverage it needs is missing. The policy states whether *unknown* counts as a failure.
+2. **Checks in CI.** `glineage policy check` evaluates a policy against an issued report or a preview. It exits non-zero on failure, and writes JSON and JUnit XML. Publish example jobs for GitHub Actions and GitLab CI.
+3. **Scheduled reports.** Register a schedule for an environment selection. At each scheduled UTC time, the service:
+    - issues the report under its own principal
+    - evaluates the policies registered for that selection
+
+   Each scheduled report is an ordinary immutable report. A missed run is recorded, never skipped silently. Only one service instance issues each run.
+4. **Notifications.** After each scheduled report, send a signed JSON webhook. It lists the new, changed and withdrawn findings since the previous scheduled report, and the rules that failed, with a short text summary. Deliveries retry with backoff, and operators see them in the interface. Webhook addresses and signing secrets are configuration, never ledger records.
+5. **Screens.** Show policy results on the report overview, and schedules and deliveries on the operations screen.
+
+### M16 · Warehouse harvester and application observations
+
+1. **Harvester kit.** A harvester is a source like any other:
+    - It holds a source credential and reads platform metadata on a schedule.
+    - It sends OpenLineage run events through ordinary ingest.
+    - It attests a checkpoint only for an interval it has read completely. When it can't, it reports a gap.
+
+   A Python base class gives it a cursor, checkpoint and gap submission, and run IDs derived from the platform's own query IDs, so a re-read changes nothing. Harvesters run as their own process or container, so warehouse credentials never reach the service.
+2. **Harvested coverage.** Build the *harvested* level that CV-3 specifies. Count it alongside instrumented, silent and unobserved. Prefer instrumented coverage on a tie, as CV-2 says.
+3. **One warehouse harvester.** Read the chosen warehouse's access history ([decision 7](#decisions-needed)): which principal, role or query tag read which tables and columns, and when. Map principals and query tags to consumer endpoints with resolution rules, as job names are mapped now. Columns read become column evidence, so M8's attribute checks cover consumers that query the warehouse directly. Test against recorded fixtures in CI, and against the live warehouse when credentials are configured.
+4. **A test harvester.** Add a second harvester to the conformance suite. It reads a file-based access log and passes the same kit tests, as the `GLINEAGE-TEST` adapter did for contracts.
+5. **Summarized application observations.** Add an SDK helper that counts an application's reads in process, by consumer, dataset and period. It sends one observation per period, with the period in `glineage_share` and the count in a standard statistics facet. It fails open, as the sender does.
+6. **Guide.** Document how to run a harvester, its least-privilege grants in the warehouse, and how harvested coverage appears in a report.
+
+### M17 · Validation with users and release 0.3.0
+
+1. **Task sessions.** Run sessions with people in each of the four roles, including whoever gave the utility feedback ([decision 10](#decisions-needed)). Each person works unaided through set tasks, on one of:
+    - the reference workload, extended with warehouse consumers and boundary flows
+    - pilot data, if the pilot has started
+
+   Record whether each task was completed, how long it took, and where people got stuck. If the pilot runs during Phase 3, combine these sessions with its interface feedback.
+2. **Early sessions.** Run 30-minute sessions on the same tasks after M12 and after M14. Change direction if they show that the work isn't helping.
+3. **Fix and defer.** Fix whatever stops a task from being completed. Send other requests to the scoping of Phase 4, ranked by how often they came up.
+4. **Scale.** Time the registers, impact analysis, policy checks and scheduled issuance on M11's long-ledger generator, extended with harvested events, against the reference workload's budgets.
+5. **Release `0.3.0`.** Publish through the existing release workflow, with release notes and an upgrade guide from `0.2.x`. If Phase 3 changes no facet, facet schema `0-2-0` stays current. `0.2.x` keeps its support until 3 June 2027.
+
+## Acceptance criteria
+
+Phase 3 adds these criteria to AC-01 to AC-28, which must keep passing. AC-23 stays open with Phase 2's pilot.
+
+| ID | Scenario | Pass condition |
+| --- | --- | --- |
+| AC-29 | Register only a source, send the reference workload's events, run endpoint discovery and apply its suggestions. Backfill the same period from Marquez into a second deployment. | Every unregistered endpoint is in a suggested group, or in a flagged group with a reason. Applied suggestions resolve the accepted endpoints, and a rebuild reproduces them. The backfill produces the same graph as live ingest. A second backfill changes nothing. |
+| AC-30 | Draft agreements for a report's undeclared flows. One flow has cadence, row counts and column lineage. Another has a single observation. Propose and activate one draft. | The first draft carries selectors, cadence, volume range, permitted attributes and contract, each with its basis. The second leaves out the terms its evidence can't support. Purpose is required. The proposal changes no finding. The activation makes the flow governed, and the agreement records that it was drafted from evidence. |
+| AC-31 | Import a DUAS document, and an ODPS product with two input ports, one of which cites a contract. Import both again, then import a changed DUAS document under the same identity. | The DUAS document and the port with a contract become proposals that carry the source digest. The other port is listed with a reason. The repeat returns the original receipts. The changed document is refused. |
+| AC-32 | In the browser, a steward proposes an agreement, a consumer-only party tries to activate it, and the provider's party activates it. Replay the browser's command file through the CLI. | The consumer-only activation is refused. The activation shows its effect before it's sent. The CLI replay returns the original receipt. Readers and producers see no write actions. The new screens meet WCAG 2.2 AA with a keyboard alone. |
+| AC-33 | Open the consumer register for a dataset that is read directly, through a confirmed transit path, through an inferred path, and by a harvested warehouse consumer. Export the register. | Each consumer shows its agreement, purpose, contract pin, last movement, attributes read and evidence basis. The inferred consumer is shown separately. The browser, the API and the export agree. |
+| AC-34 | Register version 2 of a dataset's contract, which drops one attribute and retypes another. Run impact analysis. One consumer reads the dropped attribute, one has column evidence without it, and one has no column evidence. | The first is affected, with its last read. The second is unaffected, with its agreement's permission shown. The third is *unknown*. Each shows whether its pin admits version 2. |
+| AC-35 | Open the external transfer register. It holds inbound and outbound boundary flows, one of them an outbound flow of a classified dataset with no active agreement. | Every boundary flow is listed with its direction, counterparty and authority. The classified outbound flow with no agreement comes first. |
+| AC-36 | Check a policy in CI against three reports: a compliant one, one with an undeclared outbound flow of personal data, and one whose coverage can't support a rule. | The first passes. The second fails and names the finding. The third reports *unknown*, and passes or fails as the policy states. The JSON and JUnit outputs agree. |
+| AC-37 | Schedule a report and stop the service through one scheduled run. Then let a policy fail while the webhook receiver is unavailable. | Scheduled reports are ordinary issued reports. The missed run is recorded. The webhook is signed, retried until the receiver responds, and lists the new, changed and withdrawn findings. |
+| AC-38 | Harvest access history in which a dashboard reads two columns of a pinned dataset. Re-read the same window, then stop the harvester. | The dashboard appears as a consumer with its columns, and the attribute checks evaluate against its agreement. The edge's coverage is harvested. The re-read changes nothing. Stopping the harvester produces a gap, never dormancy. |
+| AC-39 | An application reads a dataset 10,000 times in an hour, through the SDK helper. | GLineage receives one observation for the consumer, dataset and hour, with the count. It counts as one delivery for the period. |
+| AC-40 | Run the task sessions. | The share of participants who complete each task unaided meets the product owner's target, and the validation report records the results. |
+
+## Decisions needed
+
+| # | Decision | Recommendation | Owner | Needed before |
+| --- | --- | --- | --- | --- |
+| 1 | What the utility feedback means | Record the feedback, who gave it and what they were trying to do. Check it against the six gaps above, and invite its author to the M17 sessions. | Product owner | M12 |
+| 2 | Change the order after the MVP | Bring the consumer register, impact analysis and policy checks forward from Phase 4, and file-based agreement import from Phase 6. Move the transfer-gateway harvester to Phase 4. | Product owner | M12 |
+| 3 | Start Phase 3 while Phase 2's pilot is open | Start now. Keep Phase 2 "In progress" until the pilot validates, on whichever release is newest when the pilot starts. | Product owner | M12 |
+| 4 | Registry writes in the browser | Allow them, reversing Phase 2's read-first scope. Each write is the registry command the CLI sends, under the person's own grants, and is offered as a file for CI. | Product owner | M13 |
+| 5 | How much evidence a drafted term needs | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise leave the term out. | Product owner | M12 step 3 |
+| 6 | Import formats and versions | DUAS and ODPS files, at the versions current at kickoff. Imports only propose, and never activate. | Product owner | M12 step 4 |
+| 7 | The first warehouse | The warehouse that the feedback's author or the pilot uses. If neither uses one, Snowflake, whose access history records the columns each query read. Confirm the edition and latency it needs at kickoff. | Product owner, with the first adopter | M16 step 3 |
+| 8 | Policy file format | JSON with a published schema, like registration files, so the same validation and command IDs apply | Product owner | M15 |
+| 9 | Who may export registers | A separate export grant, so operators decide who can take a copy of the graph before Phase 5's read controls arrive | Product owner | M14 step 5 |
+| 10 | Task sessions | Four to six people across the four roles, 45 minutes each. The target: four in five participants complete each task unaided. Shorter sessions after M12 and M14. | Product owner | M17 |
+
+Each milestone gets its own plan in `docs/` before it starts, with design choices for the product owner to confirm, as Phase 2's milestones did.
+
+## Risks
+
+| Risk | Effect | Mitigation |
+| --- | --- | --- |
+| Drafts from evidence rubber-stamp undeclared flows | Flows become governed because they were seen, not because anyone agreed to them | A draft changes nothing on its own. A person must write the purpose. Only the provider's party activates. Agreements and report rows show which were drafted from evidence. |
+| Browser writes weaken the record that CI files provide | Registrations can't be reproduced from a repository | Every write is a registry command with a command ID, offered as a file. The ledger records who sent it. |
+| Registers and dataset pages drift into a catalogue | GLineage is seen as another catalogue, the risk the concept definition names | No search, glossary or asset documentation. People reach pages from findings, edges and contracts. Catalogue export follows in Phase 4. |
+| The awaiting list and notifications drift into a workflow tool | GLineage takes on approvals, which are a non-goal | No assignment, reminders or approval states beyond the registry's own. Notifications report results only. |
+| Policy checks are mistaken for enforcement | People expect GLineage to stop flows, which it can't | A check reports results and can fail a build. GLineage never blocks a flow, and the guide says so. |
+| Harvested evidence is late and coarse | Findings look more certain than the evidence allows | Checkpoints cover only intervals read completely. Coverage shows harvested separately from instrumented, and instrumented wins a tie. |
+| Reading warehouse metadata needs broad grants | A harvester credential becomes a target | Harvesters run outside the service, with documented least-privilege grants. Their credentials never reach the ledger. |
+| Exports make the graph easier to copy | Who holds which data is exposed more widely, before Phase 5's read controls | Exports need their own grant and carry the checkpoint they reflect. |
+| Phase 3 is larger than Phase 2 | It runs late | Milestones are ordered by value. M16 can move to Phase 4 without changing the others. |
+| The product still feels light after Phase 3 | Adoption stalls again | Sessions after M12 and M14 test the direction early. Re-scope if they show no improvement. |
+| The pilot stays open | Phase 2's claims stay unvalidated on real data | Release notes keep saying so. The pilot runs on the newest release when its owner decides. |
+
+## After Phase 3
+
+If decision 2 is confirmed, the order after Phase 3 becomes:
+
+```mermaid
+flowchart LR
+  P3["Phase 3<br/>Onboarding, registers, policy<br/>checks, warehouse harvester"] --> P4["Phase 4<br/>Boundary harvester,<br/>catalogue export"]
+  P4 --> P5["Phase 5<br/>Read controls, audit,<br/>history queries"]
+  P5 --> P6["Phase 6<br/>Adapters, import connectors,<br/>scale-out"]
+```
+
+| Phase | Scope | Entry condition |
+| --- | --- | --- |
+| 4 · Boundary harvester and catalogue export | The transfer-gateway harvester. Catalogue export of runtime observations, and an optional declared-lineage export that is off by default. The views that M17's sessions ask for. | Release `0.3.0`, and a boundary interface with a readable transfer log |
+| 5 · Read controls, audit and history | As in the Phase 2 plan. Read auditing now also covers exports and registers. | A deployment with more than one reader community |
+| 6 · Adapters, import connectors and scale-out | Custom contract adapters, agreement import from marketplace and ticketing APIs, and scale-out | As in the Phase 2 plan |
+
+Confirming decision 2 also means updating the specification's [after-the-MVP list](GLineage%20Product%20Specification.md#after-the-mvp) and the Phase 2 plan's [After Phase 2](GLineage%20Phase%202%20Plan.md#after-phase-2) table.
