@@ -1,6 +1,6 @@
 # M6 · Pilot readiness runbook
 
-**Status** Updated for `0.2.0` in M11: contracts, the classification list and people's sign-in. It now deploys `0.2.1`. The facet schemas are published. Pilot decisions and deployment are open · 4 December 2026
+**Status** Updated for `0.2.0` in M11: contracts, the classification list and people's sign-in. It now deploys `0.2.1`. The facet schemas are published. The pilot owner, Aegis Solutions Ltd, agreed part 1's values on 5 December 2026. The pilot's host, its page-load and rebuild targets, and deployment are open · 5 December 2026
 
 This runbook takes GLineage from the M6 build to a connected pilot source. Work through the parts in order. Each part says who does it, what must be in place first, the exact commands, and what you should see. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m6--pilot-readiness-and-release-gates) defines the milestone. [What M6 changed](#what-m6-changed) lists the code changes.
 
@@ -51,11 +51,11 @@ The `glineage` CLI reads its token from `GLINEAGE_TOKEN`. Commands set it for th
 
 **Who** The pilot owner decides. You record the decision.
 
-The pilot owner has not yet set the pilot's source, workload, retention or targets. Each value below is a proposal for the owner to confirm or replace. The same values are in the `pilot` profile of [conformance/reference-workload.json](../conformance/reference-workload.json), which part 2 measures.
+The pilot owner, Aegis Solutions Ltd, agreed every value below unchanged on 5 December 2026. The same values are in the `pilot` profile of [conformance/reference-workload.json](../conformance/reference-workload.json), which part 2 measures. Its status is `agreed`, so part 2 now passes only when the measurements meet these budgets. The pilot's host is still open. So are the page-load and rebuild targets that the [M11 plan](m11-pilot-validation-release-plan.md#decisions) added.
 
 ### Pilot decisions
 
-| Decision | Proposal | Basis |
+| Decision | Agreed value | Basis |
 | --- | --- | --- |
 | Representative source | An Airflow or Spark deployment that already emits OpenLineage with the `columnLineage` facet | M8 needs column evidence. Without it, attribute checks stay unknown on most edges. |
 | Monitor | A monitor run by the pilot source team. It posts a checkpoint only after every delivery in the interval has a durable receipt. | The protocol in the [M4 guide](m4-coverage.md). Part 8 checks that it holds. |
@@ -740,7 +740,8 @@ This part was done on 3 December 2026. The repository became public with `0.2.0`
 
 | Decision | Recommendation | Owner |
 | --- | --- | --- |
-| Pilot source, workload, retention and targets | Confirm or replace the proposals in part 1, choosing a source that emits column lineage. | Pilot owner |
+| Pilot source, workload, retention and targets | Decided on 5 December 2026: Aegis Solutions Ltd agreed part 1's values unchanged | Pilot owner |
+| The pilot's host, and its page-load and rebuild targets | Page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes, as the M11 plan proposes | Pilot owner |
 | How the monitor confirms receipts | Agree the design in part 7 before the pilot period starts. | Pilot source team |
 | The maintainer for `0.2.x` | Decided on 3 December 2026: Rotimi Ademola, named in the README | Product owner |
 
@@ -748,7 +749,7 @@ Record each decision in this table and in the [Phase 2 plan](../GLineage%20Phase
 
 Decided on 1 December 2026, as the [M11 plan](m11-pilot-validation-release-plan.md#decisions) records:
 - **Pages and package names.** The repository becomes public at 0.2.0, which enables Pages without a paid plan. The package is `glineage` on PyPI and the image `ghcr.io/arrufus/glineage`, claimed in M11 before the pilot. If the pilot's events carry GLineage facets, the schemas are published before the pilot starts.
-- **The OpenLineage community review.** After the pilot validates, with its evidence of the facets in use, and no later than 0.2.0.
+- **The OpenLineage community review.** After the pilot validates, with its evidence of the facets in use, and no later than 0.2.0. Replaced on 5 December 2026: the facets stay GLineage's own custom facets, and are proposed for promotion once the pilot and adopters show them in use, as the [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) records.
 - **Sustainability.** 0.2.x receives security and correctness fixes for six months.
 
 Decided on 26 November 2026: while GLineage is experimental, the pilot runs its own token issuer, as part 4 describes. The service verifies its tokens as it would an enterprise issuer's, so moving to one later changes only the auth file.

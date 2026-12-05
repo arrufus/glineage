@@ -18,16 +18,16 @@
       }
     },
     "pilot": {
-      "status": "proposed",
-      "purpose": "A peak hour of the pilot source, about ten times the local reference. Proposed for the pilot owner to confirm or replace.",
+      "status": "agreed",
+      "purpose": "A peak hour of the pilot source, about ten times the local reference. Agreed by the pilot owner, Aegis Solutions Ltd, on 5 December 2026.",
       "decision": {
-        "owner": "Pilot owner",
-        "agreedAt": null,
+        "owner": "Aegis Solutions Ltd",
+        "agreedAt": "2026-12-05",
         "record": "docs/m6-pilot-readiness.md#pilot-decisions"
       },
       "source": {
-        "producer": null,
-        "monitor": null,
+        "producer": "aegisaidigest@gmail.com",
+        "monitor": "aegisaidigest@gmail.com",
         "requiresColumnLineage": true
       },
       "periodDays": 28,

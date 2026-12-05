@@ -370,10 +370,11 @@ These are deliberate boundaries:
 - Reader access covers the whole enterprise graph. Field-level read controls and read auditing follow later phases.
 - Access enforcement, approval workflows, catalogues and cross-enterprise federation are out of scope.
 
-The pilot needs these decisions:
+The decisions before the pilot stand like this on 5 December 2026:
 
-| Decision | Owner | Needed before |
+| Decision | Owner | State |
 | --- | --- | --- |
-| The pilot source, its monitor, the workload and the acceptance targets | Pilot owner | Pilot validation |
-| Package names | Product owner | Public release |
-| Maintenance ownership and timing of the OpenLineage community review | Product owner | Public release |
+| The pilot source, its monitor, the workload and the acceptance targets | Pilot owner | Agreed by Aegis Solutions Ltd on 5 December 2026. The host, and the page-load and rebuild targets, are still open. |
+| Package names | Product owner | Claimed: `glineage` on PyPI and `ghcr.io/arrufus/glineage` |
+| Maintenance ownership | Product owner | Rotimi Ademola maintains `0.2.x`, with security and correctness fixes until 3 June 2027. |
+| The OpenLineage community review | Product owner | The facets stay GLineage's own custom facets. They are proposed for promotion once the pilot and adopters show them in use. |

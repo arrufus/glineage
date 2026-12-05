@@ -150,7 +150,7 @@ The agreement and share facets sit in `inputFacets` and `outputFacets` because t
 - Each facet includes `_producer` and `_schemaURL`. The schema address points to one immutable version and ends in a JSON pointer to the facet definition. Each schema is published at a public address. ([Custom facets](https://openlineage.io/docs/spec/facets/custom-facets))
 - Class names follow `{Prefix}{Name}{Entity}Facet` and keys follow `{prefix}_{name}`. ([Facets guide](https://openlineage.io/docs/guides/facets)) The guide pairs `BigQueryStatisticsJobFacet` with `bigQuery_statistics`, so the key prefix `glineage` pairs with the class prefix `Glineage`, as in `GlineageAgreementInputDatasetFacet`. The product name stays GLineage.
 - Standard facets are reused wherever they exist: `schema`, `columnLineage`, `ownership`, `dataSource`, `dataQualityMetrics`, `dataQualityAssertions` and `outputStatistics`. GLineage defines only what is missing.
-- Stable facets are proposed for promotion into the OpenLineage standard, which the specification allows.
+- Stable facets are proposed for promotion into the OpenLineage standard once a pilot and adopters show them in use. Until then they stay GLineage's own custom facets, which the specification allows without approval.
 
 ### Facets are claims, and claims are checked
 
@@ -164,7 +164,7 @@ An emitter that attaches nothing is still reconciled. The server matches the der
 | --- | --- | --- |
 | Static events, [`JobEvent` and `DatasetEvent`](https://openlineage.io/blog/1.0-release) | In the specification since 1.0 | A possible export form for declared flows. Not every backend accepts them: [Google's Data Lineage API](https://cloud.google.com/dataplex/docs/open-lineage) lists both as unsupported. A backend that does accept them may draw a declared flow as if it had run. Hence the export is optional, off by default and never forwarded automatically |
 | [Lineage dataset facet](https://openlineage.io/docs/spec/facets/dataset-facets/lineage) | Standard facet on `DatasetEvent` | States which datasets and jobs a dataset derives from, with no run. The other candidate export form |
-| [Proposal 5176](https://github.com/OpenLineage/OpenLineage/issues/5176): an `odcs` dataset facet | Opened 17 November 2026; awaiting triage | Would embed the whole ODCS contract in the event. Complementary: GLineage would read the contract from it, and an agreement is still needed to name the consumer |
+| [Proposal 5176](https://github.com/OpenLineage/OpenLineage/issues/5176): an `odcs` dataset facet | Opened 17 November 2026; still awaiting triage on 5 December 2026 | Would embed the whole ODCS contract in the event. Complementary: GLineage would read the contract from it, and an agreement is still needed to name the consumer. GLineage joins its discussion rather than proposing a contract facet of its own |
 | [Bitol RFC 0011](https://github.com/bitol-io/tsc/blob/main/rfcs/0011-lineage.md): lineage in ODCS | No decision recorded | Would link a contract's output datasets to OpenLineage namespace and name, which is the join GLineage needs |
 
 ### Example event
@@ -388,7 +388,7 @@ The whole product is open source under Apache 2.0, with no proprietary edition. 
 - **Compatibility matrix.** A maintained list of which OpenLineage backends accept GLineage events unchanged, and which accept static events.
 - **Enterprise features in the open.** Single sign-on, role-based access, audit logging and high availability are part of the open codebase.
 - **Governance.** Public repository, a written proposal process for facet changes, and semantic versioning of every facet.
-- **Upstream first.** Stable facets are proposed to the OpenLineage project for promotion into the standard.
+- **Upstream once proven in use.** The facets stay GLineage's own, published and versioned under its schema host, until a pilot and adopters show them in use. Then stable facets are proposed to the OpenLineage project for promotion into the standard. Until then, GLineage takes part in related OpenLineage proposals and asks to list its facets in the OpenLineage facet registry.
 - **Name.** No existing tool or package called GLineage was found. Package names, the repository organisation and a domain should be reserved before the first public commit.
 - **Sustainability.** With no paid tier, the options are sponsorship, paid support and implementation services, or donation to a foundation once adoption justifies it.
 
@@ -450,7 +450,7 @@ Open questions:
 - [ ] What are the default reporting window, heartbeat interval and drift tolerances?
 - [ ] Do Egeria's agreement types, or any of the tools not yet reviewed, change the positioning?
 - [ ] Which sustainability route is preferred?
-- [ ] When should the agreement facet be raised with the OpenLineage community: before the first release, or after it has users?
+- [x] When should the agreement facet be raised with the OpenLineage community: before the first release, or after it has users? After it has users. Decided on 5 December 2026: GLineage joins related proposals now, and proposes its facets for promotion once a pilot and adopters show them in use.
 
 ## Changes in this version
 

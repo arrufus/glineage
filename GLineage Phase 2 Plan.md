@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. M7, M8, M9 and M10 are complete. M11 published `0.2.0` on 3 December 2026, before the pilot, as the product owner decided, with the pilot gate open. Facet schema `0-2-0` is published under the canonical host. M11 published `0.2.1`, which installs on Python 3.12 and later, on 4 December 2026. The pilot decisions, the pilot and its validation are open · 4 December 2026
+**Status** In progress. M6 engineering is complete. M7, M8, M9 and M10 are complete. M11 published `0.2.0` on 3 December 2026, before the pilot, as the product owner decided, with the pilot gate open. Facet schema `0-2-0` is published under the canonical host. M11 published `0.2.1`, which installs on Python 3.12 and later, on 4 December 2026. The pilot owner, Aegis Solutions Ltd, agreed the pilot profile on 5 December 2026. The pilot's host, its page-load and rebuild targets, the pilot and its validation are open · 5 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -240,6 +240,14 @@ The [M11 plan](docs/m11-pilot-validation-release-plan.md) sets out the design an
 
 The plan also records eleven design choices, which the product owner confirmed the same day.
 
+**Pilot owner's decision, 5 December 2026.** Aegis Solutions Ltd, the pilot owner, agreed the [M6 proposals](docs/m6-pilot-readiness.md#pilot-decisions) unchanged. The `pilot` profile in [reference-workload.json](conformance/reference-workload.json) is now `agreed`. Its source, period, workload, payload limit, retention and latency budgets are the pilot's targets. Before step 5 can start, the pilot owner still has to agree the host, and the page-load and rebuild targets this plan added.
+
+**Decision, 5 December 2026.** The product owner replaced the community review decision of 1 December, whose two conditions couldn't both hold once `0.2.0` came before the pilot. The facets stay GLineage's own for now.
+
+- **Kept.** The facets stay published under the canonical host and versioned on their own, as custom facets. OpenLineage allows custom facets without approval, and GLineage works on plain OpenLineage events, so nothing depends on promotion.
+- **Now.** Join the discussion of [OpenLineage issue 5176](https://github.com/OpenLineage/OpenLineage/issues/5176), which proposes an ODCS dataset facet. Ask on the OpenLineage Slack how to list GLineage's facets in the OpenLineage facet registry.
+- **Later.** Propose the facets for promotion into the standard once the pilot and adopters show them in use. No release waits for it.
+
 ## Acceptance criteria
 
 Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specification.md#acceptance-criteria), which must keep passing.
@@ -284,9 +292,11 @@ Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specificati
 | Self-hosted sign-in for the pilot | If the enterprise identity provider can't register a public client for GLineage in time, the pilot runs Keycloak, pinned by digest, beside the service. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
 | Publication and repository visibility | The repository becomes public at `0.2.0`. The package is `glineage` on PyPI and the image `ghcr.io/arrufus/glineage`, both published from CI. M11 claims both names before the pilot. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
 | Support after `0.2.0` | `0.2.x` receives security and correctness fixes for six months. The README names the maintainer before `0.2.0` is published. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
-| OpenLineage community review | After the pilot validates, with its evidence of the facets in use, and no later than `0.2.0` | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
+| OpenLineage community review | After the pilot validates, with its evidence of the facets in use, and no later than `0.2.0`. Replaced on 5 December 2026, as the last row records. | [M11](#m11--pilot-validation-and-release-020), 1 December 2026 |
 | `0.2.0` before the pilot | The pilot owner's decisions haven't arrived, so `0.2.0` is published without pilot validation. The pilot gate is recorded as open: AC-23 and the pilot's targets are validated when the pilot runs, and the release notes say so. | [M11](#m11--pilot-validation-and-release-020), 3 December 2026 |
 | The maintainer for `0.2.x` | Rotimi Ademola, named in the README. Security reports go through GitHub's private vulnerability reporting. | [M11](#m11--pilot-validation-and-release-020), 3 December 2026 |
+| Pilot source, period, workload, retention and targets | Aegis Solutions Ltd, the pilot owner, agreed the M6 proposals unchanged: a source that emits column lineage, 28 days, 2,400 runs in the peak hour, a 2 MiB payload limit, 30-day raw and 395-day normalized retention, ingest within 1 s and reports within 2 s at p95, and catch-up within 60 s. | [M11](#m11--pilot-validation-and-release-020), 5 December 2026 |
+| GLineage's facets and OpenLineage | The facets stay GLineage's own custom facets under the canonical host. GLineage joins the discussion of OpenLineage issue 5176 and asks about the OpenLineage facet registry now. It proposes the facets for promotion once the pilot and adopters show them in use, and no release waits for it. This replaces the community review decision of 1 December. | [M11](#m11--pilot-validation-and-release-020), 5 December 2026 |
 
 The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices), the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices), the [M10 plan](docs/m10-browser-interface-plan.md#design-choices) and the [M11 plan](docs/m11-pilot-validation-release-plan.md#design-choices).
 
@@ -294,10 +304,9 @@ The product owner also confirmed the design choices in the [M7 plan](docs/m7-con
 
 | Decision | Recommendation | Owner | Needed before |
 | --- | --- | --- | --- |
-| Pilot source, monitor, period, workload, retention and host | Confirm or replace the [M6 proposals](docs/m6-pilot-readiness.md#pilot-decisions). Choose a source that already emits OpenLineage with column lineage, so M8 has evidence to check, and state how often people and dashboards read reports. | Pilot owner | M11 step 5 |
-| Pilot targets | Keep the M6 proposals, and add page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes. | Pilot owner | M11 step 5 |
+| The pilot's host | A host that the pilot source's Airflow can reach, run as the [M6 runbook](docs/m6-pilot-readiness.md#part-5--deploy-the-service) deploys it | Pilot owner | M11 step 5 |
+| The pilot's page-load and rebuild targets | Page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes. The other targets were agreed on 5 December 2026. | Pilot owner | M11 step 5 |
 | Interface feedback | Two to four stewards and reviewers from the pilot's teams, each in a 45-minute session in the pilot's third week | Pilot owner | M11 step 6 |
-| When to raise the facets with the OpenLineage community | `0.2.0` now comes before the pilot, so "after the pilot validates" and "no later than `0.2.0`" can't both hold. Raise them after the pilot, with its evidence, since that makes the stronger case. | Product owner | The pilot's end |
 
 ## Risks
 
