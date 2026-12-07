@@ -6,7 +6,7 @@ This runbook takes GLineage from the M6 build to a connected pilot source. Work 
 
 | Part | Who | Can it run now? |
 | --- | --- | --- |
-| [1 · Agree the pilot targets](#part-1--agree-the-pilot-targets) | Pilot owner | No. The targets are proposals until the pilot owner agrees them. |
+| [1 · Agree the pilot targets](#part-1--agree-the-pilot-targets) | Pilot owner | Agreed on 5 December 2026. The host, the page-load and rebuild targets, and the names of the producer and the monitor are still open. |
 | [2 · Rehearse the pilot workload](#part-2--rehearse-the-pilot-workload) | You | Yes. With one service process, the pilot profile fails its budgets. |
 | [3 · Rehearse the deployment](#part-3--rehearse-the-deployment) | You | Yes, with a throwaway issuer |
 | [4 · Set up the token issuer](#part-4--set-up-the-token-issuer) | You | Yes |
@@ -51,7 +51,7 @@ The `glineage` CLI reads its token from `GLINEAGE_TOKEN`. Commands set it for th
 
 **Who** The pilot owner decides. You record the decision.
 
-The pilot owner, Aegis Solutions Ltd, agreed every value below unchanged on 5 December 2026. The same values are in the `pilot` profile of [conformance/reference-workload.json](../conformance/reference-workload.json), which part 2 measures. Its status is `agreed`, so part 2 now passes only when the measurements meet these budgets. The pilot's host is still open. So are the page-load and rebuild targets that the [M11 plan](m11-pilot-validation-release-plan.md#decisions) added.
+The pilot owner, Aegis Solutions Ltd, agreed every value below unchanged on 5 December 2026. The same values are in the `pilot` profile of [conformance/reference-workload.json](../conformance/reference-workload.json), which part 2 measures. Its status is `agreed`, so part 2 now passes only when the measurements meet these budgets. The pilot's host is still open. So are the page-load and rebuild targets that the [M11 plan](m11-pilot-validation-release-plan.md#decisions) added, and the names of the producer's deployment and the monitor, which the profile's `source` records.
 
 ### Pilot decisions
 
@@ -76,8 +76,9 @@ The pilot owner, Aegis Solutions Ltd, agreed every value below unchanged on 5 De
    - Set `decision.agreedAt` to the date they agreed, such as `"2026-12-01"`.
    - Set `source.producer` to the producer's deployment and the `producer` URI its OpenLineage events carry, such as `"Finance Airflow cluster, https://github.com/apache/airflow/tree/providers-openlineage/2.21.0"`.
    - Set `source.monitor` to the monitor process and the team that runs it, such as `"Hourly checkpoint job, run by the data platform team"`.
-   - No tool reads these two fields. They record which source the targets were agreed for.
+   - No tool reads these two fields. They record which source the targets were agreed for. The repository is public, so record a deployment and a team here, never a person's name or email address.
    - Change any of `periodDays`, `runs`, `datasets`, `writers`, `reportReaders`, `transitHandoffs`, `limits`, `retention` or `budgets` that they changed.
+   - When they agree the page-load and rebuild targets, add them to `budgets` as `pageP95Milliseconds`, `pageFirstOpenMilliseconds` and `rebuildSeconds`. The M11 plan proposes `2000`, `4000` and `1800`. Part 2's [long-ledger run](#page-loads-and-rebuild) checks them.
 3. Update the table above to match, and commit both files together.
 4. Run part 2 again. It now exits 0 only when the measurements meet the agreed budgets.
 
@@ -147,9 +148,31 @@ Every finished run with one process missed the ingest budget, and transit used 4
 - More workers do not make transit projection faster. The transit catch-up in runs 8 to 10 was shorter only because more of the projection happened while the handoffs were still being sent, before the clock starts. In runs 7 to 10, confirming the handoffs took 45 to 49 s from the first send.
 - Confirm the report load with the pilot owner before choosing a fix.
 
-The local reference profile passed on a fresh stack each time. Its ingest p95 was 86 ms on 25 November, 134 ms on 26 November and 90 ms with 20 connections on 27 November. Run straight after run 4 on the same stack, it failed its 15 s projection catch-up budget. Projection appears to slow as the ledger grows, and a pilot ledger grows for 28 days. Investigate this before the pilot starts.
+The local reference profile passed on a fresh stack each time. Its ingest p95 was 86 ms on 25 November, 134 ms on 26 November and 90 ms with 20 connections on 27 November. Run straight after run 4 on the same stack, it failed its 15 s projection catch-up budget. Projection appeared to slow as the ledger grew, and a pilot ledger grows for 28 days. M11 found the cause and fixed it: live catch-up now takes the same time for each entry however long the ledger is, and a 28-day ledger rebuilt in under 14 minutes, as the [M11 plan](m11-pilot-validation-release-plan.md#work-plan) records.
 
 To check that the stack itself works, run step 2 on a fresh stack with `--profile-name local-reference` in place of `--profile-name pilot`. Leave out `--results pilot-rehearsal.json`, so that the pilot results are kept. It exits 0.
+
+### Page loads and rebuild
+
+`measure_m5.py` checks the ingest, report and catch-up budgets. The page-load and rebuild targets need a ledger as long as the pilot period, which [tools/long_ledger.py](../tools/long_ledger.py) builds at the profile's rates. Once part 1 adds `pageP95Milliseconds`, `pageFirstOpenMilliseconds` or `rebuildSeconds` to the profile's `budgets`, the tool checks each of them.
+
+It needs the disposable PostgreSQL service from [development setup](../README.md#development-setup). For the pages, it also needs the interface built and Playwright's browser installed, as the [M10 guide's end-to-end check](m10-browser-interface.md#run-the-end-to-end-check) does.
+
+```sh
+npm --prefix ui ci
+npm --prefix ui run build
+(cd ui && npx playwright install chromium)
+GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:55432/glineage \
+  uv run --locked --extra server python tools/long_ledger.py --hours 672 --reads 20 --browser 20 > long-ledger.json
+```
+
+`--hours 672` builds the pilot's 28 days. It prints its results as JSON, and `budgets` in them lists each check:
+
+| `passed` | Meaning |
+| --- | --- |
+| `true` | Met. A first open counts loading the interface as well as the page. |
+| `false` | Missed. The tool ends with `The pilot profile's long ledger exceeded a page-load or rebuild budget` and exits 1. |
+| `null` | This run can't show it. The pages weren't timed, or the ledger is shorter than the pilot period, which can miss the rebuild budget but can't meet it. |
 
 ## Part 3 · Rehearse the deployment
 
@@ -742,6 +765,7 @@ This part was done on 3 December 2026. The repository became public with `0.2.0`
 | --- | --- | --- |
 | Pilot source, workload, retention and targets | Decided on 5 December 2026: Aegis Solutions Ltd agreed part 1's values unchanged | Pilot owner |
 | The pilot's host, and its page-load and rebuild targets | Page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes, as the M11 plan proposes | Pilot owner |
+| The producer and the monitor | Name the deployment whose events GLineage receives and the `producer` URI they carry, and the monitor process and the team that runs it. Part 1 records them in the profile's `source`. | Pilot owner |
 | How the monitor confirms receipts | Agree the design in part 7 before the pilot period starts. | Pilot source team |
 | The maintainer for `0.2.x` | Decided on 3 December 2026: Rotimi Ademola, named in the README | Product owner |
 

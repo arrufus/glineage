@@ -421,8 +421,10 @@ def test_workload_profiles_keep_pilot_targets_unqualified_until_agreed(tmp_path)
     assert pilot["status"] in ("proposed", "agreed")
     for profile in (reference, pilot):
         assert all(type(profile[key]) is int and profile[key] > 0 for key in ("runs", "datasets", "writers", "reportReaders"))
-        assert set(profile["budgets"]) == {"ingestP95Milliseconds", "reportP95Milliseconds", "projectionCatchupSeconds",
-                                           "transitCatchupSeconds"}
+        # measure_m5 checks the four it needs. The page-load and rebuild budgets are optional, and long_ledger checks them.
+        required = {"ingestP95Milliseconds", "reportP95Milliseconds", "projectionCatchupSeconds", "transitCatchupSeconds"}
+        assert required <= set(profile["budgets"]) <= required | {"pageP95Milliseconds", "pageFirstOpenMilliseconds",
+                                                                  "rebuildSeconds"}
     assert pilot["source"]["requiresColumnLineage"] is True
     assert type(pilot["limits"]["maxEventBytes"]) is int and pilot["limits"]["maxEventBytes"] > 0
 

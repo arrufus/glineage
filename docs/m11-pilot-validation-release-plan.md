@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. `0.2.1`, which installs on Python 3.12 and later, was published on 4 December 2026. The pilot owner, Aegis Solutions Ltd, agreed the pilot profile on 5 December 2026. Step 5 starts once the host and the page-load and rebuild targets are agreed, and step 6 follows it · 5 December 2026
+**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. `0.2.1`, which installs on Python 3.12 and later, was published on 4 December 2026. The pilot owner, Aegis Solutions Ltd, agreed the pilot profile on 5 December 2026. Step 5 starts once the host and the page-load and rebuild targets are agreed, and the producer and monitor are named, and step 6 follows it · 5 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -38,7 +38,7 @@ The product owner confirmed four decisions on 1 December 2026.
 | What `0.2.x` receives after `0.2.0` | Security and correctness fixes for six months, as the README will say. The product owner names the maintainer in the README before step 7. | Pilot users and early adopters need to know what support to expect before the release is public. |
 | When to raise the facets with the OpenLineage community | After the pilot validates, with the pilot's evidence of the facets in use, and no later than `0.2.0`. Replaced on 5 December 2026: the facets stay GLineage's own custom facets, and are proposed for promotion once the pilot and adopters show them in use, as the [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) records. | Evidence of use makes a stronger case than a specification alone. |
 
-These decisions belong to the pilot owner. The product owner can't confirm them on the pilot owner's behalf. On 5 December 2026 the pilot owner, Aegis Solutions Ltd, agreed the M6 proposals unchanged, and the `pilot` profile is now `agreed`. The host, the two targets this plan adds, and the feedback sessions are still open. Step 5 records them in the workload profile, with the date and the record of the pilot owner's agreement, as `measure_m5.py` already requires before a profile qualifies.
+These decisions belong to the pilot owner. The product owner can't confirm them on the pilot owner's behalf. On 5 December 2026 the pilot owner, Aegis Solutions Ltd, agreed the M6 proposals unchanged, and the `pilot` profile is now `agreed`. The host, the two targets this plan adds, the names of the producer's deployment and the monitor, and the feedback sessions are still open. Step 5 records them in the workload profile, with the date and the record of the pilot owner's agreement, as `measure_m5.py` already requires before a profile qualifies.
 
 | Decision | Recommendation | Needed before |
 | --- | --- | --- |

@@ -9,6 +9,10 @@ With --reads, it then times previews of each environment's report, and reads of 
 in process. With --browser, it also starts the service on the ledger and times the report page, an edge's detail and the
 report's graph in a browser. The interface must be built into the package, as for check_m10.
 
+measure_m5 checks the profile's ingest, report and catch-up budgets. This tool checks the page-load and rebuild budgets,
+pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, for those the profile sets, and exits 1 when one is
+missed. Only a ledger as long as the profile's period can show that a rebuild meets its budget.
+
 An hour carries a share of the profile's peak hour, a tenth by default. At that share, 672 hours, 28 days, give about
 350,000 ledger entries.
 """
@@ -190,6 +194,30 @@ def time_pages(dsn, credentials, opened, samples):
         return json.loads(output.read_text())
 
 
+def budget_checks(profile, result):
+    """Compare a run with the page-load and rebuild budgets the profile sets. Each check passes, fails, or is None when
+    the run can't show it: pages that weren't timed, or a rebuild of a ledger shorter than the profile's period, which
+    can miss its budget but can't meet it."""
+    budgets, pages, checks = profile["budgets"], result.get("pages") or [], []
+    # A first open also loads the interface, so it counts that too.
+    for budget, measure in (("pageP95Milliseconds", lambda page: page["p95Milliseconds"]),
+                            ("pageFirstOpenMilliseconds",
+                             lambda page: page["interfaceMilliseconds"] + page["firstOpenMilliseconds"])):
+        if budget in budgets:
+            worst = max(pages, key=measure, default=None)
+            checks.append({"budget": budget, "limit": budgets[budget],
+                           "measured": worst and measure(worst),
+                           "where": worst and f"{worst['page']} of {worst['environment']}",
+                           "passed": worst and measure(worst) <= budgets[budget]})
+    if "rebuildSeconds" in budgets:
+        seconds, period = result["rebuild"]["seconds"], profile.get("periodDays")
+        full = period is not None and result["hours"] >= period * 24
+        checks.append({"budget": "rebuildSeconds", "limit": budgets["rebuildSeconds"], "measured": seconds,
+                       "where": f"{result['hours']} hours", "passed": False if seconds > budgets["rebuildSeconds"]
+                       else (True if full else None)})
+    return checks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--hours", type=int, default=24, help="Hours of traffic after the fixture")
@@ -244,7 +272,14 @@ def main():
                       f"{item['read']['p95Milliseconds']} ms, {item['documentBytes']:,} bytes", file=sys.stderr)
             if args.browser:
                 result["pages"] = time_pages(dsn, credentials, opened, args.browser)
+    result["budgets"] = budget_checks(profile, result)
+    for check in result["budgets"]:
+        shown = "not measured" if check["measured"] is None else f"{check['measured']} at {check['where']}"
+        verdict = {True: "met", False: "missed", None: "not shown by this run"}[check["passed"]]
+        print(f"{check['budget']} of {check['limit']}: {shown}, {verdict}", file=sys.stderr)
     print(json.dumps(result, indent=2))
+    if any(check["passed"] is False for check in result["budgets"]):
+        parser.exit(1, f"The {args.profile_name} profile's long ledger exceeded a page-load or rebuild budget\n")
 
 
 if __name__ == "__main__":

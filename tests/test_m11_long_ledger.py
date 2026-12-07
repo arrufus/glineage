@@ -59,3 +59,30 @@ def test_an_hour_of_the_pilot_profile_catches_up_rebuilds_and_reads(empty_schema
                       "namespace": row["edge"]["dataset"]["namespace"], "name": row["edge"]["dataset"]["name"]}
                      for row in report["rows"]]
             assert item["edge"] in edges and item["rows"] == len(report["rows"])
+
+
+def test_page_load_and_rebuild_budgets_apply_only_when_the_profile_sets_them():
+    tool = long_ledger()
+    profile = {"periodDays": 28, "budgets": {"ingestP95Milliseconds": 1000}}
+    pages = [{"environment": "datasets", "page": "report", "interfaceMilliseconds": 80, "firstOpenMilliseconds": 300,
+              "p95Milliseconds": 30},
+             {"environment": "transit", "page": "graph", "interfaceMilliseconds": 90, "firstOpenMilliseconds": 3_950,
+              "p95Milliseconds": 132}]
+    run = {"hours": 672, "rebuild": {"seconds": 809.0}, "pages": pages}
+    # A profile without them, as the pilot's is until the pilot owner agrees them, gets no checks.
+    assert tool.budget_checks(profile, run) == []
+
+    profile["budgets"].update(pageP95Milliseconds=2000, pageFirstOpenMilliseconds=4000, rebuildSeconds=1800)
+    checks = {check["budget"]: check for check in tool.budget_checks(profile, run)}
+    assert checks["pageP95Milliseconds"] == {"budget": "pageP95Milliseconds", "limit": 2000, "measured": 132,
+                                             "where": "graph of transit", "passed": True}
+    # A first open counts loading the interface: 90 ms and 3,950 ms miss 4 s.
+    assert checks["pageFirstOpenMilliseconds"]["measured"] == 4040
+    assert checks["pageFirstOpenMilliseconds"]["passed"] is False
+    assert checks["rebuildSeconds"]["passed"] is True
+
+    # Untimed pages show nothing. A day's ledger can miss the rebuild budget, but can't show 28 days meet it.
+    day = {"hours": 24, "rebuild": {"seconds": 18.0}}
+    assert [check["passed"] for check in tool.budget_checks(profile, day)] == [None, None, None]
+    slow = {"hours": 24, "rebuild": {"seconds": 1900.0}}
+    assert tool.budget_checks(profile, slow)[-1]["passed"] is False

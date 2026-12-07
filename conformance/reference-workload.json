@@ -26,8 +26,8 @@
         "record": "docs/m6-pilot-readiness.md#pilot-decisions"
       },
       "source": {
-        "producer": "aegisaidigest@gmail.com",
-        "monitor": "aegisaidigest@gmail.com",
+        "producer": "Not yet named. The pilot owner names the deployment and the producer URI its OpenLineage events carry.",
+        "monitor": "Not yet named. The pilot owner names the monitor process and the team that runs it.",
         "requiresColumnLineage": true
       },
       "periodDays": 28,

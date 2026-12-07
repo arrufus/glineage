@@ -79,6 +79,15 @@ M6, M7 and M10 can start together. M10's first increment works on the MVP's find
 
 **Open.** The pilot owner has not yet confirmed the source, workload, retention and targets, so the pilot deployment has not started. Publishing the schema site needs GitHub Pages enabled for the private repository. Package names, the OpenLineage community review timing and the sustainability route remain open.
 
+**Since then, as of 5 December 2026.** Most of these have closed:
+- **Pilot decisions.** The pilot owner agreed the source, workload, retention and targets on 5 December 2026. The host, the page-load and rebuild targets, and the names of the producer and monitor are still open.
+- **Facet schemas.** Pages has served them since 3 December 2026.
+- **Package names.** M11 claimed `glineage` on PyPI and `ghcr.io/arrufus/glineage`.
+- **Community review.** The product owner decided on 5 December 2026 that the facets stay GLineage's own for now.
+- **Sustainability.** `0.2.x` has six months of fixes under a named maintainer. How maintenance is funded is still an open question in the concept definition.
+
+The deployment with the pilot's own token issuer is M11's step 5.
+
 ### M7 · Contract registry and ODCS adapter
 
 1. Add contract document registration as a versioned registry command. Store the document in the ledger, keyed by provider, type, ID and version, with a computed digest. Refuse a changed document under an existing version, and verify a declared digest. This keeps replay independent of any external location.
@@ -306,6 +315,7 @@ The product owner also confirmed the design choices in the [M7 plan](docs/m7-con
 | --- | --- | --- | --- |
 | The pilot's host | A host that the pilot source's Airflow can reach, run as the [M6 runbook](docs/m6-pilot-readiness.md#part-5--deploy-the-service) deploys it | Pilot owner | M11 step 5 |
 | The pilot's page-load and rebuild targets | Page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes. The other targets were agreed on 5 December 2026. | Pilot owner | M11 step 5 |
+| The producer and the monitor | Name the deployment whose events GLineage receives, the `producer` URI they carry, and the monitor process and its team, as [part 1 of the runbook](docs/m6-pilot-readiness.md#record-the-decision) records them | Pilot owner | M11 step 5 |
 | Interface feedback | Two to four stewards and reviewers from the pilot's teams, each in a 45-minute session in the pilot's third week | Pilot owner | M11 step 6 |
 
 ## Risks
