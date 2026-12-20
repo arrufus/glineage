@@ -1,6 +1,6 @@
 # M12 · Discovery and agreement onboarding · Plan
 
-**Status** Draft for the product owner's review. No M12 code has changed · 20 December 2026
+**Status** In progress. The product owner confirmed the thirteen design choices on 20 December 2026. Steps 1 to 7 are done and checked locally, and CI runs on the next push · 20 December 2026
 
 M12 lets people start on pipelines that already emit OpenLineage without writing registry files by hand. GLineage suggests the endpoints, mappings and source scopes its evidence shows, and drafts agreements for the undeclared flows a report finds. It imports agreements that already exist as Data Usage Agreement Specification or Open Data Product Standard files, and it backfills history from Marquez so the first report isn't empty. Every suggestion is a registry command that a person accepts, under the grants they already hold. The [Phase 3 plan](../GLineage%20Phase%203%20Plan.md#m12--discovery-and-agreement-onboarding) defines the milestone, and its exit is:
 
@@ -17,7 +17,7 @@ The product owner confirmed the two Phase 3 decisions that govern M12 on 20 Dece
 | How much evidence a drafted term needs (Phase 3 decision 5) | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise the term is left out. | A term drawn from too little evidence would raise findings the steward didn't mean to agree. |
 | Import formats and versions (Phase 3 decision 6) | Data Usage Agreement Specification and Open Data Product Standard files, at the versions current at kickoff. Imports only propose, and never activate. | They are the open formats that already hold agreements. Activation stays with the provider's party. |
 
-[Design choice 11](#design-choices) pins the versions current on 20 December 2026. The plan's thirteen [design choices](#design-choices) wait for the product owner's review, and M12 starts once they are confirmed.
+[Design choice 11](#design-choices) pins the versions current on 20 December 2026. The product owner also confirmed the plan's thirteen [design choices](#design-choices) on the same day.
 
 ## Where M12 starts
 
@@ -143,7 +143,7 @@ A usage agreement's `status` doesn't activate anything. `requested` and `approve
 
 ### Backfill from Marquez
 
-`glineage backfill marquez --url URL --after T --before T` reads Marquez's lineage events and sends each one, unchanged, to `/api/v1/lineage` under `GLINEAGE_TOKEN` ([design choice 8](#design-choices)). `--namespace` keeps only the runs of jobs in one namespace, because Marquez's API can't filter by namespace.
+`glineage backfill marquez --url URL --after T --before T` reads Marquez's lineage events and sends each one, without the nulls Marquez adds (see step 5's progress), to `/api/v1/lineage` under `GLINEAGE_TOKEN` ([design choice 8](#design-choices)). `--namespace` keeps only the runs of jobs in one namespace, because Marquez's API can't filter by namespace.
 
 - **Which token.** The token must be the source whose producer emitted the events. GLineage keys a run by its source ([storage.py:469](../src/glineage/storage.py#L469)). So the same run sent again under the same source is recognised, but under another source it would be counted twice.
 - **Which period.** The period should end where live ingest began. Marquez stores each event in its own model and serves it re-serialized ([OpenLineageDao.java](https://github.com/MarquezProject/marquez/blob/0.50.0/api/src/main/java/marquez/db/OpenLineageDao.java)). An event GLineage already received live may therefore differ from Marquez's copy, and it is refused with `409 event_conflict` rather than counted twice.
@@ -207,6 +207,70 @@ The rewritten part 3 registers a source by flags and sends two runs, which are r
 
 When M12 is done, a 30-minute task session tests the direction, as M17 step 2 of the Phase 3 plan sets out, once [Phase 3 decision 10](../GLineage%20Phase%203%20Plan.md#decisions-needed) is made.
 
+**Progress, 20 December 2026.**
+
+- **Step 1 is done.** [discovery.py](../src/glineage/discovery.py) serves `/api/v1/discovery/endpoints` and `/api/v1/discovery/scopes`. Migration `0013` adds the index on `job_out_of_scope` diagnostics by source. OpenAPI documents both reads. It also adds the `RegistryCommand` branches for `register_endpoint`, `register_mapping` and `set_alias`, so tests validate the commands discovery builds.
+- **Choices made in the build of step 1.**
+    - **One flag reason, not four.** Names that a registered rule already resolves form an `aliases_only` group, which targets that rule's endpoint. So a group never takes names from a rule or replaces one, and its aliases always have a registered target. The one conflict left is a group whose members come from sources in several environments. Its reason is `several_environments`, its suggested endpoint has no environment, and accepting it needs `--environment`.
+    - **Scope suggestions come from refusals that the current registration still doesn't admit**, not from refusals since the latest registration, as [design choice 4](#design-choices) put it. Accepting one suggestion registers the source again, so counting only from the latest registration would hide the other suggestions. Runs already refused stay refused, as design choice 4 says.
+    - A registration admits a job when a job scope matches it, or when the job maps to one of the source's `jobEndpointIds`.
+    - Discovery reads every environment by default. With `environment`, it lists the groups that have a member seen from that environment.
+    - Discovery resolves names with the same rule as ingest: an exact selector, then the longest prefix. The rule moved into `most_specific_rule` in [storage.py](../src/glineage/storage.py) so both use it.
+    - A group ID is the first 12 hexadecimal characters of a key derived from the group's content, so it stays the same between reads while the group doesn't change.
+    - Timing the reads on the 28-day long ledger moves to step 7, because the long ledger's generator gives no unregistered names.
+- **Step 2 is done.** [cli_onboarding.py](../src/glineage/cli_onboarding.py) adds `discover endpoints`, `discover scopes` and `discover accept`, and the flag forms of `source register` and `agreement activate`. Each command the CLI builds can be saved with `--save`.
+- **Choices made in the build of step 2.**
+    - **A command ID derives from the command and a basis**, as `cli-<kind>-<24 hexadecimal characters>`. The basis of an accepted suggestion is the checkpoint it was read at. The basis of a source registration built from flags is the time it was built, because registering again replaces the binding, and the same binding may need sending again after another replaced it. An activation has no basis.
+    - `discover accept` reads the suggestions again and builds the commands from that read, so it never sends what an older listing showed. A group that is no longer listed is refused.
+    - `--endpoint-id` and `--endpoint-type` change the suggested endpoint. `--existing --endpoint-id` maps a group to an endpoint that is already registered.
+    - Commands go in order, and the first refusal stops the rest. The CLI says how many were sent.
+    - A saved file is named by the UTC time to the microsecond, its place in the run and its command ID. It never overwrites a file, and files from several runs sort in the order they were sent.
+    - The flag form of `agreement activate` came with step 2, beside `source register`, rather than with step 3.
+- **Step 3 is done.** [drafts.py](../src/glineage/drafts.py) serves `POST /api/v1/discovery/agreements`. A proposal can cite a draft as its `origin`, and the registry keeps its own draft in `origin.draft`. Rows with an undeclared flow list `pendingProposals`, and a row's `activeAgreement` shows its origin. The CLI adds `discover agreements` and `agreement propose --report --draft --purpose`, and `report show` prints each proposal awaiting its provider. OpenAPI documents the read, the origin and the pending proposals.
+- **Choices made in the build of step 3.**
+    - **A draft finds the observations its row cites by source, run and event time, and a shared receipt.** The projection's endpoints are resolved first, so an alias recorded after the report doesn't lose them. The read waits for the projection to reach the report's checkpoint.
+    - **IDs.** A draft ID comes from the row's edge, so every report gives one edge's draft the same ID. The agreement ID comes from the edge too, and the revision ID from the drafted terms. Drafts of one edge from two reports become two revisions of one agreement, and proposing one draft twice is refused with `agreement_revision_exists`.
+    - Cadence counts distinct delivery times. The median gap is rounded up, to at least one second.
+    - Volume counts only measurements on a delivery basis. The term says how many measurements were on another basis.
+    - Attributes are every attribute any cited observation shows. When lineage omits the dataset or can't trace every field, the term says so with `lineageIncomplete`.
+    - Contracts come from the row's classification, which M9 resolves at the report's checkpoint. A contract that describes the dataset only through another activated agreement's mapping keeps that mapping in the drafted reference, so the contract checks can join it.
+    - Unknown draft IDs on the read give `404 draft_not_found`, listing them. On a proposal, an origin that names no undeclared row of an issued report gives `422 draft_not_found` at `/data/origin`, and so does a report ID that names no issued report.
+    - The read is a `POST`, because a preview's settings are a request body.
+    - `pendingProposals` lists each revision never activated whose endpoints and selectors cover the row, with its proposal receipt, time, parties and origin. Rows show origins without the registry's draft, which agreement reads include.
+    - A report issued before a tolerance setting existed is drafted with the service's tolerance.
+- **Step 4 is done.** [imports.py](../src/glineage/imports.py) adds `import_agreements` for Data Usage Agreement Specification 0.0.1 and Open Data Product Standard v1.0.0 and v1.1.0. The three schemas are vendored unmodified, pinned by SHA-256, and credited in the vendor notice. Migration `0013` adds the table of imported documents. The CLI adds `agreement import`. OpenAPI documents the command, its receipt and the import origin.
+- **Choices made in the build of step 4.**
+    - **A data product that lists its team's members is refused before it is stored**, with `422 product_names_people`. The plan refused only a usage agreement whose consumer is a person ([design choice 10](#design-choices)). But a product's `team.members` names people by username or email, and the ledger keeps documents for good. A product can be imported once its members are removed. This extends design choice 10, and the product owner should confirm it.
+    - An item whose contract ID one provider registered under more than one contract type is listed with `several_contract_types`, because the item can't say which it means.
+    - The provider follows aliases. The selectors are every OpenLineage identity of the pinned version's datasets.
+    - Revision IDs are `import-` and the first 16 hexadecimal characters of the digest. A receipt's `resourceId` is the document's ID, and its `revisionId` is the product's version.
+    - The proposals an import appends hold the proposal and the import's receipt ID, without a command of their own, so they can't take a command ID a client might use.
+    - A usage agreement's end date before its start date is refused as `invalid_document`. An item whose contract's provider is the import's consumer is refused as `invalid_proposal`, because an agreement can't join an endpoint to itself. Input ports that share a name are refused, because the name is part of the agreement ID.
+    - Each document is validated against the schema of the version it names. The v1.1.0 schema also accepts v1.0.0 and v0.9.0 documents, but v1.0.0 requires each port's version and contract, which v1.1.0 doesn't. A v0.9.0 document is refused as unsupported.
+    - `providerId` and `selectors` apply only to a usage agreement, and are given together.
+    - `agreement import` reads the media type from the file's extension and sends the document's digest, so the service checks what it receives. Sending the same file with the same options again builds the same command.
+- **Step 5 is done.** [cli_backfill.py](../src/glineage/cli_backfill.py) adds `backfill marquez`. The suite tests it against a stub Marquez, which serves a period's events as Marquez does: ordered by event time alone, at most the limit, with a count the command ignores.
+- **Choices made in the build of step 5.**
+    - **Each event is sent without the null members Marquez adds, which departs from [design choice 8](#design-choices).** Step 7's check found that Marquez 0.50.0 serves each event from its own model, which writes every property it knows and the event left out as null: `"facets": null` on the run, the job and each dataset, and nulls inside the facets it models. OpenLineage allows no null there, so GLineage refused every event as malformed. The command now drops each null member, which gives back the event as its producer sent it. Against Marquez 0.50.0, a backfill of events already received live finds every one already received, because GLineage's digest ignores key order and spacing. Neither the OpenLineage schema nor GLineage's facet schemas allow null anywhere, so no event GLineage could accept live loses anything. The product owner should confirm this change to design choice 8.
+    - **Slices are halved to the microsecond**, which is the finest time Marquez's query takes. A slice one microsecond wide that still fills its limit is read again with a larger limit, up to 64,000 events, because events that share an event time can't be split. Past that, the command stops and says why.
+    - `--limit` sets the events per request, 1,000 by default.
+    - The result counts each response: `201` as accepted, `200` as already received, `409` as conflicting, `403 job_out_of_scope` as out of scope, `413` as too large, `422` as malformed, and any other status as refused. Each event refused is listed by run, event type and time. `--json` prints the result as one object.
+    - The command's `--url` names Marquez. The global `--url` still names GLineage, before the command.
+    - **The check against Marquez 0.50.0 moves to step 7**, into `tools/check_m12.py`, which takes a Marquez URL. CI runs it in the job that already starts Marquez for `check_marquez`.
+    - The stub Marquez in the suite now serves events with the nulls Marquez 0.50.0 adds, so the suite covers what the check found.
+- **Step 6 is done.** The [agreement import case](../conformance/agreement-import.case.json) runs AC-31 through HTTP: two imports, both again, a changed usage agreement refused, and a report whose undeclared flow awaits both proposals. [test_m12_conformance.py](../tests/test_m12_conformance.py) checks what case format 1 can't state: what each import proposed and listed, the refusal's code, the ledger head after the refusal, and each pending proposal's origin, against OpenAPI.
+- **Choices made in the build of step 6.**
+    - **Case format 1 stays as it is.** An import appends a proposal for each item after its own receipt, so the generic check of the cases now lets the checkpoint after an import go past the import's own. A registry `200` returns an earlier checkpoint, and a refusal keeps the ledger's head.
+    - The OpenAPI and CLI output tests of steps 1 to 4 cover the rest of the step, so it adds no other tests.
+- **Step 7 is done.** [check_m12.py](../tools/check_m12.py) runs AC-29 to AC-31 and the milestone's exit through the installed CLI and HTTP API. It passed against a local service and against the image built from the working tree, each with Marquez 0.50.0, and `check_m1` to `check_m4` and `check_m7` to `check_m10` passed beside it. CI runs it in both jobs, with Marquez in the compatibility job. [Part 3 of the getting-started guide](getting-started.md#part-3--set-glineage-up-for-your-own-pipelines) writes no registry command, and its code blocks ran as written from a fresh folder on that image. The [M12 guide](m12-discovery-onboarding.md) covers each command, and the README links it.
+- **Choices made in the build of step 7.**
+    - **Part 3 of the getting-started guide describes the unreleased version.** Its first step builds the image and installs the tool from the folder part 1 cloned, and it links the guide as 0.2.1 shipped it. Release 0.3.0, in M17, replaces that step with the published image and package.
+    - Part 3 issues its reports with `--min-checkpoint` and keeps the report ID in a shell variable, so its commands run as pasted. Suggestion and draft IDs derive from their content, so the guide prints the IDs every reader gets.
+    - **The second deployment of the backfill check replays the saved commands without their aliases.** An alias needs its unregistered endpoint to be known, and a new deployment has received nothing. Its backfilled runs resolve through the mappings, so the graphs match apart from the record of the original endpoint, which only aliased runs carry. The M12 guide says so for teams that keep registrations in version control.
+    - The check also backfills the first deployment, which received the same events live, and requires every event to be already received. That checks the null-dropping against Marquez itself.
+    - [long_ledger.py](../tools/long_ledger.py) takes `--discovery N`, which adds N runs over unmapped datasets and a tenth as many refused runs in the last hour, and times the three discovery reads. A test runs it on an hour.
+    - **Discovery reads on the 28-day ledger.** On 360,375 entries, with 100 unmapped datasets read by 2,000 runs and 20 refused jobs, the endpoint groups took 182 ms at p95, the scope suggestions 6 ms, an issued report's 100 drafts 77 ms, and one draft 16 ms, each well within the pilot's report budget of 2,000 ms. With the same discovery traffic on two hours, the endpoint groups took 11 ms, so they grow with the ledger, and the other reads don't. Why isn't known yet, and `--discovery` times them again on any ledger.
+
 ## Acceptance
 
 | Criterion | What M12 closes |
@@ -219,7 +283,7 @@ When M12 is done, a 30-minute task session tests the direction, as M17 step 2 of
 
 ## Design choices
 
-These choices come from this plan, not from the Phase 3 plan. They wait for the product owner's review.
+These choices come from this plan, not from the Phase 3 plan. The product owner confirmed all thirteen on 20 December 2026.
 
 1. **Discovery proposes aliases as well as a mapping.** A run keeps the mappings it started with, so a mapping alone would change only later runs, and the report would still show unregistered endpoints. One alias for each unregistered endpoint relinks the evidence already received, and replay reproduces it.
 2. **Groups are one for each kind, environment and namespace by default, with the longest name prefix their names share.** A namespace is usually one database or one scheduler. `split` divides a group when it isn't, and the operator sees every name before accepting.

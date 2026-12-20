@@ -25,6 +25,9 @@ from .classification import CLASSIFICATION_MODELS
 from .contract_registry import CONTRACT_MODELS, prepare as prepare_contract
 from .contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
 from .db import migrate
+from .discovery import MAX_SPLIT, endpoint_groups, scope_suggestions
+from .drafts import DraftRequest, agreement_drafts
+from .imports import IMPORT_MODELS, prepare as prepare_import
 from .models import (
     CoverageCommand, EventCorrection, Identifier, InputModel, Instant, MAX_CHECKPOINT, REGISTRY_MODELS, RegistryCommand,
     ReportRequest, ServiceError,
@@ -299,7 +302,7 @@ def create_app(
             raise _validation_error(error) from error
         if type(document["version"]) is not int:
             raise ServiceError(422, "invalid_request", "Registry version must be an integer", path="/version")
-        if command.kind in AGREEMENT_MODELS:
+        if command.kind in AGREEMENT_MODELS or command.kind in IMPORT_MODELS:
             permission = "agreement:write"
         elif command.kind in CONTRACT_MODELS:
             permission = "contract:write"
@@ -310,7 +313,7 @@ def create_app(
         if permission not in actor.permissions:
             raise ServiceError(403, "forbidden", "The principal lacks the required command permission")
         model = (AGREEMENT_MODELS.get(command.kind) or REGISTRY_MODELS.get(command.kind) or CONTRACT_MODELS.get(command.kind)
-                 or CLASSIFICATION_MODELS.get(command.kind))
+                 or CLASSIFICATION_MODELS.get(command.kind) or IMPORT_MODELS.get(command.kind))
         if model is None:
             raise ServiceError(422, "unsupported_command", "Registry command is unavailable in this milestone", path="/kind")
         try:
@@ -321,6 +324,8 @@ def create_app(
         if command.kind in CONTRACT_MODELS:
             # Digest and parsing depend only on the command, so they run before the ledger lock.
             data, parsed = await run_in_threadpool(prepare_contract, adapters, data)
+        if command.kind in IMPORT_MODELS:
+            data, parsed = await run_in_threadpool(prepare_import, data)
         try:
             status, result = await run_in_threadpool(store.register, actor, document, data, raw.decode("utf-8"), parsed)
         except DataError as error:
@@ -340,6 +345,19 @@ def create_app(
         actor_for(request, "graph:read")
         collection = request.url.path.rsplit("/", 1)[-1]
         return graph_page(store, collection, environment or environment_default, minimum, cursor)
+
+    @app.get("/api/v1/discovery/endpoints")
+    def discover_endpoints(request: Request, environment: _ENVIRONMENT = None,
+                           split: Annotated[int, Query(ge=0, le=MAX_SPLIT)] = 0, minimum: _QUERY_MINIMUM = None):
+        actor_for(request, "graph:read")
+        return endpoint_groups(store, environment, split, minimum)
+
+    @app.get("/api/v1/discovery/scopes")
+    def discover_scopes(request: Request, source_id: Annotated[Identifier, Query(alias="sourceId")],
+                        split: Annotated[int, Query(ge=0, le=MAX_SPLIT)] = 0, minimum: _QUERY_MINIMUM = None):
+        # Refusals are diagnostics, which only operators read.
+        actor_for(request, "diagnostics:read")
+        return scope_suggestions(store, source_id, split, minimum)
 
     @app.get("/api/v1/contracts")
     def contracts(
@@ -535,6 +553,16 @@ def create_app(
             return ReportRequest.model_validate(document)
         except ValidationError as error:
             raise _validation_error(error) from error
+
+    @app.post("/api/v1/discovery/agreements")
+    async def discover_agreements(request: Request):
+        actor_for(request, "graph:read")
+        document = _json(await _body(request, max_event_bytes))
+        try:
+            draft_request = DraftRequest.model_validate(document)
+        except ValidationError as error:
+            raise _validation_error(error) from error
+        return await run_in_threadpool(agreement_drafts, store, draft_request, environment_default)
 
     @app.post("/api/v1/reports/preview")
     async def preview_report(request: Request, finding: Finding | None = None):

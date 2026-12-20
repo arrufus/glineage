@@ -429,6 +429,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discovery/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Groups of the unregistered endpoints that no alias relinks yet, at the checkpoint, each with the registry commands that would register it, in the order they must be sent. A group holds one kind and one namespace. Names that a registered rule already resolves, because their runs began before it, form an aliases_only group for that rule. Discovery only reads, and its commands carry no command ID and no party. */
+        get: operations["discoverEndpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Job scopes suggested for a source from the jobs it was refused for with job_out_of_scope, which its registration at the checkpoint still doesn't admit. Each suggestion carries the source's registration with one scope added, because registering a source again replaces its binding. Runs already refused stay refused. */
+        get: operations["discoverScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discovery/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Drafts a proposal for each undeclared flow of an issued report, given its ID, or of a preview, given the preview's settings. A draft covers one row: one provider, one consumer and one dataset. It reads the confirmed observations the row cites as undeclared, and names the basis of each term it drafts or leaves out. It drafts no purpose. Drafting stores nothing, and only an issued report's drafts can be proposed. */
+        post: operations["draftAgreements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operator/contract-documents": {
         parameters: {
             query?: never;
@@ -612,10 +663,262 @@ export interface components {
             version: 1;
             commandId: string;
             /** @enum {unknown} */
-            kind: "register_endpoint" | "register_mapping" | "register_source" | "register_scope" | "close_scope" | "set_alias" | "propose_agreement" | "activate_agreement" | "amend_agreement" | "suspend_agreement" | "terminate_agreement" | "supersede_contract_version" | "register_contract" | "set_classification_scale" | "set_dataset_classification";
+            kind: "register_endpoint" | "register_mapping" | "register_source" | "register_scope" | "close_scope" | "set_alias" | "propose_agreement" | "activate_agreement" | "amend_agreement" | "suspend_agreement" | "terminate_agreement" | "supersede_contract_version" | "register_contract" | "set_classification_scale" | "set_dataset_classification" | "import_agreements";
             /** @description Command-specific fields in the M0 contract guide. */
             data: Record<string, never>;
-        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        /** @description Register an endpoint. The same ID with the same attributes returns a new receipt, and different attributes return endpoint_conflict. Only a boundary has a direction and a counterparty, and it must have both. */
+        EndpointRegistration: {
+            endpointId: string;
+            /** @enum {unknown} */
+            endpointType: "application" | "data_store" | "api" | "report" | "model" | "agent" | "boundary";
+            environment: string;
+            partyId: string;
+            /** @default false */
+            transit: boolean;
+            /** @enum {unknown} */
+            direction?: "inbound" | "outbound";
+            counterparty?: {
+                name: string;
+                type: string;
+            };
+        };
+        /** @description Map job or dataset names in one namespace to a registered endpoint. The name is exact, or a prefix ending in *. The latest rule for a namespace and name replaces earlier ones, and the most specific rule resolves a name: an exact name, then the longest prefix. A run keeps the rules it started with, so a rule changes later runs only. */
+        MappingRule: {
+            /** @enum {unknown} */
+            entityKind: "job" | "dataset";
+            namespace: string;
+            name: string;
+            endpointId: string;
+            /** @enum {unknown} */
+            processingType?: "batch" | "streaming" | "long_running";
+            requireDeliveryMarker?: boolean;
+        };
+        /** @description Relink an endpoint's evidence to a registered endpoint. The source may be an unregistered endpoint that evidence named. An endpoint has at most one alias, and an alias may not create a cycle. */
+        EndpointAlias: {
+            fromEndpointId: string;
+            toEndpointId: string;
+        };
+        /** @description A registry command's kind and data, without a command ID. The person who sends it adds one. */
+        SuggestedCommand: {
+            /** @enum {unknown} */
+            kind: "register_endpoint" | "register_mapping" | "set_alias" | "register_source";
+            data: Record<string, never>;
+        };
+        EndpointGroups: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            split: number;
+            groups: components["schemas"]["EndpointGroup"][];
+        };
+        /** @description One kind and namespace of unregistered endpoints. A suggested group proposes an endpoint, a mapping and an alias for each member. An aliases_only group proposes only aliases, to the endpoint of the registered rule that resolves its names now. A flagged group needs a decision first: several_environments means sources in more than one environment saw its names, so the endpoint's environment must be chosen. */
+        EndpointGroup: {
+            /** @description Stable while the group's kind, namespace and selector are. */
+            groupId: string;
+            /** @enum {unknown} */
+            status: "suggested" | "aliases_only" | "flagged";
+            reason?: {
+                /** @enum {unknown} */
+                code: "several_environments";
+                message: string;
+            };
+            /** @enum {unknown} */
+            entityKind: "job" | "dataset";
+            namespace: string;
+            selector: string;
+            environments: string[];
+            /** @description The suggested endpoint, or for aliases_only the registered one. A flagged group has no environment. */
+            endpoint: {
+                endpointId: string;
+                endpointType?: string;
+                environment?: string;
+                partyId?: string;
+                registered: boolean;
+            };
+            members: {
+                endpointId: string;
+                name: string;
+                environment: string;
+                edges: number;
+                observations: number;
+                /** Format: date-time */
+                firstEventTime?: string;
+                /** Format: date-time */
+                lastEventTime?: string;
+            }[];
+            commands: components["schemas"]["SuggestedCommand"][];
+        };
+        ScopeSuggestions: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            sourceId: string;
+            split: number;
+            registration: {
+                data: components["schemas"]["SourceRegistration"];
+                receipt: components["schemas"]["Receipt"];
+            };
+            suggestions: {
+                groupId: string;
+                /** @constant */
+                status: "suggested";
+                namespace: string;
+                selector: string;
+                jobs: {
+                    name: string;
+                    refused: number;
+                    /** Format: date-time */
+                    firstRefusedAt: string;
+                    /** Format: date-time */
+                    lastRefusedAt: string;
+                }[];
+                commands: components["schemas"]["SuggestedCommand"][];
+            }[];
+        };
+        /** @description Give either reportId or preview. */
+        DraftRequest: {
+            /** Format: uuid */
+            reportId?: string;
+            preview?: components["schemas"]["ReportRequest"];
+            draftIds?: string[];
+            /** @description For a preview that gives none of its own, the preview's minimum checkpoint too. */
+            minCheckpoint?: components["schemas"]["CheckpointPosition"];
+        };
+        AgreementDrafts: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /**
+             * Format: uuid
+             * @description The issued report drafted from.
+             */
+            reportId?: string;
+            /** @description The preview's request, when drafted from a preview. */
+            request?: Record<string, never>;
+            /** Format: date-time */
+            reportEnd: string;
+            reportCheckpoint: components["schemas"]["CheckpointPosition"];
+            ruleVersion: string;
+            /** @description Whether a proposal can cite these drafts as its origin, which only an issued report's can. */
+            proposable: boolean;
+            drafts: components["schemas"]["AgreementDraft"][];
+        };
+        AgreementDraft: {
+            /** @description Derived from the row's edge, so every report gives one edge the same ID. */
+            draftId: string;
+            edge: components["schemas"]["Edge"];
+            /** @description The observations the row cites as undeclared. */
+            observations: number;
+            /** @description The drafted terms of a propose_agreement command, without a purpose, which a person writes. The agreement ID comes from the edge and the revision ID from the terms. */
+            proposal: Record<string, never>;
+            /** @description The basis of each term, drafted or left out. */
+            terms: {
+                [key: string]: components["schemas"]["DraftTerm"];
+            };
+        };
+        DraftTerm: {
+            /** @enum {unknown} */
+            status: "drafted" | "left_out";
+            /** @enum {unknown} */
+            basis?: "edge" | "earliest_observation" | "median_gap" | "delivery_measurements" | "describing_contracts";
+            /** @enum {unknown} */
+            reasonCode?: "too_few_deliveries" | "too_few_measurements" | "no_column_evidence" | "no_describing_contract" | "written_by_a_person";
+            /** @description How many deliveries or measurements a term needs. */
+            minimum?: number;
+            deliveries?: number;
+            gaps?: number;
+            medianSeconds?: number;
+            maximumSeconds?: number;
+            /** @description The report's default tolerance, which applies when it is checked. */
+            tolerance?: number;
+            gapsOutsideTolerance?: {
+                interval: components["schemas"]["Interval"];
+                elapsedSeconds: number;
+            }[];
+            measurements?: number;
+            /** @description Measurements on an interval or cumulative basis, which don't count. */
+            otherBases?: number;
+            measurementReceipts?: string[];
+            bases?: ("columnLineage" | "inputSchema")[];
+            /** @description Observations without column evidence. */
+            observationsWithout?: number;
+            lineageIncomplete?: boolean;
+            attributes?: {
+                name: string;
+                evidenceReceipts: string[];
+            }[];
+            /** @description The contracts that describe the dataset, as the row's classification lists them. */
+            contracts?: Record<string, never>[];
+            evidenceReceipts?: string[];
+        };
+        /** @description Where a proposal came from. A client sends only an evidence origin, which cites an issued report's draft. Agreement reads add draft, the registry's own draft for the origin, and report rows leave it out. An import origin names the document's format, identity, digest and item, the status the document gave, and whether the document or GLineage chose the contract version. */
+        AgreementOrigin: {
+            /** @enum {unknown} */
+            kind: "evidence" | "import";
+            /** Format: uuid */
+            reportId?: string;
+            draftId?: string;
+            draft?: {
+                proposal: Record<string, never>;
+                terms: Record<string, never>;
+            };
+            /** @enum {unknown} */
+            format?: "DUAS" | "ODPS";
+            formatVersion?: string;
+            document?: {
+                id: string;
+                version?: string;
+            };
+            digest?: string;
+            item?: components["schemas"]["ImportItem"];
+            /** @description The status the document gave. It activates nothing. */
+            status?: string;
+            /**
+             * @description document when the item named a registered version, newest_registered when GLineage pinned the newest registered version that the provider registered under the item's contract ID.
+             * @enum {unknown}
+             */
+            contractPin?: "document" | "newest_registered";
+            /** Format: uuid */
+            importReceiptId?: string;
+        };
+        /** @description A Data Usage Agreement Specification 0.0.1 document, or an Open Data Product Standard v1.0.0 or v1.1.0 document, to propose as agreements for one consumer. The document is validated against the vendored schema of the version it names. A usage agreement whose consumer is a person, and a data product that lists team members, are refused before anything is stored. */
+        AgreementImport: {
+            /** @enum {unknown} */
+            format: "DUAS" | "ODPS";
+            consumerId: string;
+            /** @enum {unknown} */
+            mediaType: "application/json" | "application/yaml";
+            document: string;
+            digest?: string;
+            /** @description For items whose document gives none. */
+            purpose?: string;
+            /** @description With selectors, for a usage agreement that cites no registered contract. */
+            providerId?: string;
+            selectors?: components["schemas"]["Dataset"][];
+        };
+        /** @description A usage agreement, by its ID, or a data product's input port, by its name. */
+        ImportItem: {
+            agreement?: string;
+            inputPort?: string;
+        };
+        /** @description The import's receipt, a receipt for each proposal, and the items that propose nothing, each with its reason. Importing the same document again, under any command ID, returns this result unchanged. */
+        ImportReceipt: components["schemas"]["Receipt"] & {
+            proposals: (components["schemas"]["Receipt"] & {
+                item: components["schemas"]["ImportItem"];
+            })[];
+            notProposed: {
+                item: components["schemas"]["ImportItem"];
+                /** @enum {unknown} */
+                reasonCode: "rejected" | "deprecated_port" | "no_contract_cited" | "contract_not_registered" | "several_providers" | "several_contract_types" | "no_matchable_dataset" | "no_purpose";
+                reason: string;
+            }[];
+        };
+        /** @description A proposed revision, never activated, whose selectors cover an undeclared row's dataset. */
+        PendingProposal: {
+            agreementId: string;
+            revisionId: string;
+            /** Format: uuid */
+            proposalReceiptId: string;
+            /** Format: date-time */
+            proposedAt: string;
+            partyIds: string[];
+            origin?: components["schemas"]["AgreementOrigin"];
+        };
         /** @description Bind a producer source to the jobs it may report. Registering a source again replaces its binding. */
         SourceRegistration: {
             sourceId: string;
@@ -833,6 +1136,13 @@ export interface components {
                     name: string;
                 }[];
             } & (unknown | unknown))[];
+            /** @description The issued report's draft this proposal came from. The registry drafts again, refuses with 422 draft_not_found when the report has no undeclared flow for the draft, and keeps its own draft. */
+            origin?: {
+                /** @enum {unknown} */
+                kind: "evidence";
+                reportId: string;
+                draftId: string;
+            };
         };
         AgreementTransition: {
             agreementId: string;
@@ -1089,6 +1399,7 @@ export interface components {
             selectors?: components["schemas"]["Dataset"][];
             purpose?: string;
             proposal?: components["schemas"]["AgreementProvenance"];
+            origin?: components["schemas"]["AgreementOrigin"];
             activation?: components["schemas"]["AgreementProvenance"];
             closures?: components["schemas"]["AgreementClosure"][];
         };
@@ -1317,6 +1628,8 @@ export interface components {
             lapseReason?: "expired" | "suspended" | "terminated" | "superseded";
             /** Format: uuid */
             lapseReceiptId?: string;
+            /** @description On a row's activeAgreement only, where the active revision came from, without the registry's draft. */
+            origin?: components["schemas"]["AgreementOrigin"];
         };
         ObservationAssessment: {
             /** Format: date-time */
@@ -1380,6 +1693,8 @@ export interface components {
                 classificationClaims?: components["schemas"]["ClassificationClaim"][];
                 inferredObservations?: components["schemas"]["Observation"][];
                 activeRevisionId?: string | null;
+                /** @description On a row with an undeclared flow, the proposals that would cover it and await the provider's party. A proposal changes no finding. */
+                pendingProposals?: components["schemas"]["PendingProposal"][];
                 declaredPurpose?: string;
                 activeAgreement?: components["schemas"]["AgreementReference"] | null;
                 observations?: components["schemas"]["ObservationAssessment"][];
@@ -2347,6 +2662,95 @@ export interface operations {
             202: components["responses"]["Pending"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    discoverEndpoints: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                /** @description Only groups with a member seen from a source in this environment. All groups by default. */
+                environment?: string;
+                /** @description Divide each namespace's names at the next split name segments after the prefix they all share. */
+                split?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointGroups"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    discoverScopes: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                sourceId: string;
+                /** @description Divide each namespace's job names at the next split name segments after the prefix they share. */
+                split?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source's registration and the suggested scopes, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeSuggestions"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    draftAgreements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftRequest"];
+            };
+        };
+        responses: {
+            /** @description The drafts, with the materialized checkpoint they read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementDrafts"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
     };

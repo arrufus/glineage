@@ -1,6 +1,6 @@
 # GLineage Phase 3 Plan
 
-**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The [M12 plan](docs/m12-discovery-onboarding-plan.md) awaits the product owner's review of its design choices. No code has changed yet · 20 December 2026
+**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is built, and its checks pass locally. It awaits CI, and the product owner's confirmation of two choices made in the build · 20 December 2026
 
 Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
 
@@ -126,6 +126,8 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
    Keep each source document in the ledger with its digest, as M7 does for contracts. Importing the same document again returns the original receipts. Changed content under the same identity is refused. An input port with no contract is listed with a reason. Pin the versions at kickoff. The concept definition reviewed DUAS 0.0.1 and ODPS v1.0.0.
 5. **Backfill history.** `glineage backfill` reads a period of stored events from an OpenLineage backend and sends them through ordinary ingest under a source's credential. It starts with Marquez's lineage events API. Discovery and the first report then have history on the first day. Backfilled events keep their event times and carry no checkpoints. So for the time before GLineage was connected, a flow with no observed movement stays unverified, never dormant.
 6. **Rewrite the guide.** Rewrite part 3 of the getting-started guide around discovery and drafts. It no longer writes any registry command by hand.
+
+**Progress, 20 December 2026.** All six steps are built. [check_m12](tools/check_m12.py) runs AC-29 to AC-31 and the exit, locally and against the image, with a backfill from Marquez 0.50.0. Part 3 of the getting-started guide now writes no registry command, and the [M12 guide](docs/m12-discovery-onboarding.md) covers each command. Two choices made in the build need the product owner: a backfill drops the nulls Marquez adds to each event, and a data product that lists its team's members is refused before it is stored. The [M12 plan](docs/m12-discovery-onboarding-plan.md#work-plan) records both.
 
 ### M13 · Stewardship in the browser
 

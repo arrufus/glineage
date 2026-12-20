@@ -6,7 +6,8 @@ events, so receipts arrive as they would. Ingest runs in process with the projec
 projection as it catches up, in the projector's batches, and a full rebuild.
 
 With --reads, it then times previews of each environment's report, and reads of a report issued for it, through the API
-in process. With --browser, it also starts the service on the ledger and times the report page, an edge's detail and the
+in process. With --discovery N, the last hour also carries N runs that read datasets no mapping covers, and a tenth as
+many runs of jobs outside the source's scopes, and the tool times M12's discovery reads on the ledger. With --browser, it also starts the service on the ledger and times the report page, an edge's detail and the
 report's graph in a browser. The interface must be built into the package, as for check_m10.
 
 measure_m5 checks the profile's ingest, report and catch-up budgets. This tool checks the page-load and rebuild budgets,
@@ -38,7 +39,7 @@ from check_m5 import headers_by_role
 from glineage.api import create_app
 from glineage.auth import AuthConfig, Authenticator
 from glineage.projection import project_batch, rebuild_projection
-from glineage.quickstart import _credentials
+from glineage.quickstart import SOURCE, _credentials
 from glineage.sdk import run_event, share_facet
 from glineage.storage import Store
 from measure_m5 import EMITTER, LINEAGE, fixture, load_profile, percentile, updates
@@ -69,11 +70,42 @@ def handoffs(first, count, transit, at):
                             "glineage_share": share_facet(EMITTER, "input", delivery_id=delivery)}}])
 
 
-def generate(client, clock, headers, profile, hours, share, start, transit_share=None):
+STATISTICS = "https://openlineage.io/spec/facets/1-0-2/InputStatisticsInputDatasetFacet.json"
+DISCOVERY_NAMESPACES, DISCOVERY_NAMES, REFUSED_JOBS = 4, 50, 20
+
+
+def discovery_traffic(post, clock, batch_job, environment, runs, end):
+    """In the hour before end: runs of the batch job that read datasets no mapping covers, with row counts, and runs of
+    jobs outside the source's scopes, which are refused. Returns the number of events sent."""
+    step = timedelta(seconds=3600 / (runs + 1))
+    sent = 0
+    for index in range(runs):
+        at = end - timedelta(hours=1) + step * index
+        read = {"namespace": f"discovery://{environment}-db-{index % DISCOVERY_NAMESPACES}",
+                "name": f"sales.table-{index % DISCOVERY_NAMES:03}",
+                "inputFacets": {"inputStatistics": {"_producer": EMITTER, "_schemaURL": STATISTICS, "rowCount": 100 + index % 7}}}
+        run_id = uuid4()
+        for offset, (kind, inputs) in enumerate((("START", [read]), ("COMPLETE", []))):
+            clock.at = at + timedelta(seconds=offset + 1)
+            post(LINEAGE, "producer", run_event(EMITTER, event_type=kind, event_time=(at + timedelta(seconds=offset)).isoformat(),
+                                                run_id=run_id, job=batch_job, inputs=inputs))
+            sent += 1
+    for index in range(max(1, runs // 10)):
+        at = end - timedelta(minutes=30) + timedelta(seconds=index)
+        clock.at = at + timedelta(seconds=1)
+        job = {"namespace": f"discovery-{environment}", "name": f"unscoped.job-{index % REFUSED_JOBS:02}"}
+        post(LINEAGE, "producer", run_event(EMITTER, event_type="COMPLETE", event_time=at.isoformat(), run_id=uuid4(),
+                                            job=job), refused=True)
+        sent += 1
+    clock.at = end
+    return sent
+
+
+def generate(client, clock, headers, profile, hours, share, start, transit_share=None, discovery=0):
     """Send the fixture and `hours` of traffic. Returns the environment names and the number of requests sent."""
-    def post(path, role, body):
+    def post(path, role, body, refused=False):
         response = client.post(path, headers=headers[role], json=body)
-        if response.status_code >= 300:
+        if refused != (response.status_code == 403) or not refused and response.status_code >= 300:
             raise RuntimeError(f"{path} returned {response.status_code}: {response.text[:300]}")
         return response.json()
 
@@ -104,7 +136,11 @@ def generate(client, clock, headers, profile, hours, share, start, transit_share
              "scopeId": environment})
         sent += 2
         print(f"  hour {hour + 1} of {hours}: {sent} requests", file=sys.stderr, flush=True) if (hour + 1) % 24 == 0 else None
-    return {"environment": environment, "transitEnvironment": transit["environment"], "requests": sent}
+    result = {"environment": environment, "transitEnvironment": transit["environment"], "requests": sent}
+    if discovery:
+        result["discoveryRequests"] = discovery_traffic(post, clock, jobs[0], environment, discovery, clock.at)
+        result["requests"] += result["discoveryRequests"]
+    return result
 
 
 def ledger_size(store):
@@ -178,6 +214,37 @@ def time_reads(client, headers, environments, report_end, samples):
     return timings, opened
 
 
+def time_discovery(client, headers, environment, report_end, samples):
+    """Time the endpoint groups, the scope suggestions, and the drafts of an issued report: all of them, and the draft
+    with the most observations."""
+    def summary(times):
+        return {"samples": len(times), "p50Milliseconds": round(percentile(times, 0.5)),
+                "p95Milliseconds": round(percentile(times, 0.95)), "maxMilliseconds": round(max(times))}
+
+    groups, endpoint_times = _timed(lambda: client.get("/api/v1/discovery/endpoints", headers=headers["reader"]), samples)
+    scopes, scope_times = _timed(lambda: client.get("/api/v1/discovery/scopes", params={"sourceId": SOURCE},
+                                                    headers=headers["maintainer"]), samples)
+    issued = client.post("/api/v1/reports", headers=headers["issuer"],
+                         json={"environment": environment, "reportEnd": report_end.isoformat()})
+    if issued.status_code >= 300:
+        raise RuntimeError(f"Issuing a report returned {issued.status_code}: {issued.text[:300]}")
+    request = {"reportId": issued.json()["reportId"]}
+    drafts, draft_times = _timed(lambda: client.post("/api/v1/discovery/agreements", headers=headers["reader"],
+                                                     json=request), samples)
+    busiest = max(drafts.json()["drafts"], key=lambda item: item["observations"])
+    one, one_times = _timed(lambda: client.post("/api/v1/discovery/agreements", headers=headers["reader"],
+                                                json={**request, "draftIds": [busiest["draftId"]]}), samples)
+    members = [member for group in groups.json()["groups"] for member in group["members"]]
+    return {
+        "endpoints": {**summary(endpoint_times), "groups": len(groups.json()["groups"]), "members": len(members)},
+        "scopes": {**summary(scope_times), "suggestions": len(scopes.json()["suggestions"]),
+                   "jobs": sum(len(item["jobs"]) for item in scopes.json()["suggestions"])},
+        "drafts": {**summary(draft_times), "drafts": len(drafts.json()["drafts"]),
+                   "observations": sum(item["observations"] for item in drafts.json()["drafts"])},
+        "busiestDraft": {**summary(one_times), "observations": one.json()["drafts"][0]["observations"]},
+    }
+
+
 def time_pages(dsn, credentials, opened, samples):
     """Start the service on the ledger and time its pages in a browser, with ui/e2e/scale.spec.ts."""
     with TemporaryDirectory(prefix="glineage-scale-") as temp:
@@ -229,6 +296,8 @@ def main():
     parser.add_argument("--top", type=int, default=0, help="Print the rebuild's most expensive functions")
     parser.add_argument("--reads", type=int, default=0, help="Time this many previews and report reads per environment")
     parser.add_argument("--browser", type=int, default=0, help="Time this many opens of each page in a browser")
+    parser.add_argument("--discovery", type=int, default=0,
+                        help="Add this many runs over unmapped datasets in the last hour, and time the discovery reads")
     args = parser.parse_args()
     if not os.environ.get("GLINEAGE_TEST_DSN"):
         parser.error("Set GLINEAGE_TEST_DSN to a disposable PostgreSQL database")
@@ -243,7 +312,8 @@ def main():
         store = Store(dsn, clock=clock)
         with TestClient(app) as client:
             began = time.perf_counter()
-            generated = generate(client, clock, headers, profile, args.hours, args.share, start, args.transit_share)
+            generated = generate(client, clock, headers, profile, args.hours, args.share, start, args.transit_share,
+                                 args.discovery)
             ingest_seconds = time.perf_counter() - began
         size = ledger_size(store)
         result = {"hours": args.hours, "share": args.share, "transitShare": args.transit_share, "ledgerEntries": size["n"], **generated,
@@ -272,6 +342,12 @@ def main():
                       f"{item['read']['p95Milliseconds']} ms, {item['documentBytes']:,} bytes", file=sys.stderr)
             if args.browser:
                 result["pages"] = time_pages(dsn, credentials, opened, args.browser)
+        if args.discovery:
+            with TestClient(create_app(dsn, auth, run_projector=False, clock=clock)) as client:
+                result["discovery"] = time_discovery(client, headers, generated["environment"], clock.at,
+                                                     max(args.reads, 5))
+            for name, item in result["discovery"].items():
+                print(f"discovery {name}: p95 {item['p95Milliseconds']} ms", file=sys.stderr)
     result["budgets"] = budget_checks(profile, result)
     for check in result["budgets"]:
         shown = "not measured" if check["measured"] is None else f"{check['measured']} at {check['where']}"

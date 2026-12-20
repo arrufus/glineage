@@ -41,6 +41,7 @@ jobs:
       - run: .venv/bin/python tools/check_m7.py
       - run: .venv/bin/python tools/check_m8.py
       - run: .venv/bin/python tools/check_m9.py
+      - run: .venv/bin/python tools/check_m12.py
       - run: npx playwright install --with-deps chromium
         working-directory: ui
       - run: .venv/bin/python tools/check_m10.py
@@ -118,6 +119,8 @@ jobs:
       - run: .venv/bin/python tools/check_m7.py
       - run: .venv/bin/python tools/check_m8.py
       - run: .venv/bin/python tools/check_m9.py
+      # With Marquez, the check also backfills from it, into the image.
+      - run: .venv/bin/python tools/check_m12.py --marquez-url http://127.0.0.1:55000
       # The quickstart image built the interface itself, so this tests what the image serves.
       - run: npx playwright install --with-deps chromium
         working-directory: ui

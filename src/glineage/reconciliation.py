@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 
-from .agreements import contract_key, load_revisions, permits_contract, project_revision
+from .agreements import contract_key, load_revisions, origin_summary, permits_contract, project_revision
 from .aliases import canonical, load_aliases
 from .attribute_checks import attribute_check, evidence_receipts
 from .classification import check_claim, label_key, load_classification_resolver
@@ -287,6 +287,17 @@ def _edge_at(edge, environments):
     return {**edge_document(edge), "providerEnvironment": environments[edge[0]], "consumerEnvironment": environments[edge[1]]}
 
 
+def _pending(revision):
+    """A proposal that awaits its provider's party, as the undeclared row it would cover lists it."""
+    proposal = revision.data["proposal"]
+    result = {"agreementId": revision.identity[0], "revisionId": revision.identity[1],
+              "proposalReceiptId": proposal["receiptId"], "proposedAt": proposal["receivedAt"],
+              "partyIds": proposal["partyIds"]}
+    if "origin" in revision.data:
+        result["origin"] = origin_summary(revision.data["origin"])
+    return result
+
+
 def _row(edge, observed, inferred, revisions, scope, environments, superseded, scopes, declared, schema_checks, classifier):
     provider, _, namespace, name = edge
     current, previous = _authority(revisions, scope.end)
@@ -384,6 +395,14 @@ def _row(edge, observed, inferred, revisions, scope, environments, superseded, s
         "activeAgreement": current.reference() if current else None,
         "observations": assessed, "evidenceReceipts": _receipts([*assessed, *recent_outside]),
     }
+    # Origins and proposals sit on the row, not in findings, so a proposal never revises a finding.
+    if current and "origin" in current.data:
+        row["activeAgreement"] = {**row["activeAgreement"], "origin": origin_summary(current.data["origin"])}
+    if "undeclared_flow" in findings:
+        pending = sorted((revision for revision in revisions if "activation" not in revision.data),
+                         key=lambda revision: revision.data["proposal"]["checkpoint"])
+        if pending:
+            row["pendingProposals"] = [_pending(revision) for revision in pending]
     if cadence:
         row["cadenceChecks"] = [check for check, _ in cadence]
     if volume:

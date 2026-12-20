@@ -15,6 +15,7 @@ from .agreements import AGREEMENT_MODELS, contract_key
 from .aliases import canonical, load_aliases
 from .classification import CLASSIFICATION_MODELS
 from .contract_registry import CONTRACT_MODELS
+from .imports import IMPORT_MODELS
 from .contracts import MAX_FRACTION_DIGITS
 from .coverage_notices import project_notices
 from .deliveries import Update, assemble
@@ -29,9 +30,11 @@ _LOG = logging.getLogger(__name__)
 _TABLES = ("graph_endpoint", "graph_observation", "projection_diagnostic", "projection_gap", "projection_coverage_notice",
            "projection_transit_leg", "projection_scope_signal", "projection_contract", "projection_contract_dataset")
 # Classification commands change no projected record. Reports read them from the ledger at their checkpoint.
-_KINDS = set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | set(CONTRACT_MODELS) | set(CLASSIFICATION_MODELS) | {
+# An imported document changes no projected record. Its proposals are ordinary propose_agreement entries.
+_KINDS = (set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | set(CONTRACT_MODELS) | set(CLASSIFICATION_MODELS)
+          | set(IMPORT_MODELS) | {
     "run_event", "event_correction", "diagnostic", "coverage_gap", "coverage_command",
-}
+})
 _FAILING_AFTER = 3
 _EFFECTIVE_UPDATES = """
     SELECT a.run_key, e.position, e.received_at, e.payload, r.id, r.resource_id

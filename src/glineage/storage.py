@@ -1,6 +1,7 @@
 """Durable admission, registry commands and evidence receipts."""
 
 from datetime import datetime, timezone
+import json
 from math import isfinite
 from uuid import UUID, uuid4
 
@@ -8,7 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import agreements, classification
+from . import agreements, classification, imports
 from .aliases import validate_alias
 from .auth import Actor
 from .coverage import Interval, Scope, scope_rows
@@ -98,8 +99,13 @@ def _mapping_rule(cursor, kind, namespace, name, checkpoint):
         """,
         (kind, namespace, checkpoint),
     ).fetchall()
-    matches = [row for row in rows if selector_matches(row["name"], name)]
-    return max(matches, key=lambda row: (not row["name"].endswith("*"), len(row["name"])), default=None)
+    return most_specific_rule(rows, name)
+
+
+def most_specific_rule(rules, name):
+    """The rule that resolves a name: an exact selector first, then the longest prefix. Discovery uses it too."""
+    matches = [rule for rule in rules if selector_matches(rule["name"], name)]
+    return max(matches, key=lambda rule: (not rule["name"].endswith("*"), len(rule["name"])), default=None)
 
 
 def _resolve_entity(cursor, kind, entity, checkpoint, environment, delegated, *,
@@ -197,6 +203,43 @@ class Store:
         connection.isolation_level = psycopg.IsolationLevel.READ_COMMITTED
         return connection
 
+    def _import(self, cursor, checkpoint, received_at, actor, command, data, original_json, parsed):
+        """Append an imported document and its proposals together, under the ledger lock. A document keeps its
+        identity's first digest, and a repeat returns the receipts the first import returned."""
+        key = imports.import_key(parsed)
+        existing = cursor.execute("SELECT digest, result FROM imported_document WHERE import_key = %s", (key,)).fetchone()
+        if existing is not None:
+            if existing["digest"] != data["digest"]:
+                raise ServiceError(409, "import_conflict", "A different document was already imported under this identity",
+                                   path="/data/document", registeredDigest=existing["digest"])
+            return 200, existing["result"]
+        proposals, listed = imports.plan(cursor, checkpoint, actor, data, parsed, received_at)
+        parties = sorted({party for _, authorized, _ in proposals for party in authorized})
+        document = cursor.execute(
+            """SELECT jsonb_build_object('command', %s::jsonb, 'data', %s::jsonb, 'authorizedParties', %s::jsonb,
+                                         'parsed', %s::jsonb)::text AS document""",
+            (original_json, Jsonb(data), Jsonb(parties), Jsonb(parsed)),
+        ).fetchone()["document"]
+        identity = parsed["identity"]
+        receipt = _append(cursor, actor, received_at, "import_agreements", document, resource_id=identity["id"],
+                          revision_id=identity.get("version"))
+        _record_command(cursor, command["commandId"], receipt)
+        proposed = []
+        for proposal, authorized, revisions in proposals:
+            proposal = {**proposal, "origin": {**proposal["origin"], "importReceiptId": receipt["receiptId"]}}
+            entry = json.dumps({"importReceiptId": receipt["receiptId"], "data": proposal, "authorizedParties": authorized})
+            item = _append(cursor, actor, received_at, "propose_agreement", entry, resource_id=proposal["agreementId"],
+                           revision_id=proposal["revisionId"])
+            agreements.persist_command(cursor, checkpoint, item, actor, authorized, "propose_agreement", proposal, revisions)
+            proposed.append({"item": proposal["origin"]["item"], **item})
+        result = {**receipt, "proposals": proposed, "notProposed": listed}
+        cursor.execute(
+            """INSERT INTO imported_document (import_key, format, identity, digest, position, result)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (key, parsed["format"], Jsonb(identity), data["digest"], receipt["checkpoint"], Jsonb(result)),
+        )
+        return 201, result
+
     def register(self, actor: Actor, command: dict, data: dict, original_json: str, parsed: dict | None = None):
         """Apply a registry command. A contract registration arrives with its digest and parsed record prepared."""
         kind = command["kind"]
@@ -211,12 +254,24 @@ class Store:
                 revisions, parties = agreements.authorize_command(cursor, checkpoint, actor, kind, data)
             previous = _prior_command(cursor, command["commandId"], original_json)
             if previous:
+                if kind == "import_agreements":
+                    return 200, cursor.execute("SELECT result FROM imported_document WHERE position = %s",
+                                               (previous["position"],)).fetchone()["result"]
                 return 200, receipt_body(previous)
+            if kind == "import_agreements":
+                return self._import(cursor, checkpoint, received_at, actor, command, data, original_json, parsed)
 
             revision_id = None
             if is_agreement:
                 resource_id = data["providerId"] if kind == "supersede_contract_version" else data["agreementId"]
                 revision_id = data.get("revisionId")
+                if kind == "propose_agreement" and "origin" in data:
+                    # Drafting reads reports and the projection, whose modules import this one.
+                    from .drafts import registry_draft
+
+                    # The registry's own draft, kept with the proposal, shows what the evidence gave.
+                    drafted = registry_draft(cursor, checkpoint, data["origin"], self.report_settings)
+                    data = {**data, "origin": {**data["origin"], "draft": drafted}}
             elif is_contract:
                 resource_id, revision_id = data["id"], data["version"]
                 registered = cursor.execute(

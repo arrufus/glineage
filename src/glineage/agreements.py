@@ -68,6 +68,19 @@ class VolumeLimits(InputModel):
         return self
 
 
+class EvidenceOrigin(InputModel):
+    """A proposal drafted from an issued report's undeclared flow. The registry drafts again and keeps its draft."""
+
+    kind: Literal["evidence"]
+    reportId: Identifier
+    draftId: Identifier
+
+
+def origin_summary(origin):
+    """An origin as report rows show it: what it cites, without the registry's copy of the draft."""
+    return {key: value for key, value in origin.items() if key != "draft"}
+
+
 class Proposal(InputModel):
     agreementId: Identifier
     revisionId: Identifier
@@ -82,6 +95,8 @@ class Proposal(InputModel):
     volumeLimits: VolumeLimits | None = None
     permittedAttributes: list[Identifier] = Field(default_factory=list)
     contractRefs: list[ContractReference] = Field(default_factory=list)
+    # Only an evidence origin can be sent. An import records its own, in the import command.
+    origin: EvidenceOrigin | None = None
 
     @model_validator(mode="after")
     def validate_terms(self):

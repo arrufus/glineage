@@ -140,6 +140,9 @@ def test_ordered_conformance_examples_match_contracts(path, openapi_contract):
     codes = openapi_contract["components"]["schemas"]["FindingCode"]["enum"]
     instants = []
     checkpoint = 0
+    # An import appends a proposal for each item it proposes, which case format 1 doesn't state. After one, the next
+    # checkpoint a step states can be past the import's own.
+    after_import = False
     for step in document["steps"]:
         instant = datetime.fromisoformat(step["at"])
         instants.append(instant)
@@ -156,9 +159,14 @@ def test_ordered_conformance_examples_match_contracts(path, openapi_contract):
             validators[step["op"]].validate(step["payload"])
 
         expect = step["expect"]
-        if expect["status"] == 201:
-            checkpoint += 1
-        assert expect["checkpoint"] == checkpoint
+        kind = step["payload"].get("kind") if step["op"] == "registry" else None
+        if expect["status"] == 200 and step["op"] == "registry":
+            # A repeat returns the original receipt.
+            assert expect["checkpoint"] <= checkpoint
+            continue
+        stated = checkpoint + 1 if expect["status"] == 201 else checkpoint
+        assert expect["checkpoint"] == stated or after_import and expect["checkpoint"] > stated
+        checkpoint, after_import = expect["checkpoint"], kind == "import_agreements" and expect["status"] == 201
         if "report" not in expect:
             continue
         report = expect["report"]

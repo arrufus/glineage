@@ -11,6 +11,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from . import cli_backfill, cli_onboarding as onboarding
+
 
 _REGISTRY = "/api/v1/registry/commands"
 _REPORTS = "/api/v1/reports"
@@ -271,9 +273,7 @@ def _parser():
 
     for group, action, kind in (
         (endpoint, "register", "register_endpoint"), (endpoint, "alias", "set_alias"), (endpoint, "map", "register_mapping"),
-        (source, "register", "register_source"),
         (coverage, "register", "register_scope"), (coverage, "close", "close_scope"),
-        (agreement, "propose", "propose_agreement"), (agreement, "activate", "activate_agreement"),
         (agreement, "amend", "amend_agreement"), (agreement, "suspend", "suspend_agreement"),
         (agreement, "terminate", "terminate_agreement"), (agreement, "supersede", "supersede_contract_version"),
         (classification, "set", "set_dataset_classification"), (scale, "set", "set_classification_scale"),
@@ -281,6 +281,47 @@ def _parser():
         command = group.add_parser(action)
         command.add_argument("file", type=Path)
         command.set_defaults(kind=kind, prepare=_command_file)
+
+    # Commands that take a command file, or flags that build one.
+    registered = source.add_parser("register", help="Register a source from a command file, or from flags")
+    registered.add_argument("file", type=Path, nargs="?")
+    registered.add_argument("--source-id")
+    registered.add_argument("--environment")
+    registered.add_argument("--job-scope", nargs=2, action="append", metavar=("NAMESPACE", "NAME"),
+                            help="A job scope. Repeat for more. Registering a source again replaces its binding.")
+    registered.add_argument("--save", type=Path, help="Write the command to this folder before sending it")
+    registered.set_defaults(kind="register_source", prepare=onboarding.file_or_flags(
+        _command_file, onboarding.source_command, ("source_id", "environment", "job_scope")))
+    activated = agreement.add_parser("activate", help="Activate a revision from a command file, or from flags")
+    activated.add_argument("file", type=Path, nargs="?")
+    activated.add_argument("--agreement-id")
+    activated.add_argument("--revision-id")
+    activated.add_argument("--effective-at", help="RFC 3339 time the activation takes effect. Defaults to receipt.")
+    activated.add_argument("--save", type=Path, help="Write the command to this folder before sending it")
+    activated.set_defaults(kind="activate_agreement", prepare=onboarding.file_or_flags(
+        _command_file, onboarding.activation_command, ("agreement_id", "revision_id", "effective_at")))
+    proposed = agreement.add_parser("propose", help="Propose a revision from a command file, or from a report's draft")
+    proposed.add_argument("file", type=Path, nargs="?")
+    proposed.add_argument("--report", help="The issued report whose draft to propose")
+    proposed.add_argument("--draft", help="The draft ID that discover agreements printed")
+    proposed.add_argument("--purpose", help="Why the consumer receives the data. The draft never says.")
+    proposed.add_argument("--agreement-id", help="Use this agreement ID in place of the drafted one")
+    proposed.add_argument("--revision-id", help="Use this revision ID in place of the drafted one")
+    proposed.add_argument("--save", type=Path, help="Write the command to this folder before sending it")
+    proposed.set_defaults(kind="propose_agreement", flags_run=onboarding.propose, prepare=onboarding.file_only(
+        _command_file, ("report", "draft", "purpose", "agreement_id", "revision_id", "save")))
+    imported = agreement.add_parser("import", help="Propose agreements from a usage agreement or a data product document")
+    imported.add_argument("file", type=Path, help="A DUAS or ODPS document: .json, .yaml or .yml")
+    imported.add_argument("--format", required=True, choices=("duas", "odps"))
+    imported.add_argument("--consumer", required=True, help="The consumer endpoint the agreements are for")
+    imported.add_argument("--purpose", help="The purpose for items whose document gives none")
+    imported.add_argument("--provider", help="With --selector, the provider of a usage agreement that cites no contract")
+    imported.add_argument("--selector", nargs=2, action="append", metavar=("NAMESPACE", "NAME"),
+                          help="A dataset the usage agreement covers. Repeat for more.")
+    imported.add_argument("--save", type=Path, help="Write the command to this folder before sending it")
+    imported.set_defaults(prepare=onboarding.import_command)
+    onboarding.add_parsers(groups, Path)
+    cli_backfill.add_parsers(groups)
 
     register = contract.add_parser("register", help="Register a contract version from a command file and its document")
     register.add_argument("file", type=Path, help="A register_contract command file without document and mediaType")
@@ -485,6 +526,18 @@ def _attribute_line(check):
 def _show(result):
     if _show_list(result):
         return
+    if isinstance(result, dict) and "groups" in result and "split" in result:
+        onboarding.show_groups(result)
+        return
+    if isinstance(result, dict) and "suggestions" in result and "registration" in result:
+        onboarding.show_scopes(result)
+        return
+    if isinstance(result, dict) and "drafts" in result and "proposable" in result:
+        onboarding.show_drafts(result)
+        return
+    if isinstance(result, dict) and "proposals" in result and "notProposed" in result:
+        onboarding.show_import(result)
+        return
     if isinstance(result, dict) and "subject" in result and "permissions" in result:
         print(f"Signed in as {result['subject']}: {', '.join(result['permissions']) or 'no grants'}")
         if result["partyIds"]:
@@ -523,6 +576,11 @@ def _show(result):
             for line in lines:
                 if line:
                     print(f"  {line}")
+            for item in row.get("pendingProposals", []):
+                origin = item.get("origin")
+                drafted = f", drafted from report {origin['reportId']}" if origin and origin["kind"] == "evidence" else ""
+                print(f"  Awaits its provider: {item['agreementId']} revision {item['revisionId']}, proposed by "
+                      f"{', '.join(item['partyIds'])} at {item['proposedAt']}{drafted}")
             edge_coverage = row.get("coverage", {})
             if through := edge_coverage.get("through"):
                 print(f"  Coverage complete through {through}")
@@ -566,8 +624,17 @@ def main(argv=None):
             raise ValueError("Expected an HTTP or HTTPS base URL")
         if not 0 <= args.wait < float("inf"):
             raise ValueError("Wait must be finite and nonnegative")
-        method, path, raw = args.prepare(args)
+        run = getattr(args, "run", None)
+        if run is None and getattr(args, "flags_run", None) and args.file is None:
+            run = args.flags_run
+        if run is None:
+            method, path, raw = args.prepare(args)
         token = _token(args, url)
+        if run is not None:
+            # A command that makes several calls, such as reading suggestions and then sending what they build.
+            def call(method, path, raw=None):
+                return _call(args.url, token, method, path, raw, args.wait, local_auth=args.auth_file is not None)
+            return run(args, call)
         status, result = _call(args.url, token, method, path, raw, args.wait, local_auth=args.auth_file is not None)
     except (OSError, URLError, ValueError) as error:
         print(f"glineage: {error}", file=sys.stderr)

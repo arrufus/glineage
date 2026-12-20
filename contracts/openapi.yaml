@@ -567,6 +567,86 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/discovery/endpoints:
+    get:
+      operationId: discoverEndpoints
+      x-permission: graph:read
+      description: >-
+        Groups of the unregistered endpoints that no alias relinks yet, at the checkpoint, each with the registry
+        commands that would register it, in the order they must be sent. A group holds one kind and one namespace. Names
+        that a registered rule already resolves, because their runs began before it, form an aliases_only group for
+        that rule. Discovery only reads, and its commands carry no command ID and no party.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - in: query
+          name: environment
+          description: Only groups with a member seen from a source in this environment. All groups by default.
+          schema: { type: string, minLength: 1 }
+        - in: query
+          name: split
+          description: Divide each namespace's names at the next split name segments after the prefix they all share.
+          schema: { type: integer, minimum: 0, maximum: 8, default: 0 }
+      responses:
+        '200':
+          description: The groups, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EndpointGroups' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/discovery/scopes:
+    get:
+      operationId: discoverScopes
+      x-permission: diagnostics:read
+      description: >-
+        Job scopes suggested for a source from the jobs it was refused for with job_out_of_scope, which its registration
+        at the checkpoint still doesn't admit. Each suggestion carries the source's registration with one scope added,
+        because registering a source again replaces its binding. Runs already refused stay refused.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { in: query, name: sourceId, required: true, schema: { type: string, minLength: 1 } }
+        - in: query
+          name: split
+          description: Divide each namespace's job names at the next split name segments after the prefix they share.
+          schema: { type: integer, minimum: 0, maximum: 8, default: 0 }
+      responses:
+        '200':
+          description: The source's registration and the suggested scopes, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScopeSuggestions' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/discovery/agreements:
+    post:
+      operationId: draftAgreements
+      x-permission: graph:read
+      description: >-
+        Drafts a proposal for each undeclared flow of an issued report, given its ID, or of a preview, given the
+        preview's settings. A draft covers one row: one provider, one consumer and one dataset. It reads the confirmed
+        observations the row cites as undeclared, and names the basis of each term it drafts or leaves out. It
+        drafts no purpose. Drafting stores nothing, and only an issued report's drafts can be proposed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftRequest' }
+      responses:
+        '200':
+          description: The drafts, with the materialized checkpoint they read.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgreementDrafts' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/operator/contract-documents:
     get:
       operationId: readContractDocument
@@ -850,11 +930,19 @@ components:
         version: { const: 1 }
         commandId: { type: string, minLength: 1 }
         kind:
-          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version, register_contract, set_classification_scale, set_dataset_classification]
+          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version, register_contract, set_classification_scale, set_dataset_classification, import_agreements]
         data:
           type: object
           description: Command-specific fields in the M0 contract guide.
       allOf:
+        - if: { properties: { kind: { const: register_endpoint } } }
+          then: { properties: { data: { $ref: '#/components/schemas/EndpointRegistration' } } }
+        - if: { properties: { kind: { const: register_mapping } } }
+          then: { properties: { data: { $ref: '#/components/schemas/MappingRule' } } }
+        - if: { properties: { kind: { const: set_alias } } }
+          then: { properties: { data: { $ref: '#/components/schemas/EndpointAlias' } } }
+        - if: { properties: { kind: { const: import_agreements } } }
+          then: { properties: { data: { $ref: '#/components/schemas/AgreementImport' } } }
         - if: { properties: { kind: { const: register_source } } }
           then: { properties: { data: { $ref: '#/components/schemas/SourceRegistration' } } }
         - if: { properties: { kind: { const: set_classification_scale } } }
@@ -918,6 +1006,362 @@ components:
                   mediaType: { enum: [application/json, application/yaml] }
                   document: { type: string, minLength: 1 }
                   digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+    EndpointRegistration:
+      type: object
+      description: >-
+        Register an endpoint. The same ID with the same attributes returns a new receipt, and different attributes
+        return endpoint_conflict. Only a boundary has a direction and a counterparty, and it must have both.
+      additionalProperties: false
+      required: [endpointId, endpointType, environment, partyId]
+      properties:
+        endpointId: { type: string, minLength: 1, not: { pattern: '^urn:glineage:unregistered:' } }
+        endpointType: { enum: [application, data_store, api, report, model, agent, boundary] }
+        environment: { type: string, minLength: 1 }
+        partyId: { type: string, minLength: 1 }
+        transit: { type: boolean, default: false }
+        direction: { enum: [inbound, outbound] }
+        counterparty:
+          type: object
+          additionalProperties: false
+          required: [name, type]
+          properties:
+            name: { type: string, minLength: 1 }
+            type: { type: string, minLength: 1 }
+    MappingRule:
+      type: object
+      description: >-
+        Map job or dataset names in one namespace to a registered endpoint. The name is exact, or a prefix ending in *.
+        The latest rule for a namespace and name replaces earlier ones, and the most specific rule resolves a name: an
+        exact name, then the longest prefix. A run keeps the rules it started with, so a rule changes later runs only.
+      additionalProperties: false
+      required: [entityKind, namespace, name, endpointId]
+      properties:
+        entityKind: { enum: [job, dataset] }
+        namespace: { type: string, minLength: 1 }
+        name: { type: string, minLength: 1 }
+        endpointId: { type: string, minLength: 1 }
+        processingType: { enum: [batch, streaming, long_running] }
+        requireDeliveryMarker: { type: boolean }
+    EndpointAlias:
+      type: object
+      description: >-
+        Relink an endpoint's evidence to a registered endpoint. The source may be an unregistered endpoint that
+        evidence named. An endpoint has at most one alias, and an alias may not create a cycle.
+      additionalProperties: false
+      required: [fromEndpointId, toEndpointId]
+      properties:
+        fromEndpointId: { type: string, minLength: 1 }
+        toEndpointId: { type: string, minLength: 1 }
+    SuggestedCommand:
+      type: object
+      description: A registry command's kind and data, without a command ID. The person who sends it adds one.
+      required: [kind, data]
+      properties:
+        kind: { enum: [register_endpoint, register_mapping, set_alias, register_source] }
+        data: { type: object }
+    EndpointGroups:
+      type: object
+      required: [checkpoint, split, groups]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        split: { type: integer, minimum: 0 }
+        groups:
+          type: array
+          items: { $ref: '#/components/schemas/EndpointGroup' }
+    EndpointGroup:
+      type: object
+      description: >-
+        One kind and namespace of unregistered endpoints. A suggested group proposes an endpoint, a mapping and an
+        alias for each member. An aliases_only group proposes only aliases, to the endpoint of the registered rule that
+        resolves its names now. A flagged group needs a decision first: several_environments means sources in more than
+        one environment saw its names, so the endpoint's environment must be chosen.
+      required: [groupId, status, entityKind, namespace, selector, environments, endpoint, members, commands]
+      properties:
+        groupId: { type: string, minLength: 1, description: "Stable while the group's kind, namespace and selector are." }
+        status: { enum: [suggested, aliases_only, flagged] }
+        reason:
+          type: object
+          required: [code, message]
+          properties:
+            code: { enum: [several_environments] }
+            message: { type: string }
+        entityKind: { enum: [job, dataset] }
+        namespace: { type: string }
+        selector: { type: string, minLength: 1 }
+        environments:
+          type: array
+          items: { type: string }
+        endpoint:
+          type: object
+          description: The suggested endpoint, or for aliases_only the registered one. A flagged group has no environment.
+          required: [endpointId, registered]
+          properties:
+            endpointId: { type: string, minLength: 1 }
+            endpointType: { type: string }
+            environment: { type: string }
+            partyId: { type: string }
+            registered: { type: boolean }
+        members:
+          type: array
+          items:
+            type: object
+            required: [endpointId, name, environment, edges, observations]
+            properties:
+              endpointId: { type: string, pattern: '^urn:glineage:unregistered:' }
+              name: { type: string }
+              environment: { type: string }
+              edges: { type: integer, minimum: 0 }
+              observations: { type: integer, minimum: 0 }
+              firstEventTime: { type: string, format: date-time }
+              lastEventTime: { type: string, format: date-time }
+        commands:
+          type: array
+          items: { $ref: '#/components/schemas/SuggestedCommand' }
+    ScopeSuggestions:
+      type: object
+      required: [checkpoint, sourceId, split, registration, suggestions]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        sourceId: { type: string }
+        split: { type: integer, minimum: 0 }
+        registration:
+          type: object
+          required: [data, receipt]
+          properties:
+            data: { $ref: '#/components/schemas/SourceRegistration' }
+            receipt: { $ref: '#/components/schemas/Receipt' }
+        suggestions:
+          type: array
+          items:
+            type: object
+            required: [groupId, status, namespace, selector, jobs, commands]
+            properties:
+              groupId: { type: string, minLength: 1 }
+              status: { const: suggested }
+              namespace: { type: string }
+              selector: { type: string, minLength: 1 }
+              jobs:
+                type: array
+                items:
+                  type: object
+                  required: [name, refused, firstRefusedAt, lastRefusedAt]
+                  properties:
+                    name: { type: string }
+                    refused: { type: integer, minimum: 1 }
+                    firstRefusedAt: { type: string, format: date-time }
+                    lastRefusedAt: { type: string, format: date-time }
+              commands:
+                type: array
+                items: { $ref: '#/components/schemas/SuggestedCommand' }
+    DraftRequest:
+      type: object
+      additionalProperties: false
+      description: Give either reportId or preview.
+      properties:
+        reportId: { type: string, format: uuid }
+        preview: { $ref: '#/components/schemas/ReportRequest' }
+        draftIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { type: string, minLength: 1 }
+        minCheckpoint:
+          description: For a preview that gives none of its own, the preview's minimum checkpoint too.
+          allOf:
+            - { $ref: '#/components/schemas/CheckpointPosition' }
+    AgreementDrafts:
+      type: object
+      required: [checkpoint, reportEnd, reportCheckpoint, ruleVersion, proposable, drafts]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        reportId: { type: string, format: uuid, description: The issued report drafted from. }
+        request: { type: object, description: "The preview's request, when drafted from a preview." }
+        reportEnd: { type: string, format: date-time }
+        reportCheckpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        ruleVersion: { type: string }
+        proposable:
+          type: boolean
+          description: Whether a proposal can cite these drafts as its origin, which only an issued report's can.
+        drafts:
+          type: array
+          items: { $ref: '#/components/schemas/AgreementDraft' }
+    AgreementDraft:
+      type: object
+      required: [draftId, edge, observations, proposal, terms]
+      properties:
+        draftId: { type: string, description: "Derived from the row's edge, so every report gives one edge the same ID." }
+        edge: { $ref: '#/components/schemas/Edge' }
+        observations: { type: integer, minimum: 1, description: The observations the row cites as undeclared. }
+        proposal:
+          description: >-
+            The drafted terms of a propose_agreement command, without a purpose, which a person writes. The agreement
+            ID comes from the edge and the revision ID from the terms.
+          type: object
+          required: [agreementId, revisionId, providerId, consumerId, selectors, validFrom]
+        terms:
+          type: object
+          description: The basis of each term, drafted or left out.
+          required: [selectors, validFrom, cadenceSeconds, volumeLimits, permittedAttributes, contractRefs, purpose]
+          additionalProperties: { $ref: '#/components/schemas/DraftTerm' }
+    DraftTerm:
+      type: object
+      required: [status]
+      properties:
+        status: { enum: [drafted, left_out] }
+        basis:
+          enum: [edge, earliest_observation, median_gap, delivery_measurements, describing_contracts]
+        reasonCode:
+          enum: [too_few_deliveries, too_few_measurements, no_column_evidence, no_describing_contract, written_by_a_person]
+        minimum: { type: integer, description: How many deliveries or measurements a term needs. }
+        deliveries: { type: integer }
+        gaps: { type: integer }
+        medianSeconds: { type: number }
+        maximumSeconds: { type: number }
+        tolerance: { type: number, description: "The report's default tolerance, which applies when it is checked." }
+        gapsOutsideTolerance:
+          type: array
+          items:
+            type: object
+            required: [interval, elapsedSeconds]
+            properties:
+              interval: { $ref: '#/components/schemas/Interval' }
+              elapsedSeconds: { type: number }
+        measurements: { type: integer }
+        otherBases: { type: integer, description: "Measurements on an interval or cumulative basis, which don't count." }
+        measurementReceipts:
+          type: array
+          items: { type: string, format: uuid }
+        bases:
+          type: array
+          items: { enum: [columnLineage, inputSchema] }
+        observationsWithout: { type: integer, description: Observations without column evidence. }
+        lineageIncomplete: { type: boolean }
+        attributes:
+          type: array
+          items:
+            type: object
+            required: [name, evidenceReceipts]
+            properties:
+              name: { type: string }
+              evidenceReceipts:
+                type: array
+                items: { type: string, format: uuid }
+        contracts:
+          type: array
+          description: The contracts that describe the dataset, as the row's classification lists them.
+          items: { type: object }
+        evidenceReceipts:
+          type: array
+          items: { type: string, format: uuid }
+    AgreementOrigin:
+      type: object
+      description: >-
+        Where a proposal came from. A client sends only an evidence origin, which cites an issued report's draft.
+        Agreement reads add draft, the registry's own draft for the origin, and report rows leave it out. An import
+        origin names the document's format, identity, digest and item, the status the document gave, and whether the
+        document or GLineage chose the contract version.
+      required: [kind]
+      properties:
+        kind: { enum: [evidence, import] }
+        reportId: { type: string, format: uuid }
+        draftId: { type: string, minLength: 1 }
+        draft:
+          type: object
+          required: [proposal, terms]
+          properties:
+            proposal: { type: object }
+            terms: { type: object }
+        format: { enum: [DUAS, ODPS] }
+        formatVersion: { type: string }
+        document:
+          type: object
+          required: [id]
+          properties:
+            id: { type: string }
+            version: { type: string }
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        item: { $ref: '#/components/schemas/ImportItem' }
+        status: { type: string, description: The status the document gave. It activates nothing. }
+        contractPin:
+          enum: [document, newest_registered]
+          description: >-
+            document when the item named a registered version, newest_registered when GLineage pinned the newest
+            registered version that the provider registered under the item's contract ID.
+        importReceiptId: { type: string, format: uuid }
+    AgreementImport:
+      type: object
+      additionalProperties: false
+      description: >-
+        A Data Usage Agreement Specification 0.0.1 document, or an Open Data Product Standard v1.0.0 or v1.1.0
+        document, to propose as agreements for one consumer. The document is validated against the vendored schema
+        of the version it names. A usage agreement whose consumer is a person, and a data product that lists team
+        members, are refused before anything is stored.
+      required: [format, consumerId, mediaType, document]
+      properties:
+        format: { enum: [DUAS, ODPS] }
+        consumerId: { type: string, minLength: 1 }
+        mediaType: { enum: [application/json, application/yaml] }
+        document: { type: string, minLength: 1 }
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        purpose: { type: string, minLength: 1, maxLength: 512, description: For items whose document gives none. }
+        providerId:
+          type: string
+          minLength: 1
+          description: With selectors, for a usage agreement that cites no registered contract.
+        selectors:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Dataset' }
+    ImportItem:
+      type: object
+      description: A usage agreement, by its ID, or a data product's input port, by its name.
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        agreement: { type: string }
+        inputPort: { type: string }
+    ImportReceipt:
+      description: >-
+        The import's receipt, a receipt for each proposal, and the items that propose nothing, each with its reason.
+        Importing the same document again, under any command ID, returns this result unchanged.
+      allOf:
+        - { $ref: '#/components/schemas/Receipt' }
+        - type: object
+          required: [proposals, notProposed]
+          properties:
+            proposals:
+              type: array
+              items:
+                allOf:
+                  - { $ref: '#/components/schemas/Receipt' }
+                  - type: object
+                    required: [item]
+                    properties:
+                      item: { $ref: '#/components/schemas/ImportItem' }
+            notProposed:
+              type: array
+              items:
+                type: object
+                required: [item, reasonCode, reason]
+                properties:
+                  item: { $ref: '#/components/schemas/ImportItem' }
+                  reasonCode:
+                    enum: [rejected, deprecated_port, no_contract_cited, contract_not_registered, several_providers,
+                           several_contract_types, no_matchable_dataset, no_purpose]
+                  reason: { type: string }
+    PendingProposal:
+      type: object
+      description: A proposed revision, never activated, whose selectors cover an undeclared row's dataset.
+      required: [agreementId, revisionId, proposalReceiptId, proposedAt, partyIds]
+      properties:
+        agreementId: { type: string }
+        revisionId: { type: string }
+        proposalReceiptId: { type: string, format: uuid }
+        proposedAt: { type: string, format: date-time }
+        partyIds:
+          type: array
+          items: { type: string }
+        origin: { $ref: '#/components/schemas/AgreementOrigin' }
     SourceRegistration:
       type: object
       description: Bind a producer source to the jobs it may report. Registering a source again replaces its binding.
@@ -1240,6 +1684,17 @@ components:
                     contractDataset: { type: string, minLength: 1 }
                     namespace: { type: string }
                     name: { type: string, minLength: 1 }
+        origin:
+          description: >-
+            The issued report's draft this proposal came from. The registry drafts again, refuses with 422
+            draft_not_found when the report has no undeclared flow for the draft, and keeps its own draft.
+          type: object
+          additionalProperties: false
+          required: [kind, reportId, draftId]
+          properties:
+            kind: { enum: [evidence] }
+            reportId: { type: string, minLength: 1 }
+            draftId: { type: string, minLength: 1 }
     AgreementTransition:
       type: object
       required: [agreementId, revisionId]
@@ -1611,6 +2066,7 @@ components:
           items: { $ref: '#/components/schemas/Dataset' }
         purpose: { type: string }
         proposal: { $ref: '#/components/schemas/AgreementProvenance' }
+        origin: { $ref: '#/components/schemas/AgreementOrigin' }
         activation: { $ref: '#/components/schemas/AgreementProvenance' }
         closures:
           type: array
@@ -1898,6 +2354,10 @@ components:
         lapsedAt: { type: string, format: date-time }
         lapseReason: { enum: [expired, suspended, terminated, superseded] }
         lapseReceiptId: { type: string, format: uuid }
+        origin:
+          description: On a row's activeAgreement only, where the active revision came from, without the registry's draft.
+          allOf:
+            - { $ref: '#/components/schemas/AgreementOrigin' }
     ObservationAssessment:
       type: object
       required: [eventTime, receivedAt, runId, sourceId, authority, claimStatus, evidenceReceipts]
@@ -1995,6 +2455,12 @@ components:
                 type: array
                 items: { $ref: '#/components/schemas/Observation' }
               activeRevisionId: { type: [string, 'null'] }
+              pendingProposals:
+                description: >-
+                  On a row with an undeclared flow, the proposals that would cover it and await the provider's party.
+                  A proposal changes no finding.
+                type: array
+                items: { $ref: '#/components/schemas/PendingProposal' }
               declaredPurpose: { type: string }
               activeAgreement:
                 oneOf:

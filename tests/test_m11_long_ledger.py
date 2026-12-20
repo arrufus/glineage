@@ -61,6 +61,29 @@ def test_an_hour_of_the_pilot_profile_catches_up_rebuilds_and_reads(empty_schema
             assert item["edge"] in edges and item["rows"] == len(report["rows"])
 
 
+def test_discovery_reads_find_every_unmapped_dataset_and_refused_job(empty_schema):
+    """M12: the last hour's unmapped datasets and refused jobs reach the discovery reads that the tool times."""
+    tool = long_ledger()
+    profile = tool.load_profile(tool.CONFORMANCE / "reference-workload.json", "pilot")
+    credentials = _credentials()
+    auth = Authenticator(AuthConfig.model_validate(credentials))
+    headers = tool.headers_by_role(json.dumps(credentials))
+    start = (datetime.now(timezone.utc) - timedelta(hours=3)).replace(minute=0, second=0, microsecond=0)
+    clock = tool.Clock(start)
+    with TestClient(create_app(empty_schema, auth, run_projector=False, clock=clock)) as client:
+        generated = tool.generate(client, clock, headers, profile, 1, 0.01, start, discovery=100)
+    # 100 runs of two events each, and ten refused runs.
+    assert generated["discoveryRequests"] == 210
+    tool.catch_up(Store(empty_schema, clock=clock))
+    with TestClient(create_app(empty_schema, auth, run_projector=False, clock=clock)) as client:
+        timings = tool.time_discovery(client, headers, generated["environment"], clock.at, 1)
+    # Each run reads its own dataset, spread over the four namespaces, and the ten refused runs are of ten jobs.
+    assert (timings["endpoints"]["groups"], timings["endpoints"]["members"]) == (tool.DISCOVERY_NAMESPACES, 100)
+    assert (timings["scopes"]["suggestions"], timings["scopes"]["jobs"]) == (1, 10)
+    assert (timings["drafts"]["drafts"], timings["drafts"]["observations"]) == (100, 100)
+    assert timings["busiestDraft"]["observations"] == 1
+
+
 def test_page_load_and_rebuild_budgets_apply_only_when_the_profile_sets_them():
     tool = long_ledger()
     profile = {"periodDays": 28, "budgets": {"ingestP95Milliseconds": 1000}}

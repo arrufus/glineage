@@ -15,6 +15,7 @@ from shutil import copy2, copyfileobj
 import subprocess
 from xml.etree import ElementTree
 
+from glineage import imports
 from glineage.contract_adapters import odcs
 from glineage.contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA
 
@@ -86,7 +87,8 @@ def export(directory, image, compatibility, workload, tests):
                     "ui/package-lock.json", "ui/.nvmrc", "contracts/openapi.yaml",
                     "src/glineage/schemas/GLineageFacets-0-1-0.json", "src/glineage/schemas/GLineageFacets-0-2-0.json",
                     "src/glineage/schemas/vendor/OpenLineage-2-0-2.json",
-                    *(f"src/glineage/schemas/vendor/{name}" for name, _ in odcs.SCHEMA_REVISIONS.values()))
+                    *(f"src/glineage/schemas/vendor/{name}" for name, _ in odcs.SCHEMA_REVISIONS.values()),
+                    *(f"src/glineage/schemas/vendor/{name}" for name, _ in imports.SCHEMA_REVISIONS.values()))
     manifest = {
         "version": release, "licence": "Apache-2.0", "assembledAt": datetime.now(timezone.utc).isoformat(),
         "container": {"tag": image, "imageId": metadata["Id"], "platform": platform},

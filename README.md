@@ -48,6 +48,7 @@ The service starts on port 8088 and issues a sample report showing governed, dor
 | `docs/m8-contract-checks.md` | Schema drift and out-of-scope attributes in reports |
 | `docs/m9-classification-adoption.md` | Classifying datasets, ranking flows by classification, and which consumers pin which contract version |
 | `docs/m10-browser-interface.md` | Reading GLineage in a browser, signing people in through an identity provider, and building the interface |
+| `docs/m12-discovery-onboarding.md` | Setting GLineage up from the runs pipelines already send: suggested scopes and endpoints, agreements drafted from evidence or imported from files, and backfill from Marquez |
 | `docs/stakeholder-demo.md` | A walk-through of the browser interface |
 | `docs/m0-contracts.md` | Conformance fixtures and Marquez compatibility |
 
