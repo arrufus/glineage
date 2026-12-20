@@ -163,8 +163,10 @@ Release the facet specification and reference implementation under Apache 2.0. V
 
 ## After the MVP
 
+The product owner changed this order on 20 December 2026, as the [Phase 3 plan](GLineage%20Phase%203%20Plan.md) records. Phase 3 brought forward consumer and impact views, policy checks and file-based agreement import, and moved the transfer-gateway harvester later.
+
 1. Add the ODCS adapter for schema drift and permitted-attribute checks when observations carry column evidence. Set the authoritative source for dataset classification and expose consumer contract adoption over time.
-2. Ship a transfer-gateway harvester and external transfer register, followed by a warehouse harvester. Use the same OpenLineage ingest for on-demand and summarized application observations.
-3. Add consumer and impact views, policy checks for CI and schedules, and catalogue export of runtime observations. Consider a separate opt-in declared-lineage export using `JobEvent`, `DatasetEvent` or both. Keep it disabled by default.
+2. Suggest endpoints, mappings, source scopes and agreements from observed evidence, and import agreements from Data Usage Agreement Specification documents and Open Data Product Standard input ports. Let people make registry writes in the browser. Add the consumer register, impact analysis and an external transfer register, and policy checks for CI and schedules, with scheduled reports and notifications. Ship a warehouse harvester, and use the same OpenLineage ingest for on-demand and summarized application observations.
+3. Ship a transfer-gateway harvester. Add catalogue export of runtime observations. Consider a separate opt-in declared-lineage export using `JobEvent`, `DatasetEvent` or both. Keep it disabled by default.
 4. Add fine-grained read controls, SSO, read auditing, tamper-evident log verification and historical queries by event time and knowledge time. Extend endpoint lifecycle operations to cover merges and decommissioning. Close active agreements when their endpoint is decommissioned.
-5. Add custom contract adapters and agreement import connectors, including Data Usage Agreement Specification documents and Open Data Product Standard input ports. Scale the same service model from PostgreSQL replicas to partitioned storage, queue-based ingest and an optional graph backend.
+5. Add custom contract adapters, and agreement import connectors for marketplace and ticketing APIs. Scale the same service model from PostgreSQL replicas to partitioned storage, queue-based ingest and an optional graph backend.

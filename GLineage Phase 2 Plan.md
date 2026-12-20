@@ -1,6 +1,6 @@
 # GLineage Phase 2 Plan
 
-**Status** In progress. M6 engineering is complete. M7, M8, M9 and M10 are complete. M11 published `0.2.0` on 3 December 2026, before the pilot, as the product owner decided, with the pilot gate open. Facet schema `0-2-0` is published under the canonical host. M11 published `0.2.1`, which installs on Python 3.12 and later, on 4 December 2026. The pilot owner, Aegis Solutions Ltd, agreed the pilot profile on 5 December 2026. The pilot's host, its page-load and rebuild targets, the pilot and its validation are open · 5 December 2026
+**Status** Complete. M6 to M10 are complete. M11 published `0.2.0` on 3 December 2026, before the pilot, as the product owner decided, and `0.2.1`, which installs on Python 3.12 and later, on 4 December 2026. Facet schema `0-2-0` is published under the canonical host. The pilot owner, Aegis Solutions Ltd, agreed the pilot profile on 5 December 2026. On 20 December 2026 the product owner closed Phase 2 before the pilot had started. The pilot and AC-23 moved into the [Phase 3 plan](GLineage%20Phase%203%20Plan.md#the-pilot-in-phase-3) · 20 December 2026
 
 Phase 2 validates the MVP with a pilot source, makes reconciliation contract-aware, and puts GLineage in a browser. It closes the release gates the MVP left open, then adds the ODCS adapter, schema drift, out-of-scope attribute findings, an authoritative classification source and consumer contract adoption over time. A browser interface lets stewards and reviewers read reports, follow a finding to its evidence and see the graph without the command line. The contract work is the first item in the [product specification's post-MVP sequence](GLineage%20Product%20Specification.md#after-the-mvp). The interface brings forward the foundation of the views the specification places later, because a browser makes GLineage far easier to demonstrate and adopt than the CLI.
 
@@ -86,7 +86,7 @@ M6, M7 and M10 can start together. M10's first increment works on the MVP's find
 - **Community review.** The product owner decided on 5 December 2026 that the facets stay GLineage's own for now.
 - **Sustainability.** `0.2.x` has six months of fixes under a named maintainer. How maintenance is funded is still an open question in the concept definition.
 
-The deployment with the pilot's own token issuer is M11's step 5.
+The deployment with the pilot's own token issuer is M11's step 5, which moved into Phase 3 on 20 December 2026.
 
 ### M7 · Contract registry and ODCS adapter
 
@@ -257,6 +257,8 @@ The plan also records eleven design choices, which the product owner confirmed t
 - **Now.** Join the discussion of [OpenLineage issue 5176](https://github.com/OpenLineage/OpenLineage/issues/5176), which proposes an ODCS dataset facet. Ask on the OpenLineage Slack how to list GLineage's facets in the OpenLineage facet registry.
 - **Later.** Propose the facets for promotion into the standard once the pilot and adopters show them in use. No release waits for it.
 
+**Decision, 20 December 2026.** The product owner closed Phase 2 without the pilot. Steps 1 to 4 and the release are done. The pilot hadn't started, because its owner's decisions on the host, the page-load and rebuild targets, and the producer and monitor were still open. Steps 5 and 6 and AC-23 move into Phase 3. The pilot keeps its agreed profile and runs on the newest release when its owner settles those decisions, as the [Phase 3 plan](GLineage%20Phase%203%20Plan.md#the-pilot-in-phase-3) records. Until then, release notes say that no pilot has validated GLineage.
+
 ## Acceptance criteria
 
 Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specification.md#acceptance-criteria), which must keep passing.
@@ -306,17 +308,13 @@ Phase 2 adds these criteria to [AC-01 to AC-15](GLineage%20Product%20Specificati
 | The maintainer for `0.2.x` | Rotimi Ademola, named in the README. Security reports go through GitHub's private vulnerability reporting. | [M11](#m11--pilot-validation-and-release-020), 3 December 2026 |
 | Pilot source, period, workload, retention and targets | Aegis Solutions Ltd, the pilot owner, agreed the M6 proposals unchanged: a source that emits column lineage, 28 days, 2,400 runs in the peak hour, a 2 MiB payload limit, 30-day raw and 395-day normalized retention, ingest within 1 s and reports within 2 s at p95, and catch-up within 60 s. | [M11](#m11--pilot-validation-and-release-020), 5 December 2026 |
 | GLineage's facets and OpenLineage | The facets stay GLineage's own custom facets under the canonical host. GLineage joins the discussion of OpenLineage issue 5176 and asks about the OpenLineage facet registry now. It proposes the facets for promotion once the pilot and adopters show them in use, and no release waits for it. This replaces the community review decision of 1 December. | [M11](#m11--pilot-validation-and-release-020), 5 December 2026 |
+| Closing Phase 2 without the pilot | Phase 2 closes on its engineering and its releases. The pilot, its interface feedback and AC-23 move into Phase 3, where the pilot runs on the newest release when its owner settles its open decisions. | [M11](#m11--pilot-validation-and-release-020), 20 December 2026 |
 
 The product owner also confirmed the design choices in the [M7 plan](docs/m7-contract-registry-plan.md#design-choices), the [M8 plan](docs/m8-schema-drift-attributes-plan.md#design-choices), the [M9 plan](docs/m9-classification-adoption-plan.md#design-choices), the [M10 plan](docs/m10-browser-interface-plan.md#design-choices) and the [M11 plan](docs/m11-pilot-validation-release-plan.md#design-choices).
 
 ## Decisions needed
 
-| Decision | Recommendation | Owner | Needed before |
-| --- | --- | --- | --- |
-| The pilot's host | A host that the pilot source's Airflow can reach, run as the [M6 runbook](docs/m6-pilot-readiness.md#part-5--deploy-the-service) deploys it | Pilot owner | M11 step 5 |
-| The pilot's page-load and rebuild targets | Page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes. The other targets were agreed on 5 December 2026. | Pilot owner | M11 step 5 |
-| The producer and the monitor | Name the deployment whose events GLineage receives, the `producer` URI they carry, and the monitor process and its team, as [part 1 of the runbook](docs/m6-pilot-readiness.md#record-the-decision) records them | Pilot owner | M11 step 5 |
-| Interface feedback | Two to four stewards and reviewers from the pilot's teams, each in a 45-minute session in the pilot's third week | Pilot owner | M11 step 6 |
+None. On 20 December 2026 the pilot owner's four open decisions moved into Phase 3 with the pilot: its host, its page-load and rebuild targets, the names of the producer and the monitor, and the interface feedback sessions. The [Phase 3 plan](GLineage%20Phase%203%20Plan.md#the-pilot-in-phase-3) lists them.
 
 ## Risks
 
@@ -334,6 +332,8 @@ The product owner also confirmed the design choices in the [M7 plan](docs/m7-con
 | The pilot slips | Phase 2 cannot close | M7–M10 proceed on conformance fixtures and the reference workload. Release `0.2.0` waits for M11. |
 
 ## After Phase 2
+
+**Replaced, 20 December 2026.** The product owner confirmed the [Phase 3 plan's](GLineage%20Phase%203%20Plan.md#after-phase-3) new order, so the order below no longer holds. Phase 3 brings forward the consumer register, impact analysis and policy checks from Phase 4, and file-based agreement import from Phase 6. The transfer-gateway harvester moves to Phase 4. The rest of this section is the order as Phase 2 left it.
 
 The specification orders the remaining work. Phase 2 has brought forward the foundation for Phase 4's views and the browser part of Phase 5's sign-in. The pilot should confirm the order before each later phase starts, especially whether agreement import (Phase 6) should come sooner. The concept definition names unregistered agreements and uninstrumented pipelines as the main adoption risks.
 

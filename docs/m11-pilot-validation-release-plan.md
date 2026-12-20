@@ -1,6 +1,6 @@
 # M11 · Pilot validation and release 0.2.0 · Plan
 
-**Status** In progress. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. `0.2.1`, which installs on Python 3.12 and later, was published on 4 December 2026. The pilot owner, Aegis Solutions Ltd, agreed the pilot profile on 5 December 2026. Step 5 starts once the host and the page-load and rebuild targets are agreed, and the producer and monitor are named, and step 6 follows it · 5 December 2026
+**Status** Closed without the pilot. Steps 1 to 4 and step 7 are done. `0.2.0` was published on 3 December 2026, before the pilot, as the product owner decided. `0.2.1`, which installs on Python 3.12 and later, was published on 4 December 2026. The pilot owner, Aegis Solutions Ltd, agreed the pilot profile on 5 December 2026. On 20 December 2026 the product owner closed Phase 2 before the pilot had started. Steps 5 and 6 and AC-23 moved into Phase 3, where the pilot runs on the newest release once its owner settles its open decisions, as the [Phase 3 plan](../GLineage%20Phase%203%20Plan.md#the-pilot-in-phase-3) records · 20 December 2026
 
 M11 closes Phase 2. It runs GLineage against a real pilot source for an agreed period. It shows that the agreed targets hold, and that an operator can explain a contract finding in the browser from retained evidence. Then it publishes `0.2.0`. The [Phase 2 plan](../GLineage%20Phase%202%20Plan.md#m11--pilot-validation-and-release-020) defines the milestone, and its exit is:
 
@@ -306,7 +306,7 @@ Steps 1 to 4 can run in parallel. Step 1 should finish first, because its fixes 
 
 | Criterion | What M11 closes |
 | --- | --- |
-| AC-23 · Run the pilot workload for the agreed period | All of it |
+| AC-23 · Run the pilot workload for the agreed period | Nothing. It moved into Phase 3 with the pilot on 20 December 2026. |
 | AC-01 to AC-22 and AC-24 to AC-28 | They pass on `0.2.0`'s published artifacts, as well as in CI. |
 
 **Quality gates.** Every test and check passes, `check_m10` included, on the published image. The agreed targets hold in the rehearsal and on the deployment. The validation report records the explanation. CI is green on the release tag.

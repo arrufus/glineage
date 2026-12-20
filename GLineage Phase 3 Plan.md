@@ -1,6 +1,6 @@
 # GLineage Phase 3 Plan
 
-**Status** Draft for the product owner's review. No Phase 3 work has started · 4 December 2026
+**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The [M12 plan](docs/m12-discovery-onboarding-plan.md) awaits the product owner's review of its design choices. No code has changed yet · 20 December 2026
 
 Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
 
@@ -17,26 +17,35 @@ To do that, Phase 3 changes the order that the [product specification](GLineage%
 - **Added.** Discovery, writes in the browser and scheduled reports, which no phase held before.
 - **Postponed.** The transfer-gateway harvester waits for a boundary interface whose transfer log it can read.
 
-[Decision 2](#decisions-needed) asks the product owner to confirm the new order.
+The product owner confirmed the new order on 20 December 2026 ([decision 2](#decisions-made)).
 
 The phase ends with release `0.3.0`, validated in task sessions with the people who will use it.
 
 ## Is Phase 2 complete?
 
-Not formally. Its engineering and its release are complete. Its pilot is not.
+Yes. The product owner closed Phase 2 on 20 December 2026 ([decision 3](#decisions-made)). Its engineering and its releases are complete. Its pilot hadn't started, so it moves into Phase 3.
 
-| Part of Phase 2 | State on 4 December 2026 |
+| Part of Phase 2 | State on 20 December 2026 |
 | --- | --- |
 | M6 to M10 | Complete and verified. Each has its own end-to-end check, which CI runs on every change. |
 | M11 steps 1 to 4, and step 7 | Complete. `0.2.0` was published on 3 December and `0.2.1` on 4 December. Facet schema `0-2-0` is published under the canonical host. |
-| M11 steps 5 and 6 | Open. The pilot hasn't started, because the pilot owner hasn't confirmed the source, workload, retention or targets. AC-23 and the interface feedback wait on it. |
-| OpenLineage community review | Open. It waits for the pilot's evidence. |
+| M11 steps 5 and 6 | Moved into Phase 3. The pilot owner agreed the source, workload, retention and targets on 5 December. At the last record, on 7 December, the host, the page-load and rebuild targets, and the names of the producer and the monitor were still open. |
+| OpenLineage community review | Decided on 5 December. The facets stay GLineage's own custom facets for now, and are proposed for promotion once the pilot and adopters show them in use. No release waits for it. |
 
-The [Phase 2 plan](GLineage%20Phase%202%20Plan.md) stays "In progress" until the pilot validates. Nothing in Phase 3 depends on the pilot, so this plan starts Phase 3 alongside it ([decision 3](#decisions-needed)). If the pilot owner decides during Phase 3, the pilot runs on the newest release at that time and closes Phase 2 there.
+### The pilot in Phase 3
+
+The pilot keeps the profile its owner agreed on 5 December 2026. Nothing in Phase 3 depends on it, and it depends on nothing in Phase 3. It starts when its owner settles the decisions below, and runs on the newest release at that time, as the [M11 plan](docs/m11-pilot-validation-release-plan.md#the-pilot) describes its steps 5 and 6. AC-23 becomes a Phase 3 criterion. If the pilot runs during M17, its interface feedback joins M17's task sessions. Until it runs, release notes say that no pilot has validated GLineage.
+
+| Decision | Recommendation | Owner | Needed before |
+| --- | --- | --- | --- |
+| The pilot's host | A host that the pilot source's Airflow can reach, run as the [M6 runbook](docs/m6-pilot-readiness.md#part-5--deploy-the-service) deploys it | Pilot owner | The pilot |
+| The pilot's page-load and rebuild targets | Page loads within 2 s at p95, or 4 s on a first open, and a rebuild of the pilot's ledger within 30 minutes | Pilot owner | The pilot |
+| The producer and the monitor | Name the deployment whose events GLineage receives, the `producer` URI they carry, and the monitor process and its team, as [part 1 of the runbook](docs/m6-pilot-readiness.md#record-the-decision) records them | Pilot owner | The pilot |
+| Interface feedback | Two to four stewards and reviewers from the pilot's teams, each in a 45-minute session in the pilot's third week, run as M17's task sessions if the timing allows | Pilot owner | The pilot's third week |
 
 ## What "too light" means in 0.2.1
 
-The feedback came without detail. This plan reads it as six gaps, each of which can be seen in `0.2.1`. [Decision 1](#decisions-needed) asks the product owner to check this reading with whoever gave the feedback.
+The feedback came without detail. This plan reads it as six gaps, each of which can be seen in `0.2.1`. On 20 December 2026 the product owner confirmed that the six gaps match the feedback ([decision 1](#decisions-made)).
 
 | A person wants to | What 0.2.1 does |
 | --- | --- |
@@ -99,7 +108,7 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
     - lists the datasets, jobs, edges and observations it would cover
     - proposes a `register_endpoint` and `register_mapping` pair, with an ID the operator can edit
 
-   A group whose rule would overlap a registered rule or another group is flagged rather than proposed, because the registry refuses ambiguous rules.
+   A run keeps the mappings it started with, so each group also proposes an alias from each unregistered endpoint it covers, which relinks the evidence already received. A group whose rule would take names from a registered rule is flagged rather than proposed. The registry doesn't refuse overlapping rules: the most specific rule wins, so a new rule could move names to another endpoint without anyone noticing. The [M12 plan](docs/m12-discovery-onboarding-plan.md#endpoint-discovery) corrects this step, which said the registry refuses them.
 2. **Suggest source scopes.** Suggest job scopes for a source from the out-of-scope submissions it has sent, which GLineage already keeps as diagnostics. An operator can then connect a producer first and scope it from what it sent.
 3. **Draft agreements from evidence.** `glineage discover agreements` works on an issued report or a preview. It drafts a `propose_agreement` for each undeclared flow, or for the flows chosen. Each term comes from evidence and names its basis:
     - exact selectors for the datasets seen
@@ -109,7 +118,7 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
     - permitted attributes from column evidence
     - the provider's contract, where a registered contract maps the dataset
 
-   A term without enough evidence is left out ([decision 5](#decisions-needed)). Purpose stays empty for a person to write, because purpose can't be observed. A draft changes nothing on its own. A proposal made from a draft records that it was drafted from evidence, and only the provider's party can activate it.
+   A term without enough evidence is left out ([decision 5](#decisions-made)). Purpose stays empty for a person to write, because purpose can't be observed. A draft changes nothing on its own. A proposal made from a draft records that it was drafted from evidence, and only the provider's party can activate it.
 4. **Import agreements from files.** Import as proposals:
     - Data Usage Agreement Specification documents
     - Open Data Product Standard input ports that cite a contract
@@ -209,7 +218,7 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
 
 ## Acceptance criteria
 
-Phase 3 adds these criteria to AC-01 to AC-28, which must keep passing. AC-23 stays open with Phase 2's pilot.
+Phase 3 adds these criteria to AC-01 to AC-28. Those must keep passing, apart from AC-23, which has never run. AC-23 moves into Phase 3 with the [pilot](#the-pilot-in-phase-3).
 
 | ID | Scenario | Pass condition |
 | --- | --- | --- |
@@ -226,20 +235,30 @@ Phase 3 adds these criteria to AC-01 to AC-28, which must keep passing. AC-23 st
 | AC-39 | An application reads a dataset 10,000 times in an hour, through the SDK helper. | GLineage receives one observation for the consumer, dataset and hour, with the count. It counts as one delivery for the period. |
 | AC-40 | Run the task sessions. | The share of participants who complete each task unaided meets the product owner's target, and the validation report records the results. |
 
+## Decisions made
+
+The product owner made these decisions on 20 December 2026.
+
+| # | Decision | Choice |
+| --- | --- | --- |
+| 1 | What the utility feedback means | The six gaps [above](#what-too-light-means-in-021) match it. Its author is invited to the M17 sessions ([decision 10](#decisions-needed)). |
+| 2 | Change the order after the MVP | Bring the consumer register, impact analysis and policy checks forward from Phase 4, and file-based agreement import from Phase 6. Move the transfer-gateway harvester to Phase 4. The specification's [after-the-MVP list](GLineage%20Product%20Specification.md#after-the-mvp) now gives this order. |
+| 3 | Start Phase 3 while Phase 2's pilot is open | Start now, and close Phase 2 without its pilot. The pilot moves into Phase 3 and runs on the newest release when its owner settles its decisions, as [the pilot in Phase 3](#the-pilot-in-phase-3) describes. This replaces the recommendation to keep Phase 2 "In progress" until the pilot validated. |
+| 5 | How much evidence a drafted term needs | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise the term is left out. |
+| 6 | Import formats and versions | Data Usage Agreement Specification and Open Data Product Standard files, at the versions current at kickoff, which the [M12 plan](docs/m12-discovery-onboarding-plan.md) pins. Imports only propose, and never activate. |
+
 ## Decisions needed
 
 | # | Decision | Recommendation | Owner | Needed before |
 | --- | --- | --- | --- | --- |
-| 1 | What the utility feedback means | Record the feedback, who gave it and what they were trying to do. Check it against the six gaps above, and invite its author to the M17 sessions. | Product owner | M12 |
-| 2 | Change the order after the MVP | Bring the consumer register, impact analysis and policy checks forward from Phase 4, and file-based agreement import from Phase 6. Move the transfer-gateway harvester to Phase 4. | Product owner | M12 |
-| 3 | Start Phase 3 while Phase 2's pilot is open | Start now. Keep Phase 2 "In progress" until the pilot validates, on whichever release is newest when the pilot starts. | Product owner | M12 |
 | 4 | Registry writes in the browser | Allow them, reversing Phase 2's read-first scope. Each write is the registry command the CLI sends, under the person's own grants, and is offered as a file for CI. | Product owner | M13 |
-| 5 | How much evidence a drafted term needs | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise leave the term out. | Product owner | M12 step 3 |
-| 6 | Import formats and versions | DUAS and ODPS files, at the versions current at kickoff. Imports only propose, and never activate. | Product owner | M12 step 4 |
 | 7 | The first warehouse | The warehouse that the feedback's author or the pilot uses. If neither uses one, Snowflake, whose access history records the columns each query read. Confirm the edition and latency it needs at kickoff. | Product owner, with the first adopter | M16 step 3 |
 | 8 | Policy file format | JSON with a published schema, like registration files, so the same validation and command IDs apply | Product owner | M15 |
 | 9 | Who may export registers | A separate export grant, so operators decide who can take a copy of the graph before Phase 5's read controls arrive | Product owner | M14 step 5 |
 | 10 | Task sessions | Four to six people across the four roles, 45 minutes each. The target: four in five participants complete each task unaided. Shorter sessions after M12 and M14. | Product owner | M17 |
+| 11 | Whether `0.3.0` waits for the pilot | No, as `0.2.0` didn't. The release notes say whether the pilot has run, and AC-23 stays open until it does. | Product owner | M17 step 5 |
+
+The pilot owner's decisions are listed with [the pilot](#the-pilot-in-phase-3).
 
 Each milestone gets its own plan in `docs/` before it starts, with design choices for the product owner to confirm, as Phase 2's milestones did.
 
@@ -257,11 +276,11 @@ Each milestone gets its own plan in `docs/` before it starts, with design choice
 | Exports make the graph easier to copy | Who holds which data is exposed more widely, before Phase 5's read controls | Exports need their own grant and carry the checkpoint they reflect. |
 | Phase 3 is larger than Phase 2 | It runs late | Milestones are ordered by value. M16 can move to Phase 4 without changing the others. |
 | The product still feels light after Phase 3 | Adoption stalls again | Sessions after M12 and M14 test the direction early. Re-scope if they show no improvement. |
-| The pilot stays open | Phase 2's claims stay unvalidated on real data | Release notes keep saying so. The pilot runs on the newest release when its owner decides. |
+| The pilot doesn't run | Phase 2's claims stay unvalidated on real data, and AC-23 stays open | Release notes keep saying so. The pilot runs on the newest release when its owner settles its decisions. |
 
 ## After Phase 3
 
-If decision 2 is confirmed, the order after Phase 3 becomes:
+With decision 2 confirmed, the order after Phase 3 is:
 
 ```mermaid
 flowchart LR
@@ -276,4 +295,4 @@ flowchart LR
 | 5 · Read controls, audit and history | As in the Phase 2 plan. Read auditing now also covers exports and registers. | A deployment with more than one reader community |
 | 6 · Adapters, import connectors and scale-out | Custom contract adapters, agreement import from marketplace and ticketing APIs, and scale-out | As in the Phase 2 plan |
 
-Confirming decision 2 also means updating the specification's [after-the-MVP list](GLineage%20Product%20Specification.md#after-the-mvp) and the Phase 2 plan's [After Phase 2](GLineage%20Phase%202%20Plan.md#after-phase-2) table.
+The specification's [after-the-MVP list](GLineage%20Product%20Specification.md#after-the-mvp) gives this order, and the Phase 2 plan's [After Phase 2](GLineage%20Phase%202%20Plan.md#after-phase-2) section records that it replaces the order there.
