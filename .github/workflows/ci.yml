@@ -8,13 +8,24 @@ permissions:
   contents: read
 
 jobs:
+  # A push to a branch runs this job and python-versions on the repository's self-hosted runners, labelled glineage.
+  # Pull requests and version tags run on GitHub's runners, so a release is only ever built and qualified there.
   service:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && fromJSON('["self-hosted","glineage"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
-    env:
-      GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55432/glineage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The self-hosted runners share one Docker, so each sets GLINEAGE_CI_SLOT, which gives its database a Compose
+      # project and port of its own.
+      - name: Give the job's database its own project and port
+        run: |
+          slot="${GLINEAGE_CI_SLOT:-0}"
+          port=$((55460 + slot))
+          {
+            echo "COMPOSE_PROJECT_NAME=glineage-ci-$slot"
+            echo "GLINEAGE_POSTGRES_PORT=$port"
+            echo "GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:$port/glineage"
+          } >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: '0.9.27'
@@ -59,18 +70,26 @@ jobs:
 
   # The package supports Python 3.12 and later. The service job tests 3.12, which the project environment and the
   # image use. This job runs the same tests on each later release. The project's uv predates Python 3.15, so
-  # setup-python provides the interpreter.
+  # setup-python provides the interpreter. Its macOS builds install only into /Users/runner/hostedtoolcache, so each
+  # self-hosted runner sets AGENT_TOOLSDIRECTORY to that folder.
   python-versions:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && fromJSON('["self-hosted","glineage"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         python: ['3.13.18', '3.14.10', '3.15.2']
-    env:
-      GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55432/glineage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Give the job's database its own project and port
+        run: |
+          slot="${GLINEAGE_CI_SLOT:-0}"
+          port=$((55460 + slot))
+          {
+            echo "COMPOSE_PROJECT_NAME=glineage-ci-$slot"
+            echo "GLINEAGE_POSTGRES_PORT=$port"
+            echo "GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:$port/glineage"
+          } >> "$GITHUB_ENV"
       - id: python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
