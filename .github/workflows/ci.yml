@@ -17,7 +17,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The self-hosted runners share one Docker and run under one person's account. Each sets GLINEAGE_CI_SLOT, which
       # gives its database a Compose project and port of its own. Every job keeps its npm and uv caches in its own
-      # temporary folder, so it never reads, prunes or uploads the account's own caches.
+      # temporary folder, and this job keeps Playwright's browsers in the tool cache, so a job never reads, prunes or
+      # uploads the account's own caches.
       - name: Keep the job's database and caches to itself
         run: |
           slot="${GLINEAGE_CI_SLOT:-0}"
@@ -28,6 +29,7 @@ jobs:
             echo "GLINEAGE_TEST_DSN=postgresql://glineage:glineage@127.0.0.1:$port/glineage"
             echo "npm_config_cache=$RUNNER_TEMP/npm-cache"
             echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache"
+            echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TOOL_CACHE/ms-playwright"
           } >> "$GITHUB_ENV"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
