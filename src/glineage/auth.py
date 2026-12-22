@@ -13,7 +13,8 @@ from .models import Identifier, InputModel, ServiceError
 # Every permission a route checks. A grant naming anything else is a configuration error, not a silent no-op.
 Permission = Literal[
     "agreement:write", "classification:write", "contract:write", "coverage:write", "diagnostics:read", "evidence:correct",
-    "evidence:retain", "graph:read", "ingest:write", "operator:read", "projection:rebuild", "registry:write", "report:issue",
+    "evidence:retain", "graph:read", "ingest:write", "operator:read", "projection:rebuild", "register:export", "registry:write",
+    "report:issue",
 ]
 PERMISSIONS = frozenset(Permission.__args__)
 

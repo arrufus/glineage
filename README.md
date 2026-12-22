@@ -50,6 +50,7 @@ The service starts on port 8088 and issues a sample report showing governed, dor
 | `docs/m10-browser-interface.md` | Reading GLineage in a browser, signing people in through an identity provider, and building the interface |
 | `docs/m12-discovery-onboarding.md` | Setting GLineage up from the runs pipelines already send: suggested scopes and endpoints, agreements drafted from evidence or imported from files, and backfill from Marquez |
 | `docs/m13-stewardship.md` | Registry writes in the browser: drafting, activating and ending agreements, superseding contract versions, overriding classifications and accepting discovery's suggestions, each checked first, with its command files for CI |
+| `docs/m14-registers-impact.md` | Who reads a dataset, what an endpoint provides and consumes, who a change to a dataset or contract would affect, and what crosses the enterprise's boundary, with exports of each register |
 | `docs/stakeholder-demo.md` | A walk-through of the browser interface |
 | `docs/m0-contracts.md` | Conformance fixtures and Marquez compatibility |
 

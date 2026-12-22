@@ -24,7 +24,7 @@ from .contract_adapters import DEFAULT_ADAPTERS, KNOWN_ADAPTERS, enabled_adapter
 from .adoption import read_adoption
 from .classification import CLASSIFICATION_MODELS
 from .contract_registry import CONTRACT_MODELS, prepare as prepare_contract
-from .checks import CheckRequest, document as check_document, run as run_check
+from .checks import CheckRequest, _time, document as check_document, run as run_check
 from .contracts import (
     FACET_SCHEMAS, MAX_JSON_DEPTH, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event,
 )
@@ -33,8 +33,8 @@ from .discovery import MAX_SPLIT, endpoint_groups, scope_suggestions
 from .drafts import DraftRequest, agreement_drafts
 from .imports import IMPORT_MODELS, prepare as prepare_import
 from .models import (
-    CoverageCommand, EventCorrection, Identifier, InputModel, Instant, MAX_CHECKPOINT, REGISTRY_MODELS, RegistryCommand,
-    ReportRequest, ServiceError,
+    CoverageCommand, DatasetName, EventCorrection, Identifier, InputModel, Instant, MAX_CHECKPOINT, Namespace,
+    REGISTRY_MODELS, RegistryCommand, ReportRequest, ServiceError,
 )
 from .operations import ready, status
 from .projection import Projector, ProjectorHealth, rebuild_projection, verify_projection_settings
@@ -43,6 +43,9 @@ from .query import (
     read_contract_document, read_diagnostic, read_evidence, read_neighbourhood,
 )
 from .reconciliation import preview
+from .exports import FORMATS, export_consumers, export_transfers
+from .impact import MAX_ATTRIBUTES, read_impact
+from .registers import read_consumers, read_transfers
 from .report_history import finding_history, issue_report, read_report
 from .storage import Store, utc_now
 
@@ -370,8 +373,6 @@ def create_app(
                                        max_event_bytes)
 
     @app.get("/api/v1/endpoints")
-    @app.get("/api/v1/edges")
-    @app.get("/api/v1/observations")
     @app.get("/api/v1/projection-diagnostics")
     def graph(
         request: Request,
@@ -382,6 +383,27 @@ def create_app(
         actor_for(request, "graph:read")
         collection = request.url.path.rsplit("/", 1)[-1]
         return graph_page(store, collection, environment or environment_default, minimum, cursor)
+
+    @app.get("/api/v1/edges")
+    @app.get("/api/v1/observations")
+    def filtered_graph(
+        request: Request,
+        environment: _ENVIRONMENT = None,
+        provider_id: Annotated[Identifier | None, Query(alias="providerId")] = None,
+        consumer_id: Annotated[Identifier | None, Query(alias="consumerId")] = None,
+        namespace: Annotated[Namespace | None, Query(alias="namespace")] = None,
+        name: Annotated[DatasetName | None, Query(alias="name")] = None,
+        contract_provider_id: Annotated[Identifier | None, Query(alias="contractProviderId")] = None,
+        contract_type: Annotated[Identifier | None, Query(alias="contractType")] = None,
+        contract_id: Annotated[Identifier | None, Query(alias="contractId")] = None,
+        minimum: _QUERY_MINIMUM = None,
+        cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+    ):
+        actor_for(request, "graph:read")
+        collection = request.url.path.rsplit("/", 1)[-1]
+        filters = {"providerId": provider_id, "consumerId": consumer_id, "namespace": namespace, "name": name,
+                   "contractProviderId": contract_provider_id, "contractType": contract_type, "contractId": contract_id}
+        return graph_page(store, collection, environment or environment_default, minimum, cursor, filters)
 
     @app.get("/api/v1/discovery/endpoints")
     def discover_endpoints(request: Request, environment: _ENVIRONMENT = None,
@@ -508,6 +530,70 @@ def create_app(
                       minimum: _QUERY_MINIMUM = None, cursor: _CURSOR = None):
         actor_for(request, "graph:read")
         return read_neighbourhood(store, endpoint_id, minimum, cursor)
+
+    @app.get("/api/v1/consumers")
+    def consumers(request: Request,
+                  namespace: Annotated[Namespace | None, Query(alias="namespace")] = None,
+                  name: Annotated[DatasetName | None, Query(alias="name")] = None,
+                  provider_id: Annotated[Identifier | None, Query(alias="providerId")] = None,
+                  endpoint_id: Annotated[Identifier | None, Query(alias="endpointId")] = None,
+                  role: Literal["provider", "consumer"] | None = None,
+                  contract_type: Annotated[Identifier | None, Query(alias="type")] = None,
+                  contract_id: Annotated[Identifier | None, Query(alias="id")] = None,
+                  at: _TIME = None, since: _TIME = None, minimum: _QUERY_MINIMUM = None, cursor: _CURSOR = None):
+        actor_for(request, "graph:read")
+        subject = {"namespace": namespace, "name": name, "providerId": provider_id, "endpointId": endpoint_id,
+                   "role": role, "type": contract_type, "id": contract_id}
+        return read_consumers(store, subject, at, since, minimum, cursor)
+
+    def _export(file):
+        name, media_type, body = file
+        return Response(body, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                              "Cache-Control": "no-store"})
+
+    @app.get("/api/v1/exports/consumers")
+    def consumer_export(request: Request, file_format: Annotated[Literal[FORMATS], Query(alias="format")],
+                        namespace: Annotated[Namespace | None, Query(alias="namespace")] = None,
+                        name: Annotated[DatasetName | None, Query(alias="name")] = None,
+                        provider_id: Annotated[Identifier | None, Query(alias="providerId")] = None,
+                        endpoint_id: Annotated[Identifier | None, Query(alias="endpointId")] = None,
+                        role: Literal["provider", "consumer"] | None = None,
+                        contract_type: Annotated[Identifier | None, Query(alias="type")] = None,
+                        contract_id: Annotated[Identifier | None, Query(alias="id")] = None,
+                        at: _TIME = None, since: _TIME = None, minimum: _QUERY_MINIMUM = None):
+        # A file that holds a whole register is a different act from reading a page, so it has its own grant.
+        actor_for(request, "register:export")
+        subject = {"namespace": namespace, "name": name, "providerId": provider_id, "endpointId": endpoint_id,
+                   "role": role, "type": contract_type, "id": contract_id}
+        return _export(export_consumers(store, subject, file_format, _time(store.clock()), at, since, minimum))
+
+    @app.get("/api/v1/exports/transfers")
+    def transfer_export(request: Request, file_format: Annotated[Literal[FORMATS], Query(alias="format")],
+                        direction: Literal["inbound", "outbound"] | None = None, at: _TIME = None, since: _TIME = None,
+                        minimum: _QUERY_MINIMUM = None):
+        actor_for(request, "register:export")
+        return _export(export_transfers(store, direction, file_format, _time(store.clock()), at, since, minimum))
+
+    @app.get("/api/v1/transfers")
+    def transfers(request: Request, direction: Literal["inbound", "outbound"] | None = None, at: _TIME = None,
+                  since: _TIME = None, minimum: _QUERY_MINIMUM = None, cursor: _CURSOR = None):
+        actor_for(request, "graph:read")
+        return read_transfers(store, direction, at, since, minimum, cursor)
+
+    @app.get("/api/v1/impact")
+    def impact(request: Request, provider_id: Annotated[Identifier | None, Query(alias="providerId")] = None,
+               namespace: Annotated[Namespace | None, Query(alias="namespace")] = None,
+               name: Annotated[DatasetName | None, Query(alias="name")] = None,
+               attribute: Annotated[list[Identifier] | None, Query(alias="attribute", max_length=MAX_ATTRIBUTES)] = None,
+               contract_type: Annotated[Identifier | None, Query(alias="type")] = None,
+               contract_id: Annotated[Identifier | None, Query(alias="id")] = None,
+               from_version: Annotated[Identifier | None, Query(alias="fromVersion")] = None,
+               to_version: Annotated[Identifier | None, Query(alias="toVersion")] = None,
+               at: _TIME = None, since: _TIME = None, minimum: _QUERY_MINIMUM = None, cursor: _CURSOR = None):
+        actor_for(request, "graph:read")
+        change = {"providerId": provider_id, "namespace": namespace, "name": name, "attribute": attribute,
+                  "type": contract_type, "id": contract_id, "fromVersion": from_version, "toVersion": to_version}
+        return read_impact(store, change, at, since, minimum, cursor)
 
     @app.get("/api/v1/contracts/adoption")
     def adoption(request: Request, provider_id: _PROVIDER, contract_type: _TYPE, contract_id: _ID,

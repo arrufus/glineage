@@ -7,8 +7,8 @@ disposable schema:
 - one with development tokens, for local sign-in
 
 It seeds the development service with the records in interface_scenario.py. Each M8 and M9 conformance case gets a
-development service of its own too, because each starts from an empty ledger, and so do the M13 stewards' writes,
-which would change what the other suites read. Two more services use the quickstart's
+development service of its own too, because each starts from an empty ledger. So do the M13 stewards' writes and the
+M14 registers' records, because they would change what the other suites read. Two more services use the quickstart's
 roles: one holds the quickstart's sample report, for the stakeholder demonstration, and one the local reference
 workload, for timing the graph. Then the runner runs the Playwright suites in ui/, and checks every API exchange the
 pages made against the OpenAPI contract. Set GLINEAGE_TEST_IMAGE to test an image instead of the installed package.
@@ -34,8 +34,8 @@ from check_m1 import build_auth_file, running_service, test_schema
 from check_m5 import headers_by_role
 from glineage.quickstart import _credentials, demo
 from interface_contract import check_log
-from interface_scenario import (CASE_PRINCIPALS, CASES, PRINCIPALS, SETTINGS, STEWARD_PRINCIPALS, replay, seed, seed_reference,
-                                seed_stewardship)
+from interface_scenario import (CASE_PRINCIPALS, CASES, PRINCIPALS, REGISTER_PRINCIPALS, SETTINGS, STEWARD_PRINCIPALS, replay,
+                                seed, seed_reference, seed_registers, seed_stewardship)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +104,7 @@ def prepared(dsn):
         headers = build_auth_file(directory / "local-auth.json", PRINCIPALS)
         case_headers = build_auth_file(directory / "case-auth.json", CASE_PRINCIPALS)
         steward_headers = build_auth_file(directory / "steward-auth.json", STEWARD_PRINCIPALS)
+        register_headers = build_auth_file(directory / "register-auth.json", REGISTER_PRINCIPALS)
 
         def service(auth, name, settings=None):
             schema = stack.enter_context(test_schema(dsn))
@@ -116,6 +117,8 @@ def prepared(dsn):
         scenario = seed(local, headers)
         stewardship_service = service("steward-auth.json", "stewardship", SETTINGS)
         stewardship = seed_stewardship(stewardship_service, steward_headers)
+        registers_service = service("register-auth.json", "registers", SETTINGS)
+        registers = seed_registers(registers_service, register_headers)
         cases = {}
         for name in CASES:
             cases[name] = service("case-auth.json", name)
@@ -134,6 +137,8 @@ def prepared(dsn):
                "GLINEAGE_UI_SCENARIO": json.dumps(scenario),
                "GLINEAGE_STEWARD_UI": str(stewardship_service.base_url), "GLINEAGE_STEWARD": json.dumps(stewardship),
                "GLINEAGE_STEWARD_AUTH": str(directory / "steward-auth.json"),
+               "GLINEAGE_REGISTERS_UI": str(registers_service.base_url), "GLINEAGE_REGISTERS": json.dumps(registers),
+               "GLINEAGE_REGISTERS_AUTH": str(directory / "register-auth.json"),
                "GLINEAGE_CASES_UI": json.dumps({name: str(client.base_url) for name, client in cases.items()}),
                "GLINEAGE_DEMO_UI": str(quickstart.base_url), "GLINEAGE_DEMO": json.dumps({"sample": sample}),
                "GLINEAGE_REFERENCE_UI": str(reference_service.base_url), "GLINEAGE_REFERENCE": json.dumps(reference),

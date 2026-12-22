@@ -11,6 +11,7 @@
     },
     "REPLACE with the provider steward subject": {"permissions": ["agreement:write", "contract:write", "classification:write", "graph:read"], "partyIds": ["REPLACE with the provider party"]},
     "REPLACE with the report issuer subject": {"permissions": ["report:issue", "graph:read"]},
-    "REPLACE with the reader subject": {"permissions": ["graph:read"]}
+    "REPLACE with the reader subject": {"permissions": ["graph:read"]},
+    "REPLACE with the register reviewer subject": {"permissions": ["graph:read", "register:export"]}
   }
 }

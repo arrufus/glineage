@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from . import cli_backfill, cli_onboarding as onboarding, cli_registry
+from . import cli_backfill, cli_onboarding as onboarding, cli_registers, cli_registry
 
 
 _REGISTRY = "/api/v1/registry/commands"
@@ -244,10 +244,21 @@ def _coverage_file(args):
     return "POST", _COVERAGE, raw
 
 
+# The filters `graph edges` and `graph observations` take, by flag and query parameter.
+_GRAPH_FILTERS = (("--provider", "providerId", "Only edges from this provider"),
+                  ("--consumer", "consumerId", "Only edges to this consumer"),
+                  ("--namespace", "namespace", "With --name, only edges for this dataset"),
+                  ("--name", "name", "With --namespace, only edges for this dataset"),
+                  ("--contract-provider", "contractProviderId",
+                   "With --contract-type and --contract-id, only edges for datasets the contract describes"),
+                  ("--contract-type", "contractType", None), ("--contract-id", "contractId", None))
+
+
 def _graph_request(args):
+    filters = {name: getattr(args, flag[2:].replace("-", "_"), None) for flag, name, _ in _GRAPH_FILTERS}
     params = {
         key: value for key, value in {
-            "environment": args.environment, "minCheckpoint": args.min_checkpoint, "cursor": args.cursor,
+            "environment": args.environment, **filters, "minCheckpoint": args.min_checkpoint, "cursor": args.cursor,
         }.items() if value is not None
     }
     return "GET", args.path + ("?" + urlencode(params) if params else ""), None
@@ -343,6 +354,7 @@ def _parser():
     onboarding.add_parsers(groups, Path)
     cli_backfill.add_parsers(groups)
     cli_registry.add_parsers(groups, Path)
+    cli_registers.add_parsers(groups)
 
     register = contract.add_parser("register", help="Register a contract version from a command file and its document")
     register.add_argument("file", type=Path, help="A register_contract command file without document and mediaType")
@@ -427,6 +439,9 @@ def _parser():
         command.add_argument("--environment")
         command.add_argument("--min-checkpoint", type=int)
         command.add_argument("--cursor")
+        if action in ("edges", "observations"):
+            for flag, _, description in _GRAPH_FILTERS:
+                command.add_argument(flag, help=description)
         name = "projection-diagnostics" if action == "diagnostics" else action
         command.set_defaults(path=f"/api/v1/{name}", prepare=_graph_request)
 
@@ -477,8 +492,13 @@ def _token(args, url):
     return token
 
 
-def _call(base_url, token, method, path, raw, wait, *, local_auth=False):
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+def _file_or_json(response):
+    """An export's bytes, or the JSON document of any other answer, such as a pending one."""
+    return response.read() if response.status == 200 else json.load(response)
+
+
+def _call(base_url, token, method, path, raw, wait, *, local_auth=False, read=json.load):
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json" if read is json.load else "*/*"}
     if raw is not None:
         headers["Content-Type"] = "application/json"
     request = Request(base_url.rstrip("/") + path, data=raw, headers=headers, method=method)
@@ -487,7 +507,7 @@ def _call(base_url, token, method, path, raw, wait, *, local_auth=False):
     while True:
         try:
             with opener.open(request, timeout=15) as response:
-                result = json.load(response)
+                result = read(response)
                 status = response.status
                 retry_after = response.headers.get("Retry-After", "1")
         except HTTPError as error:
@@ -551,7 +571,7 @@ def _attribute_line(check):
 
 
 def _show(result):
-    if _show_list(result):
+    if _show_list(result) or cli_registers.show(result):
         return
     if isinstance(result, dict) and "groups" in result and "split" in result:
         onboarding.show_groups(result)
@@ -665,7 +685,11 @@ def main(argv=None):
             def call(method, path, raw=None):
                 return _call(args.url, token, method, path, raw, args.wait, local_auth=args.auth_file is not None)
             return run(args, call)
-        status, result = _call(args.url, token, method, path, raw, args.wait, local_auth=args.auth_file is not None)
+        exporting = getattr(args, "export", None) is not None
+        status, result = _call(args.url, token, method, path, raw, args.wait, local_auth=args.auth_file is not None,
+                               **({"read": _file_or_json} if exporting else {}))
+        if exporting and status == 200:
+            return cli_registers.save(result, args)
     except (OSError, URLError, ValueError) as error:
         print(f"glineage: {error}", file=sys.stderr)
         return 1

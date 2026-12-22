@@ -225,7 +225,20 @@ paths:
     get:
       operationId: listEdges
       x-permission: graph:read
-      parameters: *graphParameters
+      description: >-
+        Confirmed edges in edge order. Filters combine with the environment and with each other. A cursor continues
+        only the query it was issued for.
+      parameters: &filteredGraphParameters
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { $ref: '#/components/parameters/Environment' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/ProviderFilter' }
+        - { $ref: '#/components/parameters/ConsumerFilter' }
+        - { $ref: '#/components/parameters/NamespaceFilter' }
+        - { $ref: '#/components/parameters/NameFilter' }
+        - { $ref: '#/components/parameters/ContractProviderFilter' }
+        - { $ref: '#/components/parameters/ContractTypeFilter' }
+        - { $ref: '#/components/parameters/ContractIdFilter' }
       responses:
         '200':
           description: Edges with the materialized checkpoint.
@@ -245,7 +258,10 @@ paths:
     get:
       operationId: listObservations
       x-permission: graph:read
-      parameters: *graphParameters
+      description: >-
+        Confirmed and inferred observations in event-time order. Filters combine with the environment and with each
+        other, as for edges.
+      parameters: *filteredGraphParameters
       responses:
         '200':
           description: Observations with the materialized checkpoint.
@@ -583,6 +599,208 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/consumers:
+    get:
+      operationId: readConsumerRegister
+      x-permission: graph:read
+      description: >-
+        The consumer register for one subject: a dataset, with an optional provider; an endpoint, as provider or as
+        consumer; or a contract. Each row is one edge, a provider, a consumer and a dataset, with the agreement that
+        decides it at at, its contract pins, its movement in the period from since to at, the attributes its column
+        evidence shows were read, its classification and its coverage. The rows are the subject's confirmed edges, and
+        the edges an agreement active at at names. Inferred edges come apart, on the first page. Endpoints follow
+        aliases. Rows are in edge order, 100 a page, and count gives them all. A cursor carries its page's at and
+        since.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { in: query, name: namespace, description: 'With name, a dataset subject.', schema: { type: string, maxLength: 2048 } }
+        - { in: query, name: name, schema: { type: string, minLength: 1, maxLength: 2048 } }
+        - in: query
+          name: providerId
+          description: A contract subject's provider, or an optional provider for a dataset subject.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+        - { in: query, name: endpointId, description: 'With role, an endpoint subject.', schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: role, schema: { enum: [provider, consumer] } }
+        - { in: query, name: type, description: 'With providerId and id, a contract subject.', schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: id, schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: at, description: The time to read. Defaults to now., schema: { type: string, format: date-time } }
+        - in: query
+          name: since
+          description: The start of the period measured. Defaults to seven days before at.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The register, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsumerRegister' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/transfers:
+    get:
+      operationId: readTransferRegister
+      x-permission: graph:read
+      description: >-
+        The external transfer register: every confirmed edge whose provider or consumer is a boundary endpoint, across
+        environments. Each row gives the direction and counterparty, the internal endpoint on the other side, the
+        dataset's classification, the authority for the transfer at at, its movement in the period, and the primary
+        finding from the newest issued report that holds the edge. Outbound rows come first, then the most sensitive,
+        then those with no active agreement, then the most recent movement. 100 a page, and count gives them all.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { in: query, name: direction, schema: { enum: [inbound, outbound] } }
+        - { in: query, name: at, description: The time to read. Defaults to now., schema: { type: string, format: date-time } }
+        - in: query
+          name: since
+          description: The start of the period measured. Defaults to seven days before at.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The register, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransferRegister' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/exports/consumers:
+    get:
+      operationId: exportConsumerRegister
+      x-permission: register:export
+      description: >-
+        The consumer register for one subject, whole, as a CSV or JSON file, read at one checkpoint. It takes the
+        register's subjects and period. A register of more than 10,000 rows, inferred edges included, is refused with
+        export_too_large. The JSON file is the register's document, unpaged, stamped with the service version and the
+        time it was made. The CSV file lists the inferred edges after the register's rows, with evidence inferred.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { $ref: '#/components/parameters/ExportFormat' }
+        - { in: query, name: namespace, description: 'With name, a dataset subject.', schema: { type: string, maxLength: 2048 } }
+        - { in: query, name: name, schema: { type: string, minLength: 1, maxLength: 2048 } }
+        - in: query
+          name: providerId
+          description: A contract subject's provider, or an optional provider for a dataset subject.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+        - { in: query, name: endpointId, description: 'With role, an endpoint subject.', schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: role, schema: { enum: [provider, consumer] } }
+        - { in: query, name: type, description: 'With providerId and id, a contract subject.', schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: id, schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: at, description: The time to read. Defaults to now., schema: { type: string, format: date-time } }
+        - in: query
+          name: since
+          description: The start of the period measured. Defaults to seven days before at.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: >-
+            The whole register as a file, named in Content-Disposition for the register, its subject and checkpoint.
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsumerRegisterExport' }
+            text/csv:
+              schema:
+                type: string
+                description: >-
+                  A header row, then one row per register row, each with the checkpoint, at and since. Lists are
+                  joined with a semicolon and a space. Text that begins with =, +, -, @, a tab or a carriage return
+                  is prefixed with an apostrophe, so a spreadsheet doesn't run it.
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/exports/transfers:
+    get:
+      operationId: exportTransferRegister
+      x-permission: register:export
+      description: >-
+        The external transfer register, whole, as a CSV or JSON file, read at one checkpoint. A register of more than
+        10,000 rows is refused with export_too_large. The JSON file is the register's document, unpaged, stamped with
+        the service version and the time it was made.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { $ref: '#/components/parameters/ExportFormat' }
+        - { in: query, name: direction, schema: { enum: [inbound, outbound] } }
+        - { in: query, name: at, description: The time to read. Defaults to now., schema: { type: string, format: date-time } }
+        - in: query
+          name: since
+          description: The start of the period measured. Defaults to seven days before at.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: >-
+            The whole register as a file, named in Content-Disposition for the register, its subject and checkpoint.
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransferRegisterExport' }
+            text/csv:
+              schema:
+                type: string
+                description: >-
+                  A header row, then one row per register row, each with the checkpoint, at and since. Lists are
+                  joined with a semicolon and a space. Text that begins with =, +, -, @, a tab or a carriage return
+                  is prefixed with an apostrophe, so a spreadsheet doesn't run it.
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/impact:
+    get:
+      operationId: readImpact
+      x-permission: graph:read
+      description: >-
+        Who a change to a provider's data would break. The change is some attributes of one dataset, or the difference
+        between two registered versions of a contract: dropped properties and changed physical types break readers,
+        and added properties, newly required ones and changed classifications are listed only. The consumers are the
+        provider's edges for each dataset the old version describes, as the consumer register finds them. A consumer
+        is affected when the period's column evidence shows it read a changed attribute, and unaffected only when
+        every confirmed observation in the period has complete column evidence, none shows a changed attribute and,
+        for a contract change, every name read matches a property of the old version. Otherwise it is unknown, with
+        the reason. Names compare in both directions, so a read of address.city is broken when address is dropped.
+        Consumers list affected first, then unknown, then unaffected, 100 a page. Inferred consumers come apart, on
+        the first page, each unknown.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { in: query, name: providerId, required: true, schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: namespace, description: 'With name and attribute, an attribute change.', schema: { type: string, maxLength: 2048 } }
+        - { in: query, name: name, schema: { type: string, minLength: 1, maxLength: 2048 } }
+        - in: query
+          name: attribute
+          description: A changed attribute. Repeat for up to 50.
+          schema: { type: array, maxItems: 50, items: { type: string, minLength: 1, maxLength: 512 } }
+          style: form
+          explode: true
+        - { in: query, name: type, description: 'With id, fromVersion and toVersion, a contract change.', schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: id, schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: fromVersion, schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: toVersion, schema: { type: string, minLength: 1, maxLength: 512 } }
+        - { in: query, name: at, description: The time to read. Defaults to now., schema: { type: string, format: date-time } }
+        - in: query
+          name: since
+          description: The start of the period whose evidence is read. Defaults to seven days before at.
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The impact of the change, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Impact' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/contracts/adoption:
     get:
       operationId: readContractAdoption
@@ -862,9 +1080,51 @@ components:
       in: query
       name: cursor
       description: >-
-        Continuation after the last item of the previous page in the same environment. Sort keys derive from content,
-        so a cursor remains valid while the projection advances. Each page reports the checkpoint it read.
+        Continuation after the last item of the previous page of the same query, with the same environment and
+        filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page
+        reports the checkpoint it read.
       schema: { type: string, minLength: 1 }
+    ExportFormat:
+      in: query
+      name: format
+      required: true
+      schema: { enum: [csv, json] }
+    ProviderFilter:
+      in: query
+      name: providerId
+      description: Only edges from this provider, after aliases.
+      schema: { type: string, minLength: 1, maxLength: 512 }
+    ConsumerFilter:
+      in: query
+      name: consumerId
+      description: Only edges to this consumer, after aliases.
+      schema: { type: string, minLength: 1, maxLength: 512 }
+    NamespaceFilter:
+      in: query
+      name: namespace
+      description: With name, only edges for this dataset.
+      schema: { type: string, maxLength: 2048 }
+    NameFilter:
+      in: query
+      name: name
+      description: With namespace, only edges for this dataset.
+      schema: { type: string, minLength: 1, maxLength: 2048 }
+    ContractProviderFilter:
+      in: query
+      name: contractProviderId
+      description: >-
+        With contractType and contractId, only the contract provider's edges, after aliases, for a dataset that a
+        registered version of the contract describes: by an identity its adapter derived, or by an activated
+        agreement's mapping to one of its contract datasets.
+      schema: { type: string, minLength: 1, maxLength: 512 }
+    ContractTypeFilter:
+      in: query
+      name: contractType
+      schema: { type: string, minLength: 1, maxLength: 512 }
+    ContractIdFilter:
+      in: query
+      name: contractId
+      schema: { type: string, minLength: 1, maxLength: 512 }
     ReceiptId:
       in: path
       name: receiptId
@@ -2289,6 +2549,497 @@ components:
         checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
         items: { type: array }
         cursor: { type: string }
+    RegisterEndpoint:
+      type: object
+      description: An endpoint's record in the graph, with its party.
+      required: [endpointId, environment, registered]
+      properties:
+        endpointId: { type: string }
+        environment: { type: [string, 'null'] }
+        registered: { type: boolean }
+        endpointType: { type: string }
+        partyId: { type: string }
+        transit: { type: boolean }
+        direction: { enum: [inbound, outbound] }
+        counterparty:
+          type: object
+          required: [name, type]
+          properties:
+            name: { type: string }
+            type: { type: string }
+    RegisterAgreement:
+      type: object
+      description: >-
+        The revision that decides an edge at a time: the one active then, else the one that lapsed last, else the
+        next scheduled. A proposal that awaits activation decides nothing.
+      required: [agreementId, revisionId, status, purpose, validFrom, proposalReceiptId]
+      properties:
+        agreementId: { type: string }
+        revisionId: { type: string }
+        status: { enum: [proposed, scheduled, active, suspended, terminated, expired, superseded] }
+        purpose: { type: string }
+        validFrom: { type: string, format: date-time }
+        validTo: { type: string, format: date-time }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveTo: { type: string, format: date-time }
+        proposalReceiptId: { type: string, format: uuid }
+        activationReceiptId: { type: string, format: uuid }
+        permittedAttributes:
+          type: array
+          items: { type: string }
+        origin: { $ref: '#/components/schemas/AgreementOrigin' }
+    RegisterContractPin:
+      type: object
+      description: >-
+        A contract reference on the deciding revision. A literal pin is current, superseded by at, or names a version
+        nobody registered. A range lists the registered versions it covers. A reference to a contract with no
+        registered version, such as a data sharing agreement, is cited by reference.
+      required: [type, id, status, registeredVersions]
+      properties:
+        type: { type: string }
+        id: { type: string }
+        version: { type: string }
+        versionRange:
+          type: object
+          required: [min, max]
+          properties:
+            min: { type: string }
+            max: { type: string }
+        location: { type: string }
+        digest: { type: string }
+        status: { enum: [current, superseded, unregistered, range, by_reference] }
+        registeredVersions:
+          description: The registered versions the pin covers, newest first.
+          type: array
+          items: { type: string }
+        supersession:
+          type: object
+          required: [effectiveAt, receiptId]
+          properties:
+            effectiveAt: { type: string, format: date-time }
+            receiptId: { type: string, format: uuid }
+        supersededVersions:
+          type: array
+          items: { type: string }
+    RegisterMovement:
+      type: object
+      description: >-
+        Confirmed movement. The first and last observation come from all retained history before at, and the rest
+        from the period. Cadence is the median gap between distinct delivery times and volume the range of delivery
+        measurements, as drafts measure them, shown with the counts they rest on however few.
+      required: [observations, cadence, volume]
+      properties:
+        firstEventTime: { type: string, format: date-time }
+        lastEventTime: { type: string, format: date-time }
+        observations: { type: integer, minimum: 0 }
+        cadence:
+          type: object
+          required: [deliveries, gaps]
+          properties:
+            deliveries: { type: integer, minimum: 0 }
+            gaps: { type: integer, minimum: 0 }
+            medianSeconds: { type: number, minimum: 0 }
+        volume:
+          type: object
+          required: [measurements, otherBases]
+          properties:
+            measurements: { type: integer, minimum: 0 }
+            otherBases: { type: integer, minimum: 0 }
+            unit: { enum: [rows, bytes] }
+            min: { type: integer, minimum: 0 }
+            max: { type: integer, minimum: 0 }
+    AttributesRead:
+      type: object
+      description: >-
+        The attributes the period's column evidence shows were read, each with its last read and its bases, and how
+        many of the period's observations had complete evidence, evidence that may not show every attribute, or none.
+      required: [read, observations]
+      properties:
+        read:
+          type: array
+          items:
+            type: object
+            required: [name, lastRead, bases]
+            properties:
+              name: { type: string }
+              lastRead: { type: string, format: date-time }
+              bases:
+                type: array
+                items: { enum: [columnLineage, inputSchema] }
+        observations:
+          type: object
+          required: [total, complete, lineageIncomplete, lineageOmitsDataset, noColumnEvidence]
+          properties:
+            total: { type: integer, minimum: 0 }
+            complete: { type: integer, minimum: 0 }
+            lineageIncomplete: { type: integer, minimum: 0 }
+            lineageOmitsDataset: { type: integer, minimum: 0 }
+            noColumnEvidence: { type: integer, minimum: 0 }
+    RegisterRow:
+      type: object
+      required: [edge, provider, consumer, agreement, contractPins, movement, attributes, classification, coverage,
+                 evidence]
+      properties:
+        edge: { $ref: '#/components/schemas/Edge' }
+        provider:
+          oneOf:
+            - { $ref: '#/components/schemas/RegisterEndpoint' }
+            - { type: 'null' }
+        consumer:
+          oneOf:
+            - { $ref: '#/components/schemas/RegisterEndpoint' }
+            - { type: 'null' }
+        agreement:
+          oneOf:
+            - { $ref: '#/components/schemas/RegisterAgreement' }
+            - { type: 'null' }
+        pendingProposals:
+          description: Proposals that await activation, listed when no revision is active at at.
+          type: array
+          items: { $ref: '#/components/schemas/PendingProposal' }
+        contractPins:
+          type: array
+          items: { $ref: '#/components/schemas/RegisterContractPin' }
+        movement: { $ref: '#/components/schemas/RegisterMovement' }
+        attributes: { $ref: '#/components/schemas/AttributesRead' }
+        classification: { $ref: '#/components/schemas/Classification' }
+        coverage: { $ref: '#/components/schemas/EdgeCoverage' }
+        transitEndpointIds:
+          description: The transit endpoints the edge's paths passed through.
+          type: array
+          items: { type: string }
+        evidence:
+          description: Confirmed when the edge moved before at, and declared when only an active agreement names it.
+          enum: [confirmed, declared]
+    InferredEdge:
+      type: object
+      description: An edge that inferred observations alone show, listed apart because a hand-off only could have reached it.
+      required: [edge, observations, lastEventTime, reasons, classification]
+      properties:
+        edge: { $ref: '#/components/schemas/Edge' }
+        observations: { type: integer, minimum: 0, description: Inferred observations in the period. }
+        lastEventTime: { type: string, format: date-time }
+        reasons:
+          type: array
+          items: { type: string }
+        classification: { $ref: '#/components/schemas/Classification' }
+        transitEndpointIds:
+          type: array
+          items: { type: string }
+    ContractChange:
+      type: object
+      description: The change to one contract dataset from fromVersion to toVersion, and the datasets it describes.
+      required: [contractDataset, datasets, breaking, listed]
+      properties:
+        contractDataset: { type: string }
+        datasets:
+          type: array
+          items: { $ref: '#/components/schemas/Dataset' }
+        addedInToVersion: { const: true }
+        droppedInToVersion: { const: true }
+        breaking:
+          type: object
+          properties:
+            dropped:
+              description: The outermost of each dropped structure.
+              type: array
+              items: { $ref: '#/components/schemas/AttributePath' }
+            retyped:
+              type: array
+              items:
+                type: object
+                required: [path, from, to]
+                properties:
+                  path: { $ref: '#/components/schemas/AttributePath' }
+                  from: { type: string }
+                  to: { type: string }
+        listed:
+          type: object
+          properties:
+            added:
+              type: array
+              items: { $ref: '#/components/schemas/AttributePath' }
+            newlyRequired:
+              type: array
+              items: { $ref: '#/components/schemas/AttributePath' }
+            classificationChanged:
+              type: array
+              items:
+                type: object
+                required: [path, from, to]
+                properties:
+                  path: { $ref: '#/components/schemas/AttributePath' }
+                  from: { type: [string, 'null'] }
+                  to: { type: [string, 'null'] }
+            typeUnchecked:
+              description: Properties only one version gives a physical type, which can't be compared.
+              type: array
+              items: { $ref: '#/components/schemas/AttributePath' }
+    AttributePermission:
+      description: >-
+        Whether the active agreement permits reading the attribute: it lists it or a structure above it, it lists
+        other attributes, it lists none and so restricts none, or no agreement is active.
+      enum: [permitted, not_permitted, unrestricted, no_agreement]
+    ImpactedConsumer:
+      type: object
+      required: [edge, evidence, status, readNames, agreement, observations]
+      properties:
+        edge: { $ref: '#/components/schemas/Edge' }
+        evidence: { enum: [confirmed, declared] }
+        status: { enum: [affected, unknown, unaffected] }
+        reasonCode:
+          description: Why the consumer is unknown.
+          enum: [no_observations, no_column_evidence, lineage_omits_dataset, lineage_incomplete, unmatched_names]
+        unmatchedNames:
+          description: Names read that match no property of fromVersion.
+          type: array
+          items: { type: string }
+        readNames:
+          description: Every attribute name the period's column evidence shows the consumer read.
+          type: array
+          items: { type: string }
+        affectedAttributes:
+          type: array
+          items:
+            type: object
+            required: [attribute, reads, lastRead, permission]
+            properties:
+              attribute: { type: string }
+              reads:
+                type: array
+                items: { type: string }
+              lastRead: { type: string, format: date-time }
+              permission: { $ref: '#/components/schemas/AttributePermission' }
+        permissions:
+          description: For an unknown consumer, whether its agreement permits reading each changed attribute.
+          type: array
+          items:
+            type: object
+            required: [attribute, permission]
+            properties:
+              attribute: { type: string }
+              permission: { $ref: '#/components/schemas/AttributePermission' }
+        agreement:
+          oneOf:
+            - { $ref: '#/components/schemas/RegisterAgreement' }
+            - { type: 'null' }
+        pin:
+          description: For a contract change, whether the active agreement's pins to the contract admit toVersion.
+          type: object
+          required: [admits, pins]
+          properties:
+            admits: { enum: [pinned, in_range, not_admitted, no_pin] }
+            pins:
+              type: array
+              items:
+                type: object
+                required: [admits]
+                properties:
+                  version: { type: string }
+                  versionRange:
+                    type: object
+                    required: [min, max]
+                    properties:
+                      min: { type: string }
+                      max: { type: string }
+                  admits: { enum: [pinned, in_range, not_admitted] }
+        observations: { $ref: '#/components/schemas/AttributesRead/properties/observations' }
+        transitEndpointIds:
+          type: array
+          items: { type: string }
+    Impact:
+      type: object
+      required: [checkpoint, at, since, change, counts, count, consumers]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        at: { type: string, format: date-time }
+        since: { type: string, format: date-time }
+        change:
+          type: object
+          required: [kind, providerId]
+          properties:
+            kind: { enum: [attributes, contract] }
+            providerId: { type: string }
+            dataset: { $ref: '#/components/schemas/Dataset' }
+            attributes:
+              type: array
+              items: { type: string }
+            type: { type: string }
+            id: { type: string }
+            fromVersion: { type: string }
+            toVersion: { type: string }
+            datasets:
+              type: array
+              items: { $ref: '#/components/schemas/ContractChange' }
+        counts:
+          type: object
+          required: [affected, unaffected, unknown, inferred]
+          properties:
+            affected: { type: integer, minimum: 0 }
+            unaffected: { type: integer, minimum: 0 }
+            unknown: { type: integer, minimum: 0 }
+            inferred: { type: integer, minimum: 0 }
+        count: { type: integer, minimum: 0 }
+        consumers:
+          type: array
+          items: { $ref: '#/components/schemas/ImpactedConsumer' }
+        cursor: { type: string }
+        inferred:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/InferredEdge' }
+              - type: object
+                required: [status, reasonCode]
+                properties:
+                  status: { const: unknown }
+                  reasonCode: { const: inferred }
+    Transfer:
+      type: object
+      required: [direction, counterparty, boundary, internal, edge, classification, authority, movement, finding]
+      properties:
+        direction: { enum: [inbound, outbound] }
+        counterparty:
+          type: object
+          required: [name, type]
+          properties:
+            name: { type: string }
+            type: { type: string }
+        boundary: { $ref: '#/components/schemas/RegisterEndpoint' }
+        internal:
+          oneOf:
+            - { $ref: '#/components/schemas/RegisterEndpoint' }
+            - { type: 'null' }
+        edge: { $ref: '#/components/schemas/Edge' }
+        classification: { $ref: '#/components/schemas/Classification' }
+        authority:
+          type: object
+          required: [agreement, contractReferences]
+          properties:
+            agreement:
+              oneOf:
+                - { $ref: '#/components/schemas/RegisterAgreement' }
+                - { type: 'null' }
+            contractReferences:
+              description: >-
+                Each contract the deciding revision cites: a registered contract with its versions, or a document
+                cited by reference, such as a data sharing agreement, with its location and digest.
+              type: array
+              items: { $ref: '#/components/schemas/RegisterContractPin' }
+            pendingProposals:
+              type: array
+              items: { $ref: '#/components/schemas/PendingProposal' }
+        movement: { $ref: '#/components/schemas/RegisterMovement' }
+        finding:
+          type: object
+          required: [report]
+          properties:
+            report:
+              description: The newest issued report that holds the edge, or null when none does.
+              oneOf:
+                - type: object
+                  required: [reportId, reportEnd, issuedAt]
+                  properties:
+                    reportId: { type: string, format: uuid }
+                    reportEnd: { type: string, format: date-time }
+                    issuedAt: { type: string, format: date-time }
+                - { type: 'null' }
+            primary:
+              oneOf:
+                - { $ref: '#/components/schemas/FindingCode' }
+                - { type: 'null' }
+            findings:
+              type: array
+              items: { $ref: '#/components/schemas/FindingCode' }
+        transitEndpointIds:
+          type: array
+          items: { type: string }
+    TransferRegister:
+      type: object
+      required: [checkpoint, at, since, count, items]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        at: { type: string, format: date-time }
+        since: { type: string, format: date-time }
+        direction: { enum: [inbound, outbound] }
+        count: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Transfer' }
+        cursor: { type: string }
+    ExportStamp:
+      type: object
+      required: [register, serviceVersion, exportedAt]
+      properties:
+        register: { enum: [consumers, transfers] }
+        serviceVersion: { type: string }
+        exportedAt: { type: string, format: date-time }
+    ConsumerRegisterExport:
+      allOf:
+        - { $ref: '#/components/schemas/ConsumerRegister' }
+        - { $ref: '#/components/schemas/ExportStamp' }
+        - { not: { required: [cursor] } }
+    TransferRegisterExport:
+      allOf:
+        - { $ref: '#/components/schemas/TransferRegister' }
+        - { $ref: '#/components/schemas/ExportStamp' }
+        - { not: { required: [cursor] } }
+    ConsumerRegister:
+      type: object
+      required: [checkpoint, at, since, subject, count, items]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        at: { type: string, format: date-time }
+        since: { type: string, format: date-time }
+        subject:
+          type: object
+          required: [kind]
+          properties:
+            kind: { enum: [dataset, endpoint, contract] }
+            dataset: { $ref: '#/components/schemas/Dataset' }
+            providerId: { type: string }
+            providers:
+              description: Each provider of the dataset, with the dataset's classification from that provider.
+              type: array
+              items:
+                type: object
+                required: [providerId, classification]
+                properties:
+                  providerId: { type: string }
+                  classification: { $ref: '#/components/schemas/Classification' }
+            endpointId: { type: string }
+            role: { enum: [provider, consumer] }
+            endpoint: { $ref: '#/components/schemas/RegisterEndpoint' }
+            type: { type: string }
+            id: { type: string }
+            registeredVersions:
+              type: array
+              items: { type: string }
+            datasets:
+              description: Each dataset a registered version of the contract describes.
+              type: array
+              items:
+                type: object
+                required: [dataset, contractDatasets]
+                properties:
+                  dataset: { $ref: '#/components/schemas/Dataset' }
+                  contractDatasets:
+                    type: array
+                    items:
+                      type: object
+                      required: [version, contractDataset, join]
+                      properties:
+                        version: { type: string }
+                        contractDataset: { type: string }
+                        join: { enum: [derived, mapping] }
+        count: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RegisterRow' }
+        cursor: { type: string }
+        inferred:
+          type: array
+          items: { $ref: '#/components/schemas/InferredEdge' }
     Evidence:
       type: object
       required: [receipt, sourceId, normalized]

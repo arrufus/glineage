@@ -12,12 +12,18 @@ it times M13's checks of registry commands N times each: proposals for the busie
 namespace, a revision with its activation or amendment, a classification override, a supersession and, with --discovery,
 an endpoint group and a scope. It also times what awaits the ledger's party. With --browser, it also starts the service
 on the ledger and times the report page, an edge's detail and the report's graph in a browser. The interface must be
-built into the package, as for check_m10.
+built into the package, as for check_m10. With --index-costs, after the rebuild it drops the three indexes M14 adds,
+rebuilds again without them, and times creating them as migration 0014 does, on the same ledger. With --registers N, it
+registers two versions of a contract for the busiest dataset, which its agreement maps, adds boundary flows in the last
+hour, and times M14's reads N times each: the consumer register for the busiest dataset and for its provider and
+consumer, impact between the two versions and of an attribute change, the transfer register, and exports of the
+dataset's register, the provider's and the consumer's, which are the largest, and the transfer register. With
+--browser too, it times the dataset page, an endpoint's page, the impact view and the transfer register.
 
 measure_m5 checks the profile's ingest, report and catch-up budgets. This tool checks the page-load and rebuild budgets,
-pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, and holds checks to reportP95Milliseconds, for those
-the profile sets. It exits 1 when one is missed. Only a ledger as long as the profile's period can show that a rebuild
-meets its budget.
+pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, and holds checks and M14's reads to
+reportP95Milliseconds, for those the profile sets. It exits 1 when one is missed. Only a ledger as long as the
+profile's period can show that a rebuild meets its budget.
 
 An hour carries a share of the profile's peak hour, a tenth by default. At that share, 672 hours, 28 days, give about
 350,000 ledger entries.
@@ -36,12 +42,14 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
 from check_m1 import CONFORMANCE, running_service, test_schema
 from check_m5 import headers_by_role
+from glineage import db
 from glineage.api import create_app
 from glineage.auth import AuthConfig, Authenticator
 from glineage.projection import project_batch, rebuild_projection
@@ -188,6 +196,27 @@ def timed_rebuild(store, profile_path=None):
         profiler.disable()
         profiler.dump_stats(profile_path)
     return {**result, "seconds": round(time.perf_counter() - began, 2)}
+
+
+REGISTER_INDEXES = ("graph_observation_provider_edge", "graph_observation_consumer_edge",
+                    "graph_observation_dataset_edge")
+
+
+def index_costs(store):
+    """What M14's indexes cost: a rebuild without them, on the same ledger, then creating them as migration 0014
+    does on the observations the rebuild published."""
+    with store.connect() as connection:
+        connection.execute("DROP INDEX " + ", ".join(REGISTER_INDEXES))
+    without = timed_rebuild(store)
+    script = db._MIGRATIONS.joinpath("0014_register_indexes.sql").read_text(encoding="utf-8")
+    with store.connect() as connection:
+        observations = connection.execute("SELECT count(*) AS n FROM graph_observation").fetchone()["n"]
+        began = time.perf_counter()
+        connection.execute(script, prepare=False)
+        connection.commit()
+        migration = time.perf_counter() - began
+    return {"rebuildWithoutSeconds": without["seconds"], "migrationSeconds": round(migration, 2),
+            "observations": observations}
 
 
 def _timed(action, samples):
@@ -344,14 +373,136 @@ def time_awaiting(client, headers, samples):
             **{key: len(body[key]) for key in ("toActivate", "awaitingProvider", "lapsing")}}
 
 
-def time_pages(dsn, credentials, opened, samples):
+CONTRACT = ("ODCS", "crm-customer")
+EMAIL = ("      - name: email\n        logicalType: string\n        physicalType: text\n        required: true\n"
+         "        classification: restricted\n")
+GATEWAY, LANDING = "boundary://timing-gateway", "boundary://timing-landing"
+EXPORT_JOB = {"namespace": "glineage-quickstart", "name": "export-timing"}
+
+
+def register_flows(client, headers, store, clock, environment, start):
+    """Register two versions of the CRM contract for the busiest dataset, the second without email, and map it by an
+    amendment of the dataset's agreement. Add an outbound gateway that reads the dataset, and an inbound landing zone
+    whose feed the busiest consumer reads, both in the last hour. Returns the subjects the reads time."""
+    def post(path, role, body):
+        response = client.post(path, headers=headers[role], json=body)
+        if response.status_code >= 300:
+            raise RuntimeError(f"{path} returned {response.status_code}: {response.text[:300]}")
+        return response.json()
+
+    def registry(kind, data, role="operator"):
+        return post("/api/v1/registry/commands", role, {"version": 1, "kind": kind, "data": data,
+                                                         "commandId": f"registers:{kind}:{uuid4().hex[:12]}"})
+
+    provider = f"store://{environment}"
+    with store.connect() as connection:
+        busiest = connection.execute(
+            """SELECT provider_id, consumer_id, dataset_namespace, dataset_name, count(*) AS n FROM graph_observation
+                WHERE strength = 'confirmed' AND provider_id = %s GROUP BY 1, 2, 3, 4 ORDER BY n DESC, 1, 2, 3, 4 LIMIT 1""",
+            (provider,)).fetchone()
+        source = connection.execute("SELECT data FROM registry_source WHERE source_id = %s", (SOURCE,)).fetchone()["data"]
+        job = connection.execute(
+            "SELECT namespace, name FROM registry_mapping WHERE entity_kind = 'job' AND endpoint_id = %s ORDER BY name LIMIT 1",
+            (busiest["consumer_id"],)).fetchone()
+    dataset = {"namespace": busiest["dataset_namespace"], "name": busiest["dataset_name"]}
+    end = clock.at
+    case = json.loads((CONFORMANCE / "contract-adoption.case.json").read_text(encoding="utf-8"))
+    document = next(step["payload"]["data"] for step in case["steps"]
+                    if step["op"] == "registry" and step["payload"]["kind"] == "register_contract")
+    later = document["document"].replace("version: 2.1.0", "version: 2.2.0").replace(EMAIL, "")
+    for version, text in (("2.1.0", document["document"]), ("2.2.0", later)):
+        registry("register_contract", {**document, "providerId": provider, "version": version, "document": text}, "steward")
+    reference = {"type": CONTRACT[0], "id": CONTRACT[1], "version": "2.1.0",
+                 "datasets": [{"contractDataset": "customers", **dataset}]}
+    registry("propose_agreement", {"agreementId": environment, "revisionId": "registers", "purpose": "Reference workload",
+                                   "providerId": provider, "consumerId": busiest["consumer_id"],
+                                   "selectors": [{"namespace": dataset["namespace"], "name": "crm.*"}],
+                                   "validFrom": start.isoformat(), "cadenceSeconds": 3600, "cadenceTolerance": 0,
+                                   "contractRefs": [reference]}, "steward")
+    registry("amend_agreement", {"agreementId": environment, "revisionId": "registers", "effectiveAt": end.isoformat(),
+                                 "expectedPredecessorRevisionId": "v1"}, "steward")
+    for endpoint, direction, counterparty in ((GATEWAY, "outbound", {"name": "Timing Bank", "type": "bank"}),
+                                              (LANDING, "inbound", {"name": "Timing Vendor", "type": "vendor"})):
+        registry("register_endpoint", {"endpointId": endpoint, "endpointType": "boundary", "environment": environment,
+                                       "partyId": "quickstart-crm", "direction": direction, "counterparty": counterparty})
+    feed = {"namespace": f"vendor://{environment}", "name": "feed"}
+    registry("register_mapping", {"entityKind": "job", **EXPORT_JOB, "endpointId": GATEWAY})
+    registry("register_mapping", {"entityKind": "dataset", "namespace": feed["namespace"], "name": "*", "endpointId": LANDING})
+    registry("register_source", {**source, "jobScopes": [*source["jobScopes"], EXPORT_JOB]})
+    for index in range(6):
+        for reader, read in ((EXPORT_JOB, dataset), ({"namespace": job["namespace"], "name": job["name"]}, feed)):
+            at = end - timedelta(minutes=55) + timedelta(minutes=10 * index, seconds=1 if reader is EXPORT_JOB else 2)
+            clock.at = at + timedelta(seconds=1)
+            post(LINEAGE, "producer", run_event(EMITTER, event_type="COMPLETE", event_time=at.isoformat(),
+                                                run_id=uuid4(), job=reader, inputs=[read]))
+    # The registers read a minute after the amendment, so it decides the busiest edge.
+    clock.at = end + timedelta(minutes=1)
+    return {"provider": provider, "consumer": busiest["consumer_id"], "dataset": dataset,
+            "observations": busiest["n"]}
+
+
+def time_registers(client, headers, subjects, samples):
+    """Time each of M14's reads and exports `samples` times."""
+    provider, dataset = subjects["provider"], subjects["dataset"]
+    contract = {"providerId": provider, "type": CONTRACT[0], "id": CONTRACT[1], "fromVersion": "2.1.0",
+                "toVersion": "2.2.0"}
+    reads = {
+        "datasetRegister": ("reader", "/api/v1/consumers", dataset, "items"),
+        "providerRegister": ("reader", "/api/v1/consumers", {"endpointId": provider, "role": "provider"}, "items"),
+        "consumerRegister": ("reader", "/api/v1/consumers", {"endpointId": subjects["consumer"], "role": "consumer"},
+                             "items"),
+        "contractImpact": ("reader", "/api/v1/impact", contract, "consumers"),
+        "attributeImpact": ("reader", "/api/v1/impact", {"providerId": provider, **dataset, "attribute": "email"},
+                            "consumers"),
+        "transferRegister": ("reader", "/api/v1/transfers", {}, "items"),
+        "datasetExport": ("reviewer", "/api/v1/exports/consumers", {**dataset, "format": "csv"}, None),
+        # The busiest endpoint's registers are the largest exports.
+        "providerExport": ("reviewer", "/api/v1/exports/consumers",
+                           {"endpointId": provider, "role": "provider", "format": "csv"}, None),
+        "consumerExport": ("reviewer", "/api/v1/exports/consumers",
+                           {"endpointId": subjects["consumer"], "role": "consumer", "format": "json"}, "items"),
+        "transferExport": ("reviewer", "/api/v1/exports/transfers", {"format": "json"}, "items"),
+    }
+    timings = {}
+    for name, (role, path, params, items) in reads.items():
+        read, times = _timed(lambda: client.get(path, params=params, headers=headers[role]), samples)
+        body = None if items is None else read.json()
+        timings[name] = {"samples": len(times), "p50Milliseconds": round(percentile(times, 0.5)),
+                         "p95Milliseconds": round(percentile(times, 0.95)), "maxMilliseconds": round(max(times)),
+                         "rows": len(read.text.splitlines()) - 1 if body is None else len(body[items]),
+                         "documentBytes": len(read.content)}
+        if body is not None and "count" in body:
+            timings[name]["count"] = body["count"]
+    return timings
+
+
+def register_pages(subjects):
+    """The register pages the browser times, and the marks each sets when it has shown its documents."""
+    dataset, environment = subjects["dataset"], subjects["provider"].removeprefix("store://")
+    contract = {"providerId": subjects["provider"], "type": CONTRACT[0], "id": CONTRACT[1], "fromVersion": "2.1.0",
+                "toVersion": "2.2.0"}
+    return [
+        {"environment": environment, "page": "dataset page", "marks": ["glineage:dataset-shown"],
+         "path": f"/datasets?{urlencode(dataset)}"},
+        {"environment": environment, "page": "endpoint page",
+         "marks": ["glineage:provides-shown", "glineage:consumes-shown"],
+         "path": f"/endpoints?{urlencode({'endpointId': subjects['consumer']})}"},
+        {"environment": environment, "page": "impact view", "marks": ["glineage:impact-shown"],
+         "path": f"/impact?{urlencode(contract)}"},
+        {"environment": environment, "page": "transfer register", "marks": ["glineage:transfers-shown"],
+         "path": "/transfers"},
+    ]
+
+
+def time_pages(dsn, credentials, opened, samples, pages=()):
     """Start the service on the ledger and time its pages in a browser, with ui/e2e/scale.spec.ts."""
     with TemporaryDirectory(prefix="glineage-scale-") as temp:
         auth, output = Path(temp) / "auth.json", Path(temp) / "pages.json"
         auth.write_text(json.dumps(credentials))
         with running_service(dsn, auth, Path(temp) / "service.log") as (client, _):
             env = {**os.environ, "GLINEAGE_SCALE_UI": str(client.base_url).rstrip("/"),
-                   "GLINEAGE_SCALE": json.dumps({"reports": opened, "samples": samples, "output": str(output)})}
+                   "GLINEAGE_SCALE": json.dumps({"reports": opened, "pages": list(pages), "samples": samples,
+                                                 "output": str(output)})}
             # Playwright's report goes to stderr, so stdout carries only this tool's JSON.
             code = subprocess.run([shutil.which("npx"), "playwright", "test", "scale.spec.ts"], cwd=ROOT / "ui", env=env,
                                   stdout=sys.stderr).returncode
@@ -381,6 +532,12 @@ def budget_checks(profile, result):
         checks.append({"budget": "reportP95Milliseconds", "limit": budgets["reportP95Milliseconds"],
                        "measured": worst["p95Milliseconds"], "where": f"the {name} check",
                        "passed": worst["p95Milliseconds"] <= budgets["reportP95Milliseconds"]})
+    if "reportP95Milliseconds" in budgets and result.get("registers"):
+        # A register or an impact analysis is read before a decision too.
+        name, worst = max(result["registers"]["reads"].items(), key=lambda item: item[1]["p95Milliseconds"])
+        checks.append({"budget": "reportP95Milliseconds", "limit": budgets["reportP95Milliseconds"],
+                       "measured": worst["p95Milliseconds"], "where": f"the {name} read",
+                       "passed": worst["p95Milliseconds"] <= budgets["reportP95Milliseconds"]})
     if "rebuildSeconds" in budgets:
         seconds, period = result["rebuild"]["seconds"], profile.get("periodDays")
         full = period is not None and result["hours"] >= period * 24
@@ -404,6 +561,10 @@ def main():
     parser.add_argument("--discovery", type=int, default=0,
                         help="Add this many runs over unmapped datasets in the last hour, and time the discovery reads")
     parser.add_argument("--checks", type=int, default=0, help="Time this many checks of each kind of registry write")
+    parser.add_argument("--index-costs", action="store_true",
+                        help="Time a rebuild without M14's indexes, and creating them as migration 0014 does")
+    parser.add_argument("--registers", type=int, default=0,
+                        help="Add a contract change and boundary flows, and time M14's reads this many times each")
     args = parser.parse_args()
     if not os.environ.get("GLINEAGE_TEST_DSN"):
         parser.error("Set GLINEAGE_TEST_DSN to a disposable PostgreSQL database")
@@ -439,6 +600,11 @@ def main():
         print(f"Rebuild took {result['rebuild']['seconds']} s", file=sys.stderr)
         if args.top:
             pstats.Stats(profile_path, stream=sys.stderr).sort_stats("cumulative").print_stats(args.top)
+        if args.index_costs:
+            result["indexCosts"] = index_costs(store)
+            costs = result["indexCosts"]
+            print(f"Without M14's indexes the rebuild took {costs['rebuildWithoutSeconds']} s. Creating them on "
+                  f"{costs['observations']:,} observations took {costs['migrationSeconds']} s", file=sys.stderr)
         if args.reads or args.browser:
             environments = [generated["environment"], generated["transitEnvironment"]]
             with TestClient(create_app(dsn, auth, run_projector=False, clock=clock)) as client:
@@ -462,6 +628,17 @@ def main():
             for name, item in result["checks"].items():
                 print(f"check {name}: p95 {item['p95Milliseconds']} ms, {item['edges']} edges", file=sys.stderr)
             print(f"awaiting: p95 {result['awaiting']['p95Milliseconds']} ms", file=sys.stderr)
+        if args.registers:
+            with TestClient(create_app(dsn, auth, run_projector=False, clock=clock)) as client:
+                subjects = register_flows(client, headers, store, clock, generated["environment"], start)
+                projected = catch_up(store)
+                result["registers"] = {**subjects, "projectedEntries": projected["entries"],
+                                       "reads": time_registers(client, headers, subjects, args.registers)}
+            for name, item in result["registers"]["reads"].items():
+                print(f"{name}: p95 {item['p95Milliseconds']} ms, {item['rows']} rows", file=sys.stderr)
+            if args.browser:
+                result["pages"] = [*result.get("pages", []),
+                                   *time_pages(dsn, credentials, [], args.browser, register_pages(subjects))]
     result["budgets"] = budget_checks(profile, result)
     for check in result["budgets"]:
         shown = "not measured" if check["measured"] is None else f"{check['measured']} at {check['where']}"

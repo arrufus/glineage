@@ -40,6 +40,13 @@ def test_an_hour_of_the_pilot_profile_catches_up_rebuilds_and_reads(empty_schema
     caught = tool.catch_up(store, every=50)
     assert caught["entries"] == tool.ledger_size(store)["n"] and caught["stretches"]
     assert tool.timed_rebuild(store)["matchesActive"]
+    # M14: a rebuild without the register indexes, then the migration that creates them, on the same observations.
+    costs = tool.index_costs(store)
+    assert costs["observations"] > 0 and costs["rebuildWithoutSeconds"] >= 0 and costs["migrationSeconds"] >= 0
+    with store.connect() as connection:
+        names = {row["indexname"] for row in connection.execute(
+            "SELECT indexname FROM pg_indexes WHERE tablename = 'graph_observation'")}
+    assert set(tool.REGISTER_INDEXES) <= names
 
     environments = [generated["environment"], generated["transitEnvironment"]]
     with TestClient(create_app(empty_schema, auth, run_projector=False, clock=clock)) as client:

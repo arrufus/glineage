@@ -1,0 +1,515 @@
+{
+  "version": 1,
+  "id": "boundary-transfers",
+  "schemaVersions": {
+    "openLineage": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
+    "glineageFacets": "https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json"
+  },
+  "settings": {
+    "ruleVersion": "phase2-draft-2",
+    "defaultEnvironment": "production",
+    "heartbeatSeconds": 86400,
+    "defaultLookbackSeconds": 604800,
+    "cadenceTolerance": 0.2,
+    "lowCoverageThreshold": 0.8
+  },
+  "steps": [
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-1",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "store://crm",
+          "endpointType": "data_store",
+          "environment": "production",
+          "partyId": "crm-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 1,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-2",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "app://billing",
+          "endpointType": "application",
+          "environment": "production",
+          "partyId": "billing-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 2,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-3",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "boundary://acme-sftp",
+          "endpointType": "boundary",
+          "environment": "production",
+          "partyId": "platform-team",
+          "direction": "outbound",
+          "counterparty": {
+            "name": "Acme Bank",
+            "type": "bank"
+          }
+        }
+      },
+      "expect": {
+        "checkpoint": 3,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-4",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "boundary://partner-api",
+          "endpointType": "boundary",
+          "environment": "production",
+          "partyId": "platform-team",
+          "direction": "outbound",
+          "counterparty": {
+            "name": "Partner Co",
+            "type": "processor"
+          }
+        }
+      },
+      "expect": {
+        "checkpoint": 4,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-5",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "boundary://vendor-landing",
+          "endpointType": "boundary",
+          "environment": "production",
+          "partyId": "platform-team",
+          "direction": "inbound",
+          "counterparty": {
+            "name": "Vendor Ltd",
+            "type": "vendor"
+          }
+        }
+      },
+      "expect": {
+        "checkpoint": 5,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-6",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "dataset",
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.*",
+          "endpointId": "store://crm"
+        }
+      },
+      "expect": {
+        "checkpoint": 6,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-7",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "dataset",
+          "namespace": "sftp://vendor.example",
+          "name": "vendor.*",
+          "endpointId": "boundary://vendor-landing"
+        }
+      },
+      "expect": {
+        "checkpoint": 7,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-8",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "transfer-airflow",
+          "name": "export.acme",
+          "endpointId": "boundary://acme-sftp"
+        }
+      },
+      "expect": {
+        "checkpoint": 8,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-9",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "transfer-airflow",
+          "name": "export.partner",
+          "endpointId": "boundary://partner-api"
+        }
+      },
+      "expect": {
+        "checkpoint": 9,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-10",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "billing-airflow",
+          "name": "billing.load_feed",
+          "endpointId": "app://billing"
+        }
+      },
+      "expect": {
+        "checkpoint": 10,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-11",
+        "kind": "register_source",
+        "data": {
+          "sourceId": "airflow-fixture",
+          "environment": "production",
+          "jobScopes": [
+            {
+              "namespace": "transfer-airflow",
+              "name": "*"
+            },
+            {
+              "namespace": "billing-airflow",
+              "name": "*"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "checkpoint": 11,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:05:00Z",
+      "actor": "classifier",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-12",
+        "kind": "set_classification_scale",
+        "data": {
+          "labels": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "reason": "Governance policy GP-7"
+        }
+      },
+      "expect": {
+        "checkpoint": 12,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:05:00Z",
+      "actor": "classifier",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-13",
+        "kind": "set_dataset_classification",
+        "data": {
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.customer",
+          "classification": "confidential",
+          "reason": "Holds customers' contact details"
+        }
+      },
+      "expect": {
+        "checkpoint": 13,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:10:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-14",
+        "kind": "propose_agreement",
+        "data": {
+          "agreementId": "crm-partner",
+          "revisionId": "v1",
+          "providerId": "store://crm",
+          "consumerId": "boundary://partner-api",
+          "purpose": "Order fulfilment",
+          "selectors": [
+            {
+              "namespace": "postgres://crm-db:5432",
+              "name": "crm.public.orders"
+            }
+          ],
+          "validFrom": "2026-11-23T10:10:00Z",
+          "contractRefs": [
+            {
+              "type": "DSA",
+              "id": "partner-dsa-7",
+              "version": "2026-03",
+              "location": "https://example.com/agreements/partner-dsa-7",
+              "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "checkpoint": 14,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T10:10:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "boundary-transfers-15",
+        "kind": "activate_agreement",
+        "data": {
+          "agreementId": "crm-partner",
+          "revisionId": "v1",
+          "effectiveAt": "2026-11-23T10:10:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 15,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:00:00Z",
+      "actor": "producer",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "7a3e9c10-4b2d-4f6e-9a1c-0d5e8f7b6a01"
+        },
+        "job": {
+          "namespace": "transfer-airflow",
+          "name": "export.acme"
+        },
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T11:00:00Z",
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 16,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:10:00Z",
+      "actor": "producer",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "7a3e9c10-4b2d-4f6e-9a1c-0d5e8f7b6a02"
+        },
+        "job": {
+          "namespace": "transfer-airflow",
+          "name": "export.partner"
+        },
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T11:10:00Z",
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.orders"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 17,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:20:00Z",
+      "actor": "producer",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "7a3e9c10-4b2d-4f6e-9a1c-0d5e8f7b6a03"
+        },
+        "job": {
+          "namespace": "billing-airflow",
+          "name": "billing.load_feed"
+        },
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T11:20:00Z",
+        "inputs": [
+          {
+            "namespace": "sftp://vendor.example",
+            "name": "vendor.daily"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 18,
+        "status": 201
+      }
+    },
+    {
+      "op": "preview",
+      "at": "2026-11-23T12:00:00Z",
+      "actor": "reader",
+      "payload": {
+        "reportEnd": "2026-11-23T12:00:00Z",
+        "minCheckpoint": 18,
+        "environment": "production"
+      },
+      "expect": {
+        "checkpoint": 18,
+        "status": 200,
+        "report": {
+          "T": "2026-11-23T12:00:00Z",
+          "K": 18,
+          "observationCount": 3,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "boundary://acme-sftp",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "undeclared_flow"
+            },
+            {
+              "edge": {
+                "providerId": "boundary://vendor-landing",
+                "consumerId": "app://billing",
+                "dataset": {
+                  "namespace": "sftp://vendor.example",
+                  "name": "vendor.daily"
+                }
+              },
+              "primary": "undeclared_flow"
+            },
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "boundary://partner-api",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.orders"
+                }
+              },
+              "primary": "governed_flow"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 5,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 5
+            },
+            "edges": {
+              "total": 3,
+              "instrumented": 0,
+              "silent": 0,
+              "unobserved": 3
+            }
+          }
+        }
+      }
+    }
+  ]
+}

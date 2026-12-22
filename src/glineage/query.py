@@ -9,6 +9,7 @@ import json
 from .agreements import contract_key, endpoint_parties, load_revisions, project_revision, with_parties
 from .aliases import canonical, load_aliases
 from .classification import load_classification_resolver
+from .contract_join import described_datasets
 from .contracts import ContractError, parse_json_document
 from .evidence import encode_json
 from .models import Instant, ServiceError, stable_key
@@ -55,6 +56,14 @@ _KEYS = {
     # An agreement cursor carries its page's time, so a later page needs only the cursor and the same filters.
     "agreements": (("at", "agreement_id"), (str, str)),
     "neighbourhood": (("o.edge_key",), (str,)),
+    # A register cursor carries its page's time and period start, then the last row's edge.
+    "consumers": (("at", "since", "provider_id", "consumer_id", "dataset_namespace", "dataset_name"), (str,) * 6),
+    # Impact lists affected consumers first, so its cursor also carries the last consumer's status.
+    "impact": (("at", "since", "status", "provider_id", "consumer_id", "dataset_namespace", "dataset_name"),
+               (str, str, int, str, str, str, str)),
+    # Transfers list outbound first, then by sensitivity, authority and the newest movement, then by edge.
+    "transfers": (("at", "since", "direction", "rank", "active", "second", "fraction", "provider_id", "consumer_id",
+                   "dataset_namespace", "dataset_name"), (str, str, int, int, int, int, str, str, str, str, str)),
 }
 
 
@@ -105,13 +114,62 @@ def _edge(row):
     }
 
 
-def graph_page(store, collection, environment, minimum=None, after=None):
+# Filters on edges and observations, in the order a cursor records them.
+GRAPH_FILTERS = ("providerId", "consumerId", "namespace", "name", "contractProviderId", "contractType", "contractId")
+_CONTRACT_FILTER = ("contractProviderId", "contractType", "contractId")
+
+
+def check_graph_filters(filters):
+    """A dataset is named by its namespace and name together, and a contract by its provider, type and ID."""
+    for group, message in ((("namespace", "name"), "namespace and name filter by a dataset together"),
+                           (_CONTRACT_FILTER, "contractProviderId, contractType and contractId filter by a contract "
+                                              "together")):
+        given = [name for name in group if filters.get(name) is not None]
+        if given and len(given) < len(group):
+            missing = next(name for name in group if filters.get(name) is None)
+            raise ServiceError(422, "invalid_filter", message, path=f"/{missing}")
+
+
+def _filter_conditions(cursor, checkpoint, filters):
+    """SQL conditions for a graph read's filters. Endpoints follow aliases, as the projection resolved them."""
+    if not filters:
+        return "", ()
+    aliases = load_aliases(cursor, checkpoint)
+    clauses, values = [], []
+    for name, column in (("providerId", "o.provider_id"), ("consumerId", "o.consumer_id")):
+        if filters.get(name) is not None:
+            clauses.append(f"{column} = %s")
+            values.append(canonical(filters[name], aliases))
+    if filters.get("namespace") is not None:
+        clauses.append("o.dataset_namespace = %s AND o.dataset_name = %s")
+        values.extend((filters["namespace"], filters["name"]))
+    if filters.get("contractId") is not None:
+        # The contract's provider's edges for each dataset a registered version of the contract describes.
+        provider = canonical(filters["contractProviderId"], aliases)
+        revisions = [project_revision(revision, aliases) for revision in load_revisions(cursor, checkpoint)]
+        datasets = sorted(described_datasets(cursor, aliases, revisions, provider, filters["contractType"],
+                                             filters["contractId"]))
+        clauses.append("o.provider_id = %s AND (o.dataset_namespace, o.dataset_name) IN "
+                       "(SELECT * FROM unnest(%s::text[], %s::text[]))")
+        values.extend((provider, [namespace for namespace, _ in datasets], [name for _, name in datasets]))
+    return "".join(f" AND {clause}" for clause in clauses), tuple(values)
+
+
+def graph_page(store, collection, environment, minimum=None, after=None, filters=None):
     columns, _ = _KEYS[collection]
-    key = _after(after, collection, environment)
+    filters = {name: value for name, value in (filters or {}).items() if value is not None}
+    if filters and collection not in ("edges", "observations"):
+        raise ValueError(f"{collection} take no filters")
+    check_graph_filters(filters)
+    # A cursor is bound to its environment and filters. Without filters it keeps the form earlier releases issued.
+    scope = json.dumps([environment, *(filters.get(name) for name in GRAPH_FILTERS)]) if filters else environment
+    key = _after(after, collection, scope)
     condition, values = _continuation(collection, columns, key)
     order = ", ".join(columns)
     with _snapshot(store, minimum) as (cursor, checkpoint):
         limit = _PAGE_SIZE + 1
+        selected, chosen = _filter_conditions(cursor, checkpoint, filters)
+        condition, values = selected + condition, chosen + values
         if collection == "endpoints":
             rows = cursor.execute(
                 "SELECT endpoint_id, data FROM graph_endpoint WHERE environment = %s" + condition
@@ -160,7 +218,7 @@ def graph_page(store, collection, environment, minimum=None, after=None):
                      row["strength"]] for row in rows]
         result = {"checkpoint": checkpoint, "items": items[:_PAGE_SIZE]}
         if len(items) > _PAGE_SIZE:
-            result["cursor"] = _cursor(collection, environment, keys[_PAGE_SIZE - 1])
+            result["cursor"] = _cursor(collection, scope, keys[_PAGE_SIZE - 1])
         return result
 
 

@@ -135,3 +135,50 @@ def load_catalog(cursor, aliases, revisions):
             row["parsed"],
         ))
     return ContractCatalog(versions)
+
+
+@dataclass(frozen=True)
+class Description:
+    """One registered version's contract dataset that describes an observed dataset, and how it was joined."""
+    version: str
+    dataset: dict
+    join: str  # "derived" or "mapping"
+
+
+def described_datasets(cursor, aliases, revisions, provider, kind, identifier):
+    """The datasets any registered version of a provider's contract describes, each with the contract datasets
+    that describe it.
+
+    A version describes the identities its adapter derived, and the datasets an activated agreement revision of the
+    provider maps to one of its contract datasets, where the revision's reference covers the version. Only the
+    provider's party activates, so only then does a mapping count, as for classification. Revisions must already
+    follow aliases.
+    """
+    versions = {}
+    for row in cursor.execute(
+        """SELECT provider_id, contract_version, parsed FROM projection_contract
+            WHERE contract_type = %s AND contract_id = %s ORDER BY position""", (kind, identifier)
+    ):
+        if canonical(row["provider_id"], aliases) == provider:
+            # As at registration, a version keeps its first document, including when an alias merges two providers.
+            versions.setdefault(row["contract_version"], {item["name"]: item for item in row["parsed"]["datasets"]})
+    found = defaultdict(list)
+    for version, datasets in versions.items():
+        for dataset in datasets.values():
+            for identity in dataset["identities"]:
+                found[identity["namespace"], identity["name"]].append(Description(version, dataset, "derived"))
+    for revision in revisions:
+        if "activation" not in revision.data or revision.endpoints[0] != provider:
+            continue
+        for reference in revision.data.get("contractRefs", []):
+            if (reference["type"], reference["id"]) != (kind, identifier):
+                continue
+            for item in reference.get("datasets", []):
+                target = item["namespace"], item["name"]
+                for version, datasets in versions.items():
+                    dataset = datasets.get(item["contractDataset"])
+                    if dataset is not None and _within(reference, version) and not any(
+                            known.version == version and known.dataset["name"] == dataset["name"]
+                            for known in found[target]):
+                        found[target].append(Description(version, dataset, "mapping"))
+    return {key: value for key, value in found.items() if value}

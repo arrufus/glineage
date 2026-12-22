@@ -381,38 +381,7 @@ class _Reader:
         """Find, in one query, the report row of each edge not looked up yet."""
         unread = [edge for edge in edges if edge not in self._found]
         self._found.update(dict.fromkeys(unread))
-        rows = self._found
-        if unread:
-            environments = sorted({edge[4] for edge in unread} | {edge[5] for edge in unread})
-            columns = list(zip(*unread))
-            for row in self.cursor.execute(
-                """WITH wanted AS (
-                        SELECT * FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[])
-                               AS w(provider_id, consumer_id, namespace, name, provider_environment,
-                                    consumer_environment)),
-                        reports AS (
-                        (SELECT id, issued_at, data FROM issued_report
-                          WHERE data #>> '{request,environment}' = ANY(%s) ORDER BY issued_at DESC, id DESC LIMIT %s)
-                        UNION ALL
-                        SELECT id, issued_at, data FROM issued_report WHERE id = %s::uuid)
-                   SELECT DISTINCT ON (w.provider_id, w.consumer_id, w.namespace, w.name, w.provider_environment,
-                                       w.consumer_environment)
-                          w.*, r.id::text AS report_id, r.issued_at, r.data ->> 'reportEnd' AS report_end, item AS row
-                     FROM reports r CROSS JOIN LATERAL jsonb_array_elements(r.data -> 'rows') AS item
-                     JOIN wanted w ON item #>> '{edge,providerId}' = w.provider_id
-                                  AND item #>> '{edge,consumerId}' = w.consumer_id
-                                  AND item #>> '{edge,dataset,namespace}' = w.namespace
-                                  AND item #>> '{edge,dataset,name}' = w.name
-                                  AND item #>> '{edge,providerEnvironment}' = w.provider_environment
-                                  AND item #>> '{edge,consumerEnvironment}' = w.consumer_environment
-                    ORDER BY w.provider_id, w.consumer_id, w.namespace, w.name, w.provider_environment,
-                             w.consumer_environment, coalesce(r.id = %s::uuid, false) DESC, r.issued_at DESC,
-                             r.id DESC""",
-                (*map(list, columns), environments, REPORTS_READ, self.report_id, self.report_id),
-            ):
-                key = (row["provider_id"], row["consumer_id"], row["namespace"], row["name"],
-                       row["provider_environment"], row["consumer_environment"])
-                rows[key] = row
+        self._found.update(report_rows(self.cursor, unread, self.report_id))
 
     def _classification(self, captured):
         namespace, name = captured["namespace"], captured["name"]
@@ -491,3 +460,43 @@ def _label(resolved):
 
 def _time(value):
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def report_rows(cursor, edges, report_id=None):
+    """Each edge's row in the newest issued report that holds it, among the newest reports of its environments, or
+    in the report a write started from. Edges are (provider, consumer, namespace, name, provider environment,
+    consumer environment), and an edge in none of the reports read has no entry. One query reads them all."""
+    found = {}
+    if not edges:
+        return found
+    environments = sorted({edge[4] for edge in edges} | {edge[5] for edge in edges})
+    columns = list(zip(*edges))
+    for row in cursor.execute(
+        """WITH wanted AS (
+                SELECT * FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[])
+                       AS w(provider_id, consumer_id, namespace, name, provider_environment,
+                            consumer_environment)),
+                reports AS (
+                (SELECT id, issued_at, data FROM issued_report
+                  WHERE data #>> '{request,environment}' = ANY(%s) ORDER BY issued_at DESC, id DESC LIMIT %s)
+                UNION ALL
+                SELECT id, issued_at, data FROM issued_report WHERE id = %s::uuid)
+           SELECT DISTINCT ON (w.provider_id, w.consumer_id, w.namespace, w.name, w.provider_environment,
+                               w.consumer_environment)
+                  w.*, r.id::text AS report_id, r.issued_at, r.data ->> 'reportEnd' AS report_end, item AS row
+             FROM reports r CROSS JOIN LATERAL jsonb_array_elements(r.data -> 'rows') AS item
+             JOIN wanted w ON item #>> '{edge,providerId}' = w.provider_id
+                          AND item #>> '{edge,consumerId}' = w.consumer_id
+                          AND item #>> '{edge,dataset,namespace}' = w.namespace
+                          AND item #>> '{edge,dataset,name}' = w.name
+                          AND item #>> '{edge,providerEnvironment}' = w.provider_environment
+                          AND item #>> '{edge,consumerEnvironment}' = w.consumer_environment
+            ORDER BY w.provider_id, w.consumer_id, w.namespace, w.name, w.provider_environment,
+                     w.consumer_environment, coalesce(r.id = %s::uuid, false) DESC, r.issued_at DESC,
+                     r.id DESC""",
+        (*map(list, columns), environments, REPORTS_READ, report_id, report_id),
+    ):
+        key = (row["provider_id"], row["consumer_id"], row["namespace"], row["name"], row["provider_environment"],
+               row["consumer_environment"])
+        found[key] = row
+    return found

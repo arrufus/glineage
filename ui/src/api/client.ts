@@ -54,3 +54,20 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return body as T;
 }
+
+/** Fetch a file the API makes, such as a register's export, with the session's token, and the name the API gives it. */
+export async function apiFile(path: string): Promise<{ name: string; blob: Blob }> {
+  const headers = new Headers();
+  if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
+  const response = await fetch(path, { headers });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 401 && bearer) {
+      bearer = null;
+      signInEnded?.();
+    }
+    throw new ApiError(response.status, body.code ?? "error", body.message ?? response.statusText);
+  }
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "export";
+  return { name, blob: await response.blob() };
+}

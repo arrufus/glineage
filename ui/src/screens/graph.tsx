@@ -4,6 +4,7 @@ import { CANDIDATE, COLOURS } from "../colours";
 import { Failure, Loading, words } from "../components";
 import { Link, query, useNavigate, withQuery } from "../routing";
 import { FINDING_CODES } from "../findings";
+import { endpointPath } from "./registers";
 import { edgeLabel, edgeQuery, reportPath, useReport, type Report, type Row } from "./reports";
 
 type Source = Parameters<typeof useReport>[0];
@@ -169,6 +170,7 @@ function GraphView({ report, source }: { report: Report; source: Source }) {
           <>
             <button type="button" disabled={!widens} onClick={() => setSteps(steps + 1)}>Widen by one step</button>
             <button type="button" disabled={steps === 1} onClick={() => setSteps(steps - 1)}>Narrow by one step</button>
+            <Link to={endpointPath(centre)}>What {centre} provides and consumes</Link>
           </>
         )}
       </div>

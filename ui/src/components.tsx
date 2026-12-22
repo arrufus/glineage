@@ -46,9 +46,12 @@ export function useApi<T>(path: string | null, init?: RequestInit) {
 }
 
 type Page<T> = { checkpoint: number; items: T[]; cursor?: string };
+type Paged = { checkpoint: number; cursor?: string };
 
-/** Read a paged list. Later pages load when asked, each continuing after the last item shown. */
-export function usePages<T, P extends Page<T> = Page<T>>(path: string) {
+/** Read a paged list. Later pages load when asked, each continuing after the last item shown. A document that lists
+ * its items under another name, as impact lists consumers, says how to pick them. */
+export function usePages<T, P extends Paged = Page<T>>(path: string,
+  pick: (page: P) => T[] = (page) => (page as unknown as Page<T>).items) {
   const first = useApi<P>(path);
   const [more, setMore] = useState<{ path: string; items: T[]; cursor?: string; loading?: boolean; error?: string } | null>(null);
   const extra = more?.path === path ? more : null;
@@ -56,12 +59,12 @@ export function usePages<T, P extends Page<T> = Page<T>>(path: string) {
   const loadMore = () => {
     if (!cursor) return;
     setMore({ path, items: extra?.items ?? [], cursor, loading: true });
-    api<Page<T>>(withQuery(path, { cursor }))
-      .then((page) => setMore({ path, items: [...(extra?.items ?? []), ...page.items], cursor: page.cursor }))
+    api<P>(withQuery(path, { cursor }))
+      .then((page) => setMore({ path, items: [...(extra?.items ?? []), ...pick(page)], cursor: page.cursor }))
       .catch((reason: ApiError) => setMore({ path, items: extra?.items ?? [], cursor, error: reason.message }));
   };
   return {
-    items: first.data ? [...first.data.items, ...(extra?.items ?? [])] : undefined,
+    items: first.data ? [...pick(first.data), ...(extra?.items ?? [])] : undefined,
     checkpoint: first.data?.checkpoint,
     first: first.data,
     error: first.error ?? extra?.error,

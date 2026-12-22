@@ -1,6 +1,6 @@
 # GLineage Phase 3 Plan
 
-**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main · 22 December 2026
+**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main. On 22 December 2026 the product owner made decision 9 and confirmed the [M14 plan](docs/m14-registers-impact-plan.md)'s design choices, and M14 started. All eight of its steps are built, and CI hasn't run on them yet · 22 December 2026
 
 Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
 
@@ -178,6 +178,17 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
 5. **Exports.** Export each register as CSV and JSON, stamped with the checkpoint or report it reflects, as evidence for records of processing. Exports need their own grant ([decision 9](#decisions-needed)).
 6. **Screens and commands.** Add four browser screens: a dataset page, an endpoint page, the impact view and the external transfer register. Add a CLI command for each read. People reach the screens from findings, edges, contracts and the graph, or by entering a dataset's namespace and name. There is no free-text search.
 
+**Plan, 22 December 2026.** The [M14 plan](docs/m14-registers-impact-plan.md) sets out the work in eight steps. On 22 December 2026 the product owner made decision 9 on exports and confirmed its sixteen design choices, and the build started. M14 closes AC-34 and AC-35, and all of AC-33 apart from its harvested consumer, which needs M16.
+
+**Progress, 22 December 2026.** All eight steps of M14 are built.
+- The consumer register lists who reads a dataset, what an endpoint provides and consumes, and who reads a contract's datasets, with each edge's agreement, pins, evidence and coverage.
+- Impact analysis takes a change to attributes or between two contract versions. It says which consumers the change affects, which it doesn't, and which can't be told.
+- The external transfer register lists every flow through a boundary endpoint, outbound first, with its authority and finding.
+- Each register exports as CSV or JSON under `register:export`.
+- Four browser pages and three CLI commands read them.
+
+[check_m14](tools/check_m14.py) runs AC-33, apart from its harvested consumer, AC-34 and AC-35 in the browser. It compares the CLI with the API row by row. It passes locally, as do the earlier checks. CI hasn't run on the work yet. On the 28-day ledger, every read meets the report budget of 2,000 ms, with the slowest at 1,077 ms. Every new page meets the proposed 2 s at p95, with the slowest at 981 ms. The three new indexes add 18 s to a 10-minute rebuild. The [M14 plan](docs/m14-registers-impact-plan.md#work-plan) records the choices made in the build, and the [M14 guide](docs/m14-registers-impact.md) covers each read.
+
 ### M15 · Policy checks, scheduled reports and notifications
 
 1. **Policy files.** Define a versioned policy document whose rules read a report's findings and coverage, and M14's registers ([decision 8](#decisions-needed)). The first rules:
@@ -243,7 +254,7 @@ Phase 3 adds these criteria to AC-01 to AC-28. Those must keep passing, apart fr
 
 ## Decisions made
 
-The product owner made these decisions on 20 December 2026, apart from decision 4, made on 21 December 2026.
+The product owner made these decisions on 20 December 2026, apart from decision 4, made on 21 December 2026, and decision 9, made on 22 December 2026.
 
 | # | Decision | Choice |
 | --- | --- | --- |
@@ -253,6 +264,7 @@ The product owner made these decisions on 20 December 2026, apart from decision 
 | 4 | Registry writes in the browser | Allow them, reversing Phase 2's read-first scope. Each write is the registry command the CLI sends, under the person's own grants, and is offered as a file for CI. Made on 21 December 2026. |
 | 5 | How much evidence a drafted term needs | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise the term is left out. |
 | 6 | Import formats and versions | Data Usage Agreement Specification and Open Data Product Standard files, at the versions current at kickoff, which the [M12 plan](docs/m12-discovery-onboarding-plan.md) pins. Imports only propose, and never activate. |
+| 9 | Who may export registers | A separate grant, `register:export`, so operators decide who can take a copy of the graph before Phase 5's read controls arrive. Reading a register needs only `graph:read`. Made on 22 December 2026. |
 
 ## Decisions needed
 
@@ -260,7 +272,6 @@ The product owner made these decisions on 20 December 2026, apart from decision 
 | --- | --- | --- | --- | --- |
 | 7 | The first warehouse | The warehouse that the feedback's author or the pilot uses. If neither uses one, Snowflake, whose access history records the columns each query read. Confirm the edition and latency it needs at kickoff. | Product owner, with the first adopter | M16 step 3 |
 | 8 | Policy file format | JSON with a published schema, like registration files, so the same validation and command IDs apply | Product owner | M15 |
-| 9 | Who may export registers | A separate export grant, so operators decide who can take a copy of the graph before Phase 5's read controls arrive | Product owner | M14 step 5 |
 | 10 | Task sessions | Four to six people across the four roles, 45 minutes each. The target: four in five participants complete each task unaided. Shorter sessions after M12 and M14. | Product owner | M17 |
 | 11 | Whether `0.3.0` waits for the pilot | No, as `0.2.0` didn't. The release notes say whether the pilot has run, and AC-23 stays open until it does. | Product owner | M17 step 5 |
 

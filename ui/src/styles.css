@@ -78,3 +78,5 @@ section { margin-top: 1.5rem; }
 .sent { border-left: 4px solid #1a7f37; padding-left: 0.75rem; }
 .sent h2:focus { outline: 2px solid #0b5cad; outline-offset: 2px; }
 .who-acts { color: #57606a; border-left: 3px solid #d0d7de; padding-left: 0.75rem; }
+.exports { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 1rem 0; }
+.exports a, .location { overflow-wrap: anywhere; }

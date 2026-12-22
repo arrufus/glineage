@@ -4,6 +4,7 @@ import { Failure, Field, Loading, Receipt, Receipts, ShowMore, useApi, usePages,
 import { FINDING_CODES } from "../findings";
 import { AttributeChecks, ClassificationSection, classificationLabel, SchemaChecks } from "./contracts";
 import { Link, query, useNavigate, withQuery } from "../routing";
+import { DatasetLink, EndpointLink } from "./registers";
 import { DraftAgreement } from "./stewardship";
 
 export type Report = Schemas["Report"];
@@ -332,8 +333,9 @@ export function EdgeDetail({ source }: { source: ReportSource }) {
     <>
       <p><Link to={reportPath(source)}>Back to the report through {data.reportEnd}</Link></p>
       <dl className="facts">
-        <Field label="Edge">{edgeLabel(row.edge)}</Field>
-        <Field label="Dataset">{row.edge.dataset.namespace} / {row.edge.dataset.name}</Field>
+        <Field label="Edge"><EndpointLink id={row.edge.providerId} /> → <EndpointLink id={row.edge.consumerId} /></Field>
+        <Field label="Dataset"><DatasetLink dataset={row.edge.dataset} providerId={row.edge.providerId} />, with
+          everyone who reads it</Field>
         <Field label="Window">{row.window.start} to {row.window.end}</Field>
         <Field label="Agreement">
           {row.activeAgreement ? (

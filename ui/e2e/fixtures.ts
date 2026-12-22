@@ -20,6 +20,16 @@ export const stewardship: { report: string; reportEnd: string; agreement: string
   contract: { providerId: string; type: string; id: string }; dataset: { providerId: string; namespace: string; name: string };
   sourceId: string; discovered: string } = JSON.parse(required("GLINEAGE_STEWARD"));
 
+/** A service of its own for the M14 registers: who reads the CRM customer table, what crosses the boundary, two versions
+ * of the CRM's contract, and an issued report. */
+export const registersService = required("GLINEAGE_REGISTERS_UI");
+export type Dataset = { namespace: string; name: string };
+export const registers: { report: string; reportEnd: string; dataset: Dataset & { providerId: string };
+  contract: { providerId: string; type: string; id: string; fromVersion: string; toVersion: string };
+  agreement: string; billing: string; marketing: string; gateway: string; landing: string; feed: Dataset;
+  relays: string[]; analytics: string; archive: string } =
+  JSON.parse(required("GLINEAGE_REGISTERS"));
+
 /** A service seeded as the quickstart seeds itself, with the sample report the demonstration starts from. */
 export const demoService = required("GLINEAGE_DEMO_UI");
 export const demo: { sample: string } = JSON.parse(required("GLINEAGE_DEMO"));

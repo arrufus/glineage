@@ -42,6 +42,7 @@ SUBJECTS = {
     "REPLACE with the provider steward subject": "pilot-steward",
     "REPLACE with the report issuer subject": "pilot-report-issuer",
     "REPLACE with the reader subject": "pilot-reader",
+    "REPLACE with the register reviewer subject": "pilot-reviewer",
 }
 
 

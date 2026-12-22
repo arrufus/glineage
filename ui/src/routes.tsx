@@ -1,6 +1,7 @@
 import { AdoptionView, ClassificationView, ContractList } from "./screens/contracts";
 import { AgreementHistory, AgreementList, Diagnostics, IssueReport, Operations } from "./screens/operations";
 import { Discovery } from "./screens/discovery";
+import { Datasets, Endpoints, ImpactView, Transfers } from "./screens/registers";
 import { Awaiting } from "./screens/stewardship";
 import { lazy, Suspense } from "react";
 import { Loading } from "./components";
@@ -64,6 +65,14 @@ export const ROUTES: Route[] = [
     render: () => <ContractList /> },
   { path: "/contracts/adoption", title: "Contract adoption", permission: "graph:read", section: "/contracts",
     render: () => <AdoptionView key={window.location.search} /> },
+  { path: "/datasets", title: "Datasets", permission: "graph:read", section: "/datasets", nav: "Datasets",
+    render: () => <Datasets key={window.location.search} /> },
+  { path: "/endpoints", title: "Endpoint", permission: "graph:read", section: "/datasets",
+    render: () => <Endpoints key={window.location.search} /> },
+  { path: "/impact", title: "Impact of a change", permission: "graph:read", section: "/datasets",
+    render: () => <ImpactView key={window.location.search} /> },
+  { path: "/transfers", title: "External transfers", permission: "graph:read", section: "/transfers", nav: "Transfers",
+    render: () => <Transfers key={window.location.search} /> },
   { path: "/classification", title: "Classification", permission: "graph:read", section: "/reports",
     render: () => <ClassificationView key={window.location.search} /> },
   { path: "/issue", title: "Issue a report", permission: "report:issue", section: "/issue", nav: "Issue a report",

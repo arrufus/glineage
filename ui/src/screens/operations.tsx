@@ -3,6 +3,7 @@ import { api, ApiError, type Returned, type Schemas } from "../api/client";
 import { Failure, Field, Loading, Receipt, ShowMore, useApi, usePages, words } from "../components";
 import { Link, query, useGrant, useNavigate, withQuery } from "../routing";
 import { type Sent, SentPanel, sentCheckpoint } from "../writes";
+import { DatasetLink, EndpointLink } from "./registers";
 import { DraftChanges, ProposeRevision, RevisionActions } from "./stewardship";
 
 type AgreementItem = { agreementId: string; providerId: string; consumerId: string; status: string; revisions: number;
@@ -72,9 +73,20 @@ export function AgreementHistory({ agreementId }: { agreementId: string }) {
           <section key={revision.revisionId} aria-labelledby={`revision-${revision.revisionId}`} data-revision={revision.revisionId}>
             <h2 id={`revision-${revision.revisionId}`}>Revision {revision.revisionId}: {revision.status}</h2>
             <dl className="facts">
-              <Field label="Provider and consumer">{revision.providerId} → {revision.consumerId}</Field>
+              <Field label="Provider and consumer">
+                <EndpointLink id={revision.providerId} /> → <EndpointLink id={revision.consumerId} />
+              </Field>
               <Field label="Purpose">{record.purpose}</Field>
-              <Field label="Datasets">{record.selectors?.map((item) => `${item.namespace} / ${item.name}`).join(", ")}</Field>
+              <Field label="Datasets">
+                {record.selectors?.map((item, index) => (
+                  <span key={`${item.namespace} ${item.name}`}>
+                    {index ? ", " : ""}
+                    {/* A pattern names no one dataset, so only an exact name opens a dataset's page. */}
+                    {item.name.includes("*") ? `${item.namespace} / ${item.name}`
+                      : <DatasetLink dataset={item} providerId={revision.providerId} />}
+                  </span>
+                ))}
+              </Field>
               <DraftChanges revision={revision} />
               {record.proposal && <Field label="Proposed">{record.proposal.receivedAt} by {record.proposal.subject} · <Receipt id={record.proposal.receiptId!} /></Field>}
               {record.activation && <Field label="Activated">effective {record.activation.effectiveAt}, by {record.activation.subject} · <Receipt id={record.activation.receiptId!} /></Field>}

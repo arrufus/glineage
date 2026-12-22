@@ -3,6 +3,7 @@ import type { Schemas } from "../api/client";
 import { Failure, Field, Loading, Receipt, Receipts, ShowMore, useApi, usePages, words } from "../components";
 import { Link, query, useNavigate, withQuery } from "../routing";
 import { type Sent, SentPanel, sentCheckpoint } from "../writes";
+import { datasetPath, impactPath } from "./registers";
 import { ClassificationOverride, SupersedeVersion } from "./stewardship";
 
 type Row = Schemas["Report"]["rows"][number];
@@ -110,6 +111,19 @@ function Adoption({ view }: { view: Schemas["ContractAdoption"] }) {
         <Field label="Contract">{contract.type} {contract.id} from {contract.providerId}</Field>
         <Field label="At">{view.at}, checkpoint {view.checkpoint}</Field>
         <Field label="Registered">{view.registeredVersions.join(", ") || "none"}</Field>
+        {view.registeredVersions.length > 1 && (
+          <Field label="Check a change">
+            {/* Versions come newest first, so each earlier one is offered against the newest. */}
+            {view.registeredVersions.slice(1).map((version, index) => (
+              <span key={version}>
+                {index ? ", " : ""}
+                <Link to={impactPath({ providerId: contract.providerId, type: contract.type, id: contract.id,
+                  fromVersion: version, toVersion: view.registeredVersions[0] })}>
+                  {version} to {view.registeredVersions[0]}</Link>
+              </span>
+            ))}
+          </Field>
+        )}
         <Field label="Superseded">
           {view.supersededVersions.length ? view.supersededVersions.map((item, index) => (
             <span key={item.receiptId}>{index ? ", " : ""}{item.version} from {item.effectiveAt} · <Receipt id={item.receiptId} /></span>
@@ -226,7 +240,8 @@ export function ClassificationView() {
   return (
     <>
       {panel}
-      <p>{data.dataset.namespace} / {data.dataset.name} from {data.providerId}, at checkpoint {data.checkpoint}.</p>
+      <p>{data.dataset.namespace} / {data.dataset.name} from {data.providerId}, at checkpoint {data.checkpoint}.{" "}
+        <Link to={datasetPath(data.dataset, data.providerId)}>Who reads this dataset</Link></p>
       <ClassificationFacts classification={data.classification} />
       <section aria-labelledby="overrides-heading">
         <h2 id="overrides-heading">Overrides</h2>

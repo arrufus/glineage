@@ -13,6 +13,8 @@ The first report is issued, then a late delivery interrupts a checkpoint and an 
 The browser test reissues the report, which withdraws two findings and keeps the first report as issued.
 
 `seed_stewardship` seeds a service of its own for the M13 writes, so they change nothing the other tests read.
+`seed_registers` seeds one for the M14 registers, whose boundary endpoints and contract would change the others'
+reports.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -69,6 +71,18 @@ STEWARD_PRINCIPALS = {
 }
 ERP = "erp://finance"
 CONTRACT = ("ODCS", "crm-customer")
+
+# The M14 registers' readers: one who may export them, and one who may only read them.
+REGISTER_PRINCIPALS = {
+    "reviewer": {"permissions": ["graph:read", "register:export"]},
+    "crm-steward": {"permissions": ["agreement:write", "contract:write", "graph:read"], "partyIds": ["crm-team"]},
+    "marketing-steward": {"permissions": ["agreement:write", "graph:read"], "partyIds": ["marketing-team"]},
+    "issuer": {"permissions": ["graph:read", "report:issue"]},
+}
+CRM_DB, CUSTOMER_TABLE = "postgres://crm-db:5432", "crm.public.customer"
+MARKETING, GATEWAY, LANDING = "app://marketing", "boundary://acme-sftp", "boundary://vendor-landing"
+RELAYS, STORE, ARCHIVE = ("app://relay-a", "app://relay-b"), "store://analytics", "store://archive"
+COLUMN_LINEAGE = "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json"
 
 
 def require(condition, message):
@@ -341,3 +355,123 @@ def seed_stewardship(client, headers):
             "flow": {"provider": BILLING, "consumer": LEDGER, "namespace": WAREHOUSE, "name": "billing.invoices"},
             "contract": {"providerId": CRM, "type": CONTRACT[0], "id": CONTRACT[1]},
             "dataset": {"providerId": CRM, "namespace": WAREHOUSE, "name": CUSTOMERS}, "sourceId": SOURCE, "discovered": ERP}
+
+
+def lineage_output(name, fields, source=(CRM_DB, CUSTOMER_TABLE), *, delivery=None, dataset_level=False):
+    """An output whose column lineage maps each of its fields to one field of a source, by default the customer
+    table. Lineage at the dataset level alone names the source but pairs no fields."""
+    inputs = [{"namespace": source[0], "name": source[1], "field": field, "transformations": [{"type": "DIRECT"}]}
+              for field in fields]
+    item = dataset(WAREHOUSE, name, delivery=delivery, direction="output")
+    item["facets"] = {"columnLineage": {
+        "_producer": PRODUCER, "_schemaURL": COLUMN_LINEAGE, "dataset": inputs if dataset_level else [],
+        "fields": {} if dataset_level else {f"out_{entry['field'].replace('.', '_')}": {"inputFields": [entry]}
+                                            for entry in inputs}}}
+    return item
+
+
+def seed_registers(client, headers):
+    """Seed who reads the CRM customer table, and what crosses the boundary, then issue a report.
+
+    Billing reads the table's email under an active agreement that pins the contract's 2.1.0, and marketing reads the
+    address's city while its proposal awaits activation. An SFTP gateway to a bank takes the table with no agreement
+    and no column evidence, and billing reads a vendor's feed from a landing zone. Two transit relays hand the table
+    to an analytics store, with deliveries whose column lineage pairs their customer_id, and to an archive, whose
+    lineage at the dataset level leaves it inferred. The CRM registers the contract's 2.1.0 and a 2.2.0 that drops
+    email and retypes customer_id, so the change affects billing directly and the analytics store through transit.
+    Returns the records the register tests open.
+    """
+    numbers = count(1)
+
+    def post(path, principal, body):
+        response = client.post(path, headers=headers[principal], json=body)
+        require(response.status_code < 300, f"{path} returned {response.status_code}: {response.text}")
+        return response.json()
+
+    def registry(kind, data, principal="operator"):
+        return post("/api/v1/registry/commands", principal,
+                    {"version": 1, "kind": kind, "commandId": f"{kind}-{next(numbers)}", "data": data})
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    start = now - timedelta(hours=8)
+    for endpoint, kind, party in ((CRM, "data_store", "crm-team"), (BILLING, "application", "billing-team"),
+                                  (MARKETING, "application", "marketing-team"), (STORE, "data_store", "analytics-team"),
+                                  (ARCHIVE, "data_store", "analytics-team")):
+        registry("register_endpoint", {"endpointId": endpoint, "endpointType": kind, "environment": "production",
+                                       "partyId": party})
+    for relay in RELAYS:
+        registry("register_endpoint", {"endpointId": relay, "endpointType": "application", "environment": "production",
+                                       "partyId": "platform-team", "transit": True})
+    for endpoint, direction, counterparty in ((GATEWAY, "outbound", {"name": "Acme Bank", "type": "bank"}),
+                                              (LANDING, "inbound", {"name": "Vendor Ltd", "type": "vendor"})):
+        registry("register_endpoint", {"endpointId": endpoint, "endpointType": "boundary", "environment": "production",
+                                       "partyId": "platform-team", "direction": direction,
+                                       "counterparty": counterparty})
+    for namespace, name, endpoint in ((CRM_DB, "crm.public.*", CRM), (WAREHOUSE, "billing.*", BILLING),
+                                      (WAREHOUSE, "marketing.*", MARKETING), (WAREHOUSE, "vendor.*", LANDING),
+                                      (WAREHOUSE, "middle", RELAYS[0]), (WAREHOUSE, "loose", RELAYS[0]),
+                                      (WAREHOUSE, "final.*", STORE), (WAREHOUSE, "archive.*", ARCHIVE)):
+        registry("register_mapping", {"entityKind": "dataset", "namespace": namespace, "name": name,
+                                      "endpointId": endpoint})
+    jobs = {"billing": BILLING, "marketing": MARKETING, "export-acme": GATEWAY, "relay-a": RELAYS[0],
+            "relay-b": RELAYS[1]}
+    for job, endpoint in jobs.items():
+        registry("register_mapping", {"entityKind": "job", "namespace": JOBS, "name": job, "endpointId": endpoint})
+    registry("register_source", {"sourceId": SOURCE, "environment": "production",
+                                 "jobScopes": [{"namespace": JOBS, "name": job} for job in jobs]})
+    case = json.loads((CONFORMANCE / "contract-adoption.case.json").read_text())
+    document = next(step["payload"]["data"] for step in case["steps"]
+                    if step["op"] == "registry" and step["payload"]["kind"] == "register_contract")
+    email = "      - name: email\n        logicalType: string\n        physicalType: text\n        required: true\n" \
+            "        classification: restricted\n"
+    retyped = "        physicalType: bigint\n"
+    require(email in document["document"] and document["document"].count(retyped) == 1,
+            "the adoption case's contract lists email and customer_id as expected")
+    # Version 2.2.0 drops email and retypes customer_id, as AC-34 asks.
+    later = document["document"].replace("version: 2.1.0", "version: 2.2.0").replace(email, "").replace(
+        retyped, "        physicalType: text\n")
+    for version, text in (("2.1.0", document["document"]), ("2.2.0", later)):
+        registry("register_contract", {**document, "providerId": CRM, "version": version, "document": text}, "crm-steward")
+    selectors = [{"namespace": CRM_DB, "name": CUSTOMER_TABLE}]
+    registry("propose_agreement", {"agreementId": "crm-billing", "revisionId": "v1", "providerId": CRM,
+                                   "consumerId": BILLING, "purpose": "Invoicing", "validFrom": stamp(start),
+                                   "selectors": selectors, "permittedAttributes": ["customer_id", "email"],
+                                   "contractRefs": [{"type": CONTRACT[0], "id": CONTRACT[1], "version": "2.1.0"}]},
+             "crm-steward")
+    registry("activate_agreement", {"agreementId": "crm-billing", "revisionId": "v1", "effectiveAt": stamp(start)},
+             "crm-steward")
+    registry("propose_agreement", {"agreementId": "crm-marketing", "revisionId": "v1", "providerId": CRM,
+                                   "consumerId": MARKETING, "purpose": "Segmenting", "validFrom": stamp(start),
+                                   "selectors": selectors}, "marketing-steward")
+
+    producer = lambda event: post(LINEAGE, "producer", event)  # noqa: E731
+    table = {"namespace": CRM_DB, "name": CUSTOMER_TABLE}
+    producer(run("billing", now - timedelta(hours=2), [table], [lineage_output("billing.invoice", ["email"])]))
+    producer(run("marketing", now - timedelta(minutes=90), [table], [lineage_output("marketing.segment", ["address.city"])]))
+    producer(run("export-acme", now - timedelta(hours=1), [table]))
+    # Correlated hand-offs through both relays confirm the analytics store. Lineage at the dataset level can't pair
+    # the fields, so the archive is reached only by inference.
+    producer(run("relay-a", now - timedelta(minutes=100), [table],
+                 [lineage_output("middle", ["customer_id"], delivery="handoff")]))
+    producer(run("relay-b", now - timedelta(minutes=95), [dataset(WAREHOUSE, "middle", delivery="handoff")],
+                 [lineage_output("final.csv", ["out_customer_id"], (WAREHOUSE, "middle"), delivery="result")]))
+    producer(run("relay-a", now - timedelta(minutes=80), [table],
+                 [lineage_output("loose", ["customer_id"], delivery="spare", dataset_level=True)]))
+    producer(run("relay-b", now - timedelta(minutes=75), [dataset(WAREHOUSE, "loose", delivery="spare")],
+                 [lineage_output("archive.csv", ["out_customer_id"], (WAREHOUSE, "loose"), delivery="kept")]))
+    last = producer(run("billing", now - timedelta(minutes=30), [dataset(WAREHOUSE, "vendor.feed")]))
+    deadline = time.monotonic() + 30
+    body = {"reportEnd": stamp(now), "lookbackSeconds": 9 * 3600, "minCheckpoint": last["checkpoint"]}
+    while (issued := post("/api/v1/reports", "issuer", body)).get("status") == "pending":
+        require(time.monotonic() < deadline, "projection did not catch up")
+        time.sleep(0.2)
+    report = client.get(f"/api/v1/reports/{issued['reportId']}", headers=headers["reader"]).raise_for_status().json()
+    primary = {(row["edge"]["consumerId"], row["edge"]["dataset"]["name"]): row["primary"] for row in report["rows"]}
+    require(primary.get((GATEWAY, CUSTOMER_TABLE)) == "undeclared_flow", f"registers report {primary}")
+    return {"report": issued["reportId"], "reportEnd": stamp(now),
+            "dataset": {"providerId": CRM, "namespace": CRM_DB, "name": CUSTOMER_TABLE},
+            "contract": {"providerId": CRM, "type": CONTRACT[0], "id": CONTRACT[1], "fromVersion": "2.1.0",
+                         "toVersion": "2.2.0"},
+            "agreement": "crm-billing", "billing": BILLING, "marketing": MARKETING, "gateway": GATEWAY,
+            "relays": list(RELAYS), "analytics": STORE, "archive": ARCHIVE,
+            "landing": LANDING, "feed": {"namespace": WAREHOUSE, "name": "vendor.feed"}}

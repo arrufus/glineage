@@ -90,6 +90,7 @@ def _selector(value: str) -> str:
 
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=512), AfterValidator(_postgres_text)]
 Namespace = Annotated[str, StringConstraints(max_length=2048), AfterValidator(_postgres_text)]
+DatasetName = Annotated[str, StringConstraints(min_length=1, max_length=2048), AfterValidator(_postgres_text)]
 Selector = Annotated[
     str, StringConstraints(min_length=1, max_length=2048), AfterValidator(_postgres_text), AfterValidator(_selector)
 ]

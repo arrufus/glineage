@@ -234,6 +234,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Confirmed edges in edge order. Filters combine with the environment and with each other. A cursor continues only the query it was issued for. */
         get: operations["listEdges"];
         put?: never;
         post?: never;
@@ -250,6 +251,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Confirmed and inferred observations in event-time order. Filters combine with the environment and with each other, as for edges. */
         get: operations["listObservations"];
         put?: never;
         post?: never;
@@ -421,6 +423,91 @@ export interface paths {
         };
         /** @description Registered contract versions with the parsed record their adapter produced at registration. The document itself is readable only by operators. Each filter is exact and optional. */
         get: operations["listContracts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/consumers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The consumer register for one subject: a dataset, with an optional provider; an endpoint, as provider or as consumer; or a contract. Each row is one edge, a provider, a consumer and a dataset, with the agreement that decides it at at, its contract pins, its movement in the period from since to at, the attributes its column evidence shows were read, its classification and its coverage. The rows are the subject's confirmed edges, and the edges an agreement active at at names. Inferred edges come apart, on the first page. Endpoints follow aliases. Rows are in edge order, 100 a page, and count gives them all. A cursor carries its page's at and since. */
+        get: operations["readConsumerRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The external transfer register: every confirmed edge whose provider or consumer is a boundary endpoint, across environments. Each row gives the direction and counterparty, the internal endpoint on the other side, the dataset's classification, the authority for the transfer at at, its movement in the period, and the primary finding from the newest issued report that holds the edge. Outbound rows come first, then the most sensitive, then those with no active agreement, then the most recent movement. 100 a page, and count gives them all. */
+        get: operations["readTransferRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/consumers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The consumer register for one subject, whole, as a CSV or JSON file, read at one checkpoint. It takes the register's subjects and period. A register of more than 10,000 rows, inferred edges included, is refused with export_too_large. The JSON file is the register's document, unpaged, stamped with the service version and the time it was made. The CSV file lists the inferred edges after the register's rows, with evidence inferred. */
+        get: operations["exportConsumerRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The external transfer register, whole, as a CSV or JSON file, read at one checkpoint. A register of more than 10,000 rows is refused with export_too_large. The JSON file is the register's document, unpaged, stamped with the service version and the time it was made. */
+        get: operations["exportTransferRegister"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Who a change to a provider's data would break. The change is some attributes of one dataset, or the difference between two registered versions of a contract: dropped properties and changed physical types break readers, and added properties, newly required ones and changed classifications are listed only. The consumers are the provider's edges for each dataset the old version describes, as the consumer register finds them. A consumer is affected when the period's column evidence shows it read a changed attribute, and unaffected only when every confirmed observation in the period has complete column evidence, none shows a changed attribute and, for a contract change, every name read matches a property of the old version. Otherwise it is unknown, with the reason. Names compare in both directions, so a read of address.city is broken when address is dropped. Consumers list affected first, then unknown, then unaffected, 100 a page. Inferred consumers come apart, on the first page, each unknown. */
+        get: operations["readImpact"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1512,6 +1599,340 @@ export interface components {
             items: unknown[];
             cursor?: string;
         };
+        /** @description An endpoint's record in the graph, with its party. */
+        RegisterEndpoint: {
+            endpointId: string;
+            environment: string | null;
+            registered: boolean;
+            endpointType?: string;
+            partyId?: string;
+            transit?: boolean;
+            /** @enum {unknown} */
+            direction?: "inbound" | "outbound";
+            counterparty?: {
+                name: string;
+                type: string;
+            };
+        };
+        /** @description The revision that decides an edge at a time: the one active then, else the one that lapsed last, else the next scheduled. A proposal that awaits activation decides nothing. */
+        RegisterAgreement: {
+            agreementId: string;
+            revisionId: string;
+            /** @enum {unknown} */
+            status: "proposed" | "scheduled" | "active" | "suspended" | "terminated" | "expired" | "superseded";
+            purpose: string;
+            /** Format: date-time */
+            validFrom: string;
+            /** Format: date-time */
+            validTo?: string;
+            /** Format: date-time */
+            effectiveFrom?: string;
+            /** Format: date-time */
+            effectiveTo?: string;
+            /** Format: uuid */
+            proposalReceiptId: string;
+            /** Format: uuid */
+            activationReceiptId?: string;
+            permittedAttributes?: string[];
+            origin?: components["schemas"]["AgreementOrigin"];
+        };
+        /** @description A contract reference on the deciding revision. A literal pin is current, superseded by at, or names a version nobody registered. A range lists the registered versions it covers. A reference to a contract with no registered version, such as a data sharing agreement, is cited by reference. */
+        RegisterContractPin: {
+            type: string;
+            id: string;
+            version?: string;
+            versionRange?: {
+                min: string;
+                max: string;
+            };
+            location?: string;
+            digest?: string;
+            /** @enum {unknown} */
+            status: "current" | "superseded" | "unregistered" | "range" | "by_reference";
+            /** @description The registered versions the pin covers, newest first. */
+            registeredVersions: string[];
+            supersession?: {
+                /** Format: date-time */
+                effectiveAt: string;
+                /** Format: uuid */
+                receiptId: string;
+            };
+            supersededVersions?: string[];
+        };
+        /** @description Confirmed movement. The first and last observation come from all retained history before at, and the rest from the period. Cadence is the median gap between distinct delivery times and volume the range of delivery measurements, as drafts measure them, shown with the counts they rest on however few. */
+        RegisterMovement: {
+            /** Format: date-time */
+            firstEventTime?: string;
+            /** Format: date-time */
+            lastEventTime?: string;
+            observations: number;
+            cadence: {
+                deliveries: number;
+                gaps: number;
+                medianSeconds?: number;
+            };
+            volume: {
+                measurements: number;
+                otherBases: number;
+                /** @enum {unknown} */
+                unit?: "rows" | "bytes";
+                min?: number;
+                max?: number;
+            };
+        };
+        /** @description The attributes the period's column evidence shows were read, each with its last read and its bases, and how many of the period's observations had complete evidence, evidence that may not show every attribute, or none. */
+        AttributesRead: {
+            read: {
+                name: string;
+                /** Format: date-time */
+                lastRead: string;
+                bases: ("columnLineage" | "inputSchema")[];
+            }[];
+            observations: {
+                total: number;
+                complete: number;
+                lineageIncomplete: number;
+                lineageOmitsDataset: number;
+                noColumnEvidence: number;
+            };
+        };
+        RegisterRow: {
+            edge: components["schemas"]["Edge"];
+            provider: components["schemas"]["RegisterEndpoint"] | null;
+            consumer: components["schemas"]["RegisterEndpoint"] | null;
+            agreement: components["schemas"]["RegisterAgreement"] | null;
+            /** @description Proposals that await activation, listed when no revision is active at at. */
+            pendingProposals?: components["schemas"]["PendingProposal"][];
+            contractPins: components["schemas"]["RegisterContractPin"][];
+            movement: components["schemas"]["RegisterMovement"];
+            attributes: components["schemas"]["AttributesRead"];
+            classification: components["schemas"]["Classification"];
+            coverage: components["schemas"]["EdgeCoverage"];
+            /** @description The transit endpoints the edge's paths passed through. */
+            transitEndpointIds?: string[];
+            /**
+             * @description Confirmed when the edge moved before at, and declared when only an active agreement names it.
+             * @enum {unknown}
+             */
+            evidence: "confirmed" | "declared";
+        };
+        /** @description An edge that inferred observations alone show, listed apart because a hand-off only could have reached it. */
+        InferredEdge: {
+            edge: components["schemas"]["Edge"];
+            /** @description Inferred observations in the period. */
+            observations: number;
+            /** Format: date-time */
+            lastEventTime: string;
+            reasons: string[];
+            classification: components["schemas"]["Classification"];
+            transitEndpointIds?: string[];
+        };
+        /** @description The change to one contract dataset from fromVersion to toVersion, and the datasets it describes. */
+        ContractChange: {
+            contractDataset: string;
+            datasets: components["schemas"]["Dataset"][];
+            /** @constant */
+            addedInToVersion?: true;
+            /** @constant */
+            droppedInToVersion?: true;
+            breaking: {
+                /** @description The outermost of each dropped structure. */
+                dropped?: components["schemas"]["AttributePath"][];
+                retyped?: {
+                    path: components["schemas"]["AttributePath"];
+                    from: string;
+                    to: string;
+                }[];
+            };
+            listed: {
+                added?: components["schemas"]["AttributePath"][];
+                newlyRequired?: components["schemas"]["AttributePath"][];
+                classificationChanged?: {
+                    path: components["schemas"]["AttributePath"];
+                    from: string | null;
+                    to: string | null;
+                }[];
+                /** @description Properties only one version gives a physical type, which can't be compared. */
+                typeUnchecked?: components["schemas"]["AttributePath"][];
+            };
+        };
+        /**
+         * @description Whether the active agreement permits reading the attribute: it lists it or a structure above it, it lists other attributes, it lists none and so restricts none, or no agreement is active.
+         * @enum {unknown}
+         */
+        AttributePermission: "permitted" | "not_permitted" | "unrestricted" | "no_agreement";
+        ImpactedConsumer: {
+            edge: components["schemas"]["Edge"];
+            /** @enum {unknown} */
+            evidence: "confirmed" | "declared";
+            /** @enum {unknown} */
+            status: "affected" | "unknown" | "unaffected";
+            /**
+             * @description Why the consumer is unknown.
+             * @enum {unknown}
+             */
+            reasonCode?: "no_observations" | "no_column_evidence" | "lineage_omits_dataset" | "lineage_incomplete" | "unmatched_names";
+            /** @description Names read that match no property of fromVersion. */
+            unmatchedNames?: string[];
+            /** @description Every attribute name the period's column evidence shows the consumer read. */
+            readNames: string[];
+            affectedAttributes?: {
+                attribute: string;
+                reads: string[];
+                /** Format: date-time */
+                lastRead: string;
+                permission: components["schemas"]["AttributePermission"];
+            }[];
+            /** @description For an unknown consumer, whether its agreement permits reading each changed attribute. */
+            permissions?: {
+                attribute: string;
+                permission: components["schemas"]["AttributePermission"];
+            }[];
+            agreement: components["schemas"]["RegisterAgreement"] | null;
+            /** @description For a contract change, whether the active agreement's pins to the contract admit toVersion. */
+            pin?: {
+                /** @enum {unknown} */
+                admits: "pinned" | "in_range" | "not_admitted" | "no_pin";
+                pins: {
+                    version?: string;
+                    versionRange?: {
+                        min: string;
+                        max: string;
+                    };
+                    /** @enum {unknown} */
+                    admits: "pinned" | "in_range" | "not_admitted";
+                }[];
+            };
+            observations: components["schemas"]["AttributesRead"]["observations"];
+            transitEndpointIds?: string[];
+        };
+        Impact: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            since: string;
+            change: {
+                /** @enum {unknown} */
+                kind: "attributes" | "contract";
+                providerId: string;
+                dataset?: components["schemas"]["Dataset"];
+                attributes?: string[];
+                type?: string;
+                id?: string;
+                fromVersion?: string;
+                toVersion?: string;
+                datasets?: components["schemas"]["ContractChange"][];
+            };
+            counts: {
+                affected: number;
+                unaffected: number;
+                unknown: number;
+                inferred: number;
+            };
+            count: number;
+            consumers: components["schemas"]["ImpactedConsumer"][];
+            cursor?: string;
+            inferred?: (components["schemas"]["InferredEdge"] & {
+                /** @constant */
+                status: "unknown";
+                /** @constant */
+                reasonCode: "inferred";
+            })[];
+        };
+        Transfer: {
+            /** @enum {unknown} */
+            direction: "inbound" | "outbound";
+            counterparty: {
+                name: string;
+                type: string;
+            };
+            boundary: components["schemas"]["RegisterEndpoint"];
+            internal: components["schemas"]["RegisterEndpoint"] | null;
+            edge: components["schemas"]["Edge"];
+            classification: components["schemas"]["Classification"];
+            authority: {
+                agreement: components["schemas"]["RegisterAgreement"] | null;
+                /** @description Each contract the deciding revision cites: a registered contract with its versions, or a document cited by reference, such as a data sharing agreement, with its location and digest. */
+                contractReferences: components["schemas"]["RegisterContractPin"][];
+                pendingProposals?: components["schemas"]["PendingProposal"][];
+            };
+            movement: components["schemas"]["RegisterMovement"];
+            finding: {
+                /** @description The newest issued report that holds the edge, or null when none does. */
+                report: {
+                    /** Format: uuid */
+                    reportId: string;
+                    /** Format: date-time */
+                    reportEnd: string;
+                    /** Format: date-time */
+                    issuedAt: string;
+                } | null;
+                primary?: components["schemas"]["FindingCode"] | null;
+                findings?: components["schemas"]["FindingCode"][];
+            };
+            transitEndpointIds?: string[];
+        };
+        TransferRegister: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            since: string;
+            /** @enum {unknown} */
+            direction?: "inbound" | "outbound";
+            count: number;
+            items: components["schemas"]["Transfer"][];
+            cursor?: string;
+        };
+        ExportStamp: {
+            /** @enum {unknown} */
+            register: "consumers" | "transfers";
+            serviceVersion: string;
+            /** Format: date-time */
+            exportedAt: string;
+        };
+        ConsumerRegisterExport: components["schemas"]["ConsumerRegister"] & components["schemas"]["ExportStamp"] & unknown;
+        TransferRegisterExport: components["schemas"]["TransferRegister"] & components["schemas"]["ExportStamp"] & unknown;
+        ConsumerRegister: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            since: string;
+            subject: {
+                /** @enum {unknown} */
+                kind: "dataset" | "endpoint" | "contract";
+                dataset?: components["schemas"]["Dataset"];
+                providerId?: string;
+                /** @description Each provider of the dataset, with the dataset's classification from that provider. */
+                providers?: {
+                    providerId: string;
+                    classification: components["schemas"]["Classification"];
+                }[];
+                endpointId?: string;
+                /** @enum {unknown} */
+                role?: "provider" | "consumer";
+                endpoint?: components["schemas"]["RegisterEndpoint"];
+                type?: string;
+                id?: string;
+                registeredVersions?: string[];
+                /** @description Each dataset a registered version of the contract describes. */
+                datasets?: {
+                    dataset: components["schemas"]["Dataset"];
+                    contractDatasets: {
+                        version: string;
+                        contractDataset: string;
+                        /** @enum {unknown} */
+                        join: "derived" | "mapping";
+                    }[];
+                }[];
+            };
+            count: number;
+            items: components["schemas"]["RegisterRow"][];
+            cursor?: string;
+            inferred?: components["schemas"]["InferredEdge"][];
+        };
         Evidence: {
             receipt: components["schemas"]["Receipt"];
             sourceId: string;
@@ -2119,8 +2540,21 @@ export interface components {
     parameters: {
         MinimumCheckpoint: components["schemas"]["CheckpointPosition"];
         Environment: string;
-        /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+        /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
         Cursor: string;
+        ExportFormat: "csv" | "json";
+        /** @description Only edges from this provider, after aliases. */
+        ProviderFilter: string;
+        /** @description Only edges to this consumer, after aliases. */
+        ConsumerFilter: string;
+        /** @description With name, only edges for this dataset. */
+        NamespaceFilter: string;
+        /** @description With namespace, only edges for this dataset. */
+        NameFilter: string;
+        /** @description With contractType and contractId, only the contract provider's edges, after aliases, for a dataset that a registered version of the contract describes: by an identity its adapter derived, or by an activated agreement's mapping to one of its contract datasets. */
+        ContractProviderFilter: string;
+        ContractTypeFilter: string;
+        ContractIdFilter: string;
         ReceiptId: string;
         Id: string;
     };
@@ -2434,7 +2868,7 @@ export interface operations {
             query?: {
                 minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
                 environment?: components["parameters"]["Environment"];
-                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
                 cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
@@ -2465,8 +2899,20 @@ export interface operations {
             query?: {
                 minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
                 environment?: components["parameters"]["Environment"];
-                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description Only edges from this provider, after aliases. */
+                providerId?: components["parameters"]["ProviderFilter"];
+                /** @description Only edges to this consumer, after aliases. */
+                consumerId?: components["parameters"]["ConsumerFilter"];
+                /** @description With name, only edges for this dataset. */
+                namespace?: components["parameters"]["NamespaceFilter"];
+                /** @description With namespace, only edges for this dataset. */
+                name?: components["parameters"]["NameFilter"];
+                /** @description With contractType and contractId, only the contract provider's edges, after aliases, for a dataset that a registered version of the contract describes: by an identity its adapter derived, or by an activated agreement's mapping to one of its contract datasets. */
+                contractProviderId?: components["parameters"]["ContractProviderFilter"];
+                contractType?: components["parameters"]["ContractTypeFilter"];
+                contractId?: components["parameters"]["ContractIdFilter"];
             };
             header?: never;
             path?: never;
@@ -2496,8 +2942,20 @@ export interface operations {
             query?: {
                 minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
                 environment?: components["parameters"]["Environment"];
-                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description Only edges from this provider, after aliases. */
+                providerId?: components["parameters"]["ProviderFilter"];
+                /** @description Only edges to this consumer, after aliases. */
+                consumerId?: components["parameters"]["ConsumerFilter"];
+                /** @description With name, only edges for this dataset. */
+                namespace?: components["parameters"]["NamespaceFilter"];
+                /** @description With namespace, only edges for this dataset. */
+                name?: components["parameters"]["NameFilter"];
+                /** @description With contractType and contractId, only the contract provider's edges, after aliases, for a dataset that a registered version of the contract describes: by an identity its adapter derived, or by an activated agreement's mapping to one of its contract datasets. */
+                contractProviderId?: components["parameters"]["ContractProviderFilter"];
+                contractType?: components["parameters"]["ContractTypeFilter"];
+                contractId?: components["parameters"]["ContractIdFilter"];
             };
             header?: never;
             path?: never;
@@ -2527,7 +2985,7 @@ export interface operations {
             query?: {
                 minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
                 environment?: components["parameters"]["Environment"];
-                /** @description Continuation after the last item of the previous page in the same environment. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
                 cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
@@ -2860,6 +3318,206 @@ export interface operations {
             202: components["responses"]["Pending"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readConsumerRegister: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description With name, a dataset subject. */
+                namespace?: string;
+                name?: string;
+                /** @description A contract subject's provider, or an optional provider for a dataset subject. */
+                providerId?: string;
+                /** @description With role, an endpoint subject. */
+                endpointId?: string;
+                role?: "provider" | "consumer";
+                /** @description With providerId and id, a contract subject. */
+                type?: string;
+                id?: string;
+                /** @description The time to read. Defaults to now. */
+                at?: string;
+                /** @description The start of the period measured. Defaults to seven days before at. */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The register, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsumerRegister"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readTransferRegister: {
+        parameters: {
+            query?: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                cursor?: components["parameters"]["Cursor"];
+                direction?: "inbound" | "outbound";
+                /** @description The time to read. Defaults to now. */
+                at?: string;
+                /** @description The start of the period measured. Defaults to seven days before at. */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The register, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferRegister"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    exportConsumerRegister: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                format: components["parameters"]["ExportFormat"];
+                /** @description With name, a dataset subject. */
+                namespace?: string;
+                name?: string;
+                /** @description A contract subject's provider, or an optional provider for a dataset subject. */
+                providerId?: string;
+                /** @description With role, an endpoint subject. */
+                endpointId?: string;
+                role?: "provider" | "consumer";
+                /** @description With providerId and id, a contract subject. */
+                type?: string;
+                id?: string;
+                /** @description The time to read. Defaults to now. */
+                at?: string;
+                /** @description The start of the period measured. Defaults to seven days before at. */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole register as a file, named in Content-Disposition for the register, its subject and checkpoint. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsumerRegisterExport"];
+                    "text/csv": string;
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    exportTransferRegister: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                format: components["parameters"]["ExportFormat"];
+                direction?: "inbound" | "outbound";
+                /** @description The time to read. Defaults to now. */
+                at?: string;
+                /** @description The start of the period measured. Defaults to seven days before at. */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole register as a file, named in Content-Disposition for the register, its subject and checkpoint. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferRegisterExport"];
+                    "text/csv": string;
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readImpact: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                /** @description Continuation after the last item of the previous page of the same query, with the same environment and filters. Sort keys derive from content, so a cursor remains valid while the projection advances. Each page reports the checkpoint it read. */
+                cursor?: components["parameters"]["Cursor"];
+                providerId: string;
+                /** @description With name and attribute, an attribute change. */
+                namespace?: string;
+                name?: string;
+                /** @description A changed attribute. Repeat for up to 50. */
+                attribute?: string[];
+                /** @description With id, fromVersion and toVersion, a contract change. */
+                type?: string;
+                id?: string;
+                fromVersion?: string;
+                toVersion?: string;
+                /** @description The time to read. Defaults to now. */
+                at?: string;
+                /** @description The start of the period whose evidence is read. Defaults to seven days before at. */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The impact of the change, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Impact"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             422: components["responses"]["Error"];
         };
     };
