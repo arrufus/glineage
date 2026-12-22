@@ -11,6 +11,8 @@ the M4 coverage check and adds what the screens need:
 
 The first report is issued, then a late delivery interrupts a checkpoint and an operator withdraws the staging run.
 The browser test reissues the report, which withdraws two findings and keeps the first report as issued.
+
+`seed_stewardship` seeds a service of its own for the M13 writes, so they change nothing the other tests read.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -54,6 +56,19 @@ CASE_PRINCIPALS = {
     "classifier": {"permissions": ["classification:write"]},
 }
 CASE_PATHS = {"registry": "/api/v1/registry/commands", "ingest": LINEAGE, "preview": "/api/v1/reports/preview"}
+
+# The M13 stewards, one for each endpoint's party, who write in the browser, with a classifier and a registrar who
+# accepts discovery's suggestions.
+STEWARD_PRINCIPALS = {
+    "crm-steward": {"permissions": ["agreement:write", "contract:write", "graph:read"], "partyIds": ["crm-team"]},
+    "billing-steward": {"permissions": ["agreement:write", "contract:write", "graph:read"], "partyIds": ["billing-team"]},
+    "finance-steward": {"permissions": ["agreement:write", "graph:read"], "partyIds": ["finance-team"]},
+    "classifier": {"permissions": ["classification:write", "graph:read"]},
+    "registrar": {"permissions": ["registry:write", "graph:read", "diagnostics:read"]},
+    "issuer": {"permissions": ["graph:read", "report:issue"]},
+}
+ERP = "erp://finance"
+CONTRACT = ("ODCS", "crm-customer")
 
 
 def require(condition, message):
@@ -259,3 +274,70 @@ def seed(client, headers):
         "dormantFinding": dormant, "lateReceipt": late["receiptId"], "withdrawnReceipt": staging["receiptId"],
         "rejectedReceipt": rejected.json()["receiptId"], "agreements": agreements,
     }
+
+
+def seed_stewardship(client, headers):
+    """Seed an active agreement from CRM to billing, and an undeclared flow from billing to the ledger, then issue a report.
+
+    The ledger reads billing's invoices hourly, with row counts, so the flow's draft has a cadence and volume limits a
+    steward can keep or leave out. CRM registers two versions of a contract, and a classification list is set. After
+    the report, billing reads two datasets no mapping covers, and a job outside the source's scopes is refused, for
+    discovery to suggest. Returns the report and the records the stewardship tests write to.
+    """
+    numbers = count(1)
+
+    def post(path, principal, body):
+        response = client.post(path, headers=headers[principal], json=body)
+        require(response.status_code < 300, f"{path} returned {response.status_code}: {response.text}")
+        return response.json()
+
+    def registry(kind, data, principal="operator"):
+        return post("/api/v1/registry/commands", principal,
+                    {"version": 1, "kind": kind, "commandId": f"{kind}-{next(numbers)}", "data": data})
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    start = now - timedelta(hours=8)
+    for endpoint, kind, party in ((CRM, "data_store", "crm-team"), (BILLING, "application", "billing-team"),
+                                  (LEDGER, "application", "finance-team")):
+        registry("register_endpoint", {"endpointId": endpoint, "endpointType": kind, "environment": "production",
+                                       "partyId": party})
+    for name, endpoint in (("crm.*", CRM), ("billing.*", BILLING)):
+        registry("register_mapping", {"entityKind": "dataset", "namespace": WAREHOUSE, "name": name, "endpointId": endpoint})
+    for job, endpoint in (("billing", BILLING), ("ledger", LEDGER)):
+        registry("register_mapping", {"entityKind": "job", "namespace": JOBS, "name": job, "endpointId": endpoint})
+    registry("register_source", {"sourceId": SOURCE, "environment": "production",
+                                 "jobScopes": [{"namespace": JOBS, "name": job} for job in ("billing", "ledger")]})
+    agreement = CUSTOMERS.replace(".", "-")
+    registry("propose_agreement", {"agreementId": agreement, "revisionId": "v1", "providerId": CRM, "consumerId": BILLING,
+                                   "purpose": "Bill from CRM customers", "validFrom": stamp(start),
+                                   "selectors": [{"namespace": WAREHOUSE, "name": CUSTOMERS}]}, "crm-steward")
+    registry("activate_agreement", {"agreementId": agreement, "revisionId": "v1", "effectiveAt": stamp(start)}, "crm-steward")
+    # The M9 adoption case's contract documents, registered by CRM's steward.
+    case = json.loads((CONFORMANCE / "contract-adoption.case.json").read_text())
+    for step in case["steps"]:
+        if step["op"] == "registry" and step["payload"]["kind"] == "register_contract":
+            registry("register_contract", {**step["payload"]["data"], "providerId": CRM}, "crm-steward")
+    registry("set_classification_scale", {"labels": ["public", "internal", "confidential"],
+                                          "reason": "The organization's data handling policy"}, "classifier")
+
+    producer = lambda event: post(LINEAGE, "producer", event)  # noqa: E731
+    producer(run("billing", now - timedelta(hours=1), [dataset(WAREHOUSE, CUSTOMERS)]))
+    for hour in range(6):
+        last = producer(run("ledger", start + timedelta(hours=1 + hour), [dataset(WAREHOUSE, "billing.invoices", rows=100 + hour)]))
+    deadline = time.monotonic() + 30
+    body = {"reportEnd": stamp(now), "lookbackSeconds": 9 * 3600, "minCheckpoint": last["checkpoint"]}
+    while (issued := post("/api/v1/reports", "issuer", body)).get("status") == "pending":
+        require(time.monotonic() < deadline, "projection did not catch up")
+        time.sleep(0.2)
+    report = client.get(f"/api/v1/reports/{issued['reportId']}", headers=headers["reader"]).raise_for_status().json()
+    primary = {row["edge"]["dataset"]["name"]: row["primary"] for row in report["rows"]}
+    require(set(primary) == {CUSTOMERS, "billing.invoices"} and primary["billing.invoices"] == "undeclared_flow",
+            f"stewardship report {primary}")
+
+    producer(run("billing", now - timedelta(minutes=30), [dataset(ERP, "ap.invoices"), dataset(ERP, "ap.payments")]))
+    refused = client.post(LINEAGE, headers=headers["producer"], json=run("unscoped", now - timedelta(minutes=20)))
+    require(refused.status_code == 403 and refused.json()["code"] == "job_out_of_scope", f"refused run {refused.text}")
+    return {"report": issued["reportId"], "reportEnd": stamp(now), "agreement": agreement,
+            "flow": {"provider": BILLING, "consumer": LEDGER, "namespace": WAREHOUSE, "name": "billing.invoices"},
+            "contract": {"providerId": CRM, "type": CONTRACT[0], "id": CONTRACT[1]},
+            "dataset": {"providerId": CRM, "namespace": WAREHOUSE, "name": CUSTOMERS}, "sourceId": SOURCE, "discovered": ERP}

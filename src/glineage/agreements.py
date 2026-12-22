@@ -228,6 +228,21 @@ def _party(cursor, endpoint):
     return row["party"]
 
 
+def endpoint_parties(cursor, endpoint_ids):
+    """Each endpoint's party. An endpoint registration never changes, so this holds at any checkpoint after it."""
+    return {row["endpoint_id"]: row["party"] for row in cursor.execute(
+        "SELECT endpoint_id, data ->> 'partyId' AS party FROM registry_endpoint WHERE endpoint_id = ANY(%s)",
+        (sorted(set(endpoint_ids)),),
+    )}
+
+
+def with_parties(item, revision, parties):
+    """An agreement read's party fields: the parties of the agreement's own endpoints, which authorize its commands.
+    The endpoints themselves are shown after aliases, as reports show them."""
+    return {**item, "providerPartyId": parties.get(revision.data["providerId"]),
+            "consumerPartyId": parties.get(revision.data["consumerId"])}
+
+
 def authorize_command(cursor, checkpoint, actor, kind, data):
     # Contract supersession and registration act for the provider, whose endpoint names the party.
     if kind in ("supersede_contract_version", "register_contract"):

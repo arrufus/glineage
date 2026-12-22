@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from . import cli_backfill, cli_onboarding as onboarding
+from . import cli_backfill, cli_onboarding as onboarding, cli_registry
 
 
 _REGISTRY = "/api/v1/registry/commands"
@@ -80,6 +80,26 @@ def _contract_query(args, path):
 def _query(path, **params):
     present = {key: value for key, value in params.items() if value is not None}
     return "GET", path + ("?" + urlencode(present) if present else ""), None
+
+
+def _awaiting_query(args):
+    params = [("partyId", party) for party in args.party]
+    params += [(key, value) for key, value in (("lapsingWithin", args.lapsing_within),
+                                               ("minCheckpoint", args.min_checkpoint)) if value is not None]
+    return "GET", "/api/v1/awaiting?" + urlencode(params), None
+
+
+def _show_awaiting(result):
+    print(f"Awaiting {', '.join(result['partyIds'])} at {result['at']} (checkpoint {result['checkpoint']})")
+    sections = (("To activate", "toActivate", "proposed {proposedAt} by {proposedBy} for {proposalPartyIds}"),
+                ("Awaiting the provider", "awaitingProvider", "proposed {proposedAt}, awaits {providerPartyId}"),
+                (f"Lapsing within {result['lapsingWithin']} days", "lapsing", "ends {endsAt}, {reason}"))
+    for title, key, detail in sections:
+        print(f"{title}: {len(result[key]) or 'none'}")
+        for item in result[key]:
+            fields = {**item, "proposalPartyIds": ", ".join(item["proposalPartyIds"])}
+            print(f"  {item['agreementId']} revision {item['revisionId']}  {item['providerId']} → {item['consumerId']}  "
+                  + detail.format(**fields))
 
 
 def _show_list(result):
@@ -322,6 +342,7 @@ def _parser():
     imported.set_defaults(prepare=onboarding.import_command)
     onboarding.add_parsers(groups, Path)
     cli_backfill.add_parsers(groups)
+    cli_registry.add_parsers(groups, Path)
 
     register = contract.add_parser("register", help="Register a contract version from a command file and its document")
     register.add_argument("file", type=Path, help="A register_contract command file without document and mediaType")
@@ -394,6 +415,12 @@ def _parser():
     agreements.set_defaults(prepare=lambda args: _query(
         "/api/v1/agreements", at=args.at, providerId=args.provider, consumerId=args.consumer, status=args.status,
         minCheckpoint=args.min_checkpoint, cursor=args.cursor))
+    waiting = agreement.add_parser("awaiting", help="What awaits parties: revisions to activate, their own proposals, "
+                                                    "and revisions that lapse soon")
+    waiting.add_argument("--party", action="append", required=True, help="A party ID. Repeat for more.")
+    waiting.add_argument("--lapsing-within", type=int, help="Days ahead to list lapsing revisions, 1 to 366. Default 30.")
+    waiting.add_argument("--min-checkpoint", type=int)
+    waiting.set_defaults(prepare=_awaiting_query)
 
     for action in ("endpoints", "edges", "observations", "diagnostics"):
         command = graph.add_parser(action)
@@ -537,6 +564,9 @@ def _show(result):
         return
     if isinstance(result, dict) and "proposals" in result and "notProposed" in result:
         onboarding.show_import(result)
+        return
+    if isinstance(result, dict) and "toActivate" in result and "lapsing" in result:
+        _show_awaiting(result)
         return
     if isinstance(result, dict) and "subject" in result and "permissions" in result:
         print(f"Signed in as {result['subject']}: {', '.join(result['permissions']) or 'no grants'}")

@@ -45,7 +45,10 @@ def _credentials():
         "producer": {"permissions": ["ingest:write"], "sourceId": SOURCE},
         "airflow": {"permissions": ["ingest:write"], "sourceId": AIRFLOW_SOURCE},
         "monitor": {"permissions": ["coverage:write"], "sourceId": SOURCE},
-        "steward": {"permissions": ["agreement:write", "contract:write", "classification:write"], "partyIds": ["quickstart-crm"]},
+        # The provider's steward, and the consumer's, who can propose but not activate. Both read the pages they write from.
+        "steward": {"permissions": ["agreement:write", "contract:write", "classification:write", "graph:read"],
+                    "partyIds": ["quickstart-crm"]},
+        "billing-steward": {"permissions": ["agreement:write", "graph:read"], "partyIds": ["quickstart-billing"]},
         "issuer": {"permissions": ["report:issue"]},
         "maintainer": {"permissions": ["diagnostics:read", "evidence:correct", "projection:rebuild", "evidence:retain"]},
     }

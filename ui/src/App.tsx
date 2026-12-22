@@ -176,7 +176,8 @@ function Shell({ session, path, navigate, onSignOut }: {
   onSignOut: () => void;
 }) {
   const granted = (permission: string) => session.permissions.includes(permission);
-  const entries = ROUTES.filter((route) => route.nav && granted(route.permission));
+  const entries = ROUTES.filter((route) => route.nav && granted(route.permission)
+    && (!route.forParties || session.partyIds.length > 0));
   const found = match(path);
   useEffect(() => {
     if (path === "/" && entries.length) navigate(entries[0].path as string, true);
@@ -223,7 +224,8 @@ function Shell({ session, path, navigate, onSignOut }: {
           </nav>
         )}
         <p className="who">
-          Signed in as <strong>{session.name ?? session.subject}</strong>{" "}
+          Signed in as <strong>{session.name ?? session.subject}</strong>
+          {session.partyIds.length > 0 && <>, for {session.partyIds.join(", ")}</>}{" "}
           <button type="button" onClick={onSignOut}>Sign out</button>
         </p>
       </header>

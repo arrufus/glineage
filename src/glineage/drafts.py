@@ -15,6 +15,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from .agreements import endpoint_parties
 from .aliases import canonical, load_aliases
 from .attribute_checks import column_basis
 from .coverage import Interval
@@ -199,7 +200,12 @@ def _drafts(cursor, checkpoint, report, rows, defaults):
     columns_read = load_columns_read(cursor, checkpoint, every) if every else frozenset()
     # Reports issued before a setting existed fall back to the service's.
     settings = {**defaults, **report["settings"]}
-    return [draft(row, observations, columns_read, settings) for row, observations in zip(rows, found, strict=True)]
+    # Each endpoint's party, so a page knows whose proposal a draft would be. The registry keeps only the terms.
+    parties = endpoint_parties(cursor, [row["edge"][key] for row in rows for key in ("providerId", "consumerId")])
+    return [{**draft(row, observations, columns_read, settings),
+             "providerPartyId": parties.get(row["edge"]["providerId"]),
+             "consumerPartyId": parties.get(row["edge"]["consumerId"])}
+            for row, observations in zip(rows, found, strict=True)]
 
 
 def _issued(cursor, report_id):

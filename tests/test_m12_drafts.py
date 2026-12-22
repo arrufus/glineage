@@ -316,6 +316,9 @@ def test_drafts_read_issued_reports_and_previews_under_graph_read(service, airfl
     report = issued(service)
     from_report = drafts(service, reportId=report["reportId"], draftIds=[draft_id(EDGE)])
     assert from_report["drafts"][0]["proposal"] == preview_drafts["drafts"][0]["proposal"]
+    # Each draft names its endpoints' parties, so a page knows who may propose it and who activates it.
+    assert {key: from_report["drafts"][0][key] for key in ("providerPartyId", "consumerPartyId")} == {
+        "providerPartyId": "crm-team", "consumerPartyId": "billing-team"}
 
     assert drafts(service, expected=404, reportId=str(uuid4()))["code"] == "report_not_found"
     missing = drafts(service, expected=404, reportId=report["reportId"], draftIds=["0" * 16])

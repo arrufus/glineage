@@ -5,10 +5,11 @@ import {
 // AC-24: each role sees only what its grants allow. The API refuses the rest too, which the API tests check.
 const ROLES = [
   { role: "a reader", user: "rita", groups: ["readers"], screens: ["Reports", "Graph", "Agreements", "Contracts"],
-    refused: ["/issue", "/operations", "/diagnostics"] },
+    refused: ["/issue", "/operations", "/discovery", "/diagnostics"] },
   { role: "an issuer", user: "isaac", groups: ["readers", "issuers"],
-    screens: ["Reports", "Graph", "Agreements", "Contracts", "Issue a report"], refused: ["/operations", "/diagnostics"] },
-  { role: "an operator", user: "otto", groups: ["operators"], screens: ["Operations", "Diagnostics"],
+    screens: ["Reports", "Graph", "Agreements", "Contracts", "Issue a report"],
+    refused: ["/operations", "/discovery", "/diagnostics"] },
+  { role: "an operator", user: "otto", groups: ["operators"], screens: ["Operations", "Discovery", "Diagnostics"],
     refused: ["/reports", "/graph", "/contracts", "/issue"] },
   // The producer's grants come from its subject, as a machine client's do, and include no screen.
   { role: "a producer", user: "pilot-producer", groups: [], screens: [], refused: ["/graph", "/reports"] },

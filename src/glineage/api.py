@@ -19,11 +19,15 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Redire
 
 from .agreements import AGREEMENT_MODELS
 from .auth import AuthConfig, Authenticator
+from .awaiting import DEFAULT_WINDOW_DAYS, MAX_WINDOW_DAYS, awaiting
 from .contract_adapters import DEFAULT_ADAPTERS, KNOWN_ADAPTERS, enabled_adapters, parse_adapter_setting
 from .adoption import read_adoption
 from .classification import CLASSIFICATION_MODELS
 from .contract_registry import CONTRACT_MODELS, prepare as prepare_contract
-from .contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event
+from .checks import CheckRequest, document as check_document, run as run_check
+from .contracts import (
+    FACET_SCHEMAS, MAX_JSON_DEPTH, OPENLINEAGE_SCHEMA, SCHEMAS, ContractError, parse_json_document, validate_run_event,
+)
 from .db import migrate
 from .discovery import MAX_SPLIT, endpoint_groups, scope_suggestions
 from .drafts import DraftRequest, agreement_drafts
@@ -44,6 +48,9 @@ from .storage import Store, utc_now
 
 
 _DEFAULT_MAX_BYTES = 2 * 1024 * 1024
+# A check's body holds up to 50 commands. Each, as it would be sent, keeps the event limit.
+_CHECK_BODY_FACTOR = 8
+_WRITE_PERMISSIONS = ("registry:write", "agreement:write", "contract:write", "classification:write")
 _DEFAULT_POOL_SIZE = 10
 _INGEST_MESSAGES = {
     "malformed_event": "Malformed OpenLineage run event",
@@ -104,6 +111,16 @@ def _validation_error(error, prefix=()):
     return ServiceError(422, "invalid_request", "Request does not match the interface contract", path=_pointer((*prefix, *issue["loc"])))
 
 
+def _command_permission(kind):
+    if kind in AGREEMENT_MODELS or kind in IMPORT_MODELS:
+        return "agreement:write"
+    if kind in CONTRACT_MODELS:
+        return "contract:write"
+    if kind in CLASSIFICATION_MODELS:
+        return "classification:write"
+    return "registry:write"
+
+
 async def _body(request: Request, limit: int) -> bytes:
     length = request.headers.get("content-length")
     if length and length.isascii() and length.isdecimal():
@@ -118,9 +135,9 @@ async def _body(request: Request, limit: int) -> bytes:
     return bytes(body)
 
 
-def _json(raw: bytes):
+def _json(raw: bytes, max_depth=MAX_JSON_DEPTH):
     try:
-        return parse_json_document(raw)
+        return parse_json_document(raw, max_depth=max_depth)
     except ContractError as error:
         if error.code == "unsupported_value":
             raise ServiceError(422, error.code, str(error)) from error
@@ -289,12 +306,8 @@ def create_app(
             raise ServiceError(422, "invalid_request", "Command contains values outside the storage format") from error
         return JSONResponse(result, status_code=status)
 
-    @app.post("/api/v1/registry/commands")
-    async def register(request: Request):
-        actor = auth.authenticate(request.headers.get("authorization"))
-        if not actor.permissions.intersection(("registry:write", "agreement:write", "contract:write", "classification:write")):
-            raise ServiceError(403, "forbidden", "The principal lacks a registry write permission")
-        raw = await _body(request, max_event_bytes)
+    def prepare_command(actor, raw):
+        """Validate a registry command's bytes and prepare its data, as both sending and checking it do."""
         document = _json(raw)
         try:
             command = RegistryCommand.model_validate(document)
@@ -302,15 +315,7 @@ def create_app(
             raise _validation_error(error) from error
         if type(document["version"]) is not int:
             raise ServiceError(422, "invalid_request", "Registry version must be an integer", path="/version")
-        if command.kind in AGREEMENT_MODELS or command.kind in IMPORT_MODELS:
-            permission = "agreement:write"
-        elif command.kind in CONTRACT_MODELS:
-            permission = "contract:write"
-        elif command.kind in CLASSIFICATION_MODELS:
-            permission = "classification:write"
-        else:
-            permission = "registry:write"
-        if permission not in actor.permissions:
+        if _command_permission(command.kind) not in actor.permissions:
             raise ServiceError(403, "forbidden", "The principal lacks the required command permission")
         model = (AGREEMENT_MODELS.get(command.kind) or REGISTRY_MODELS.get(command.kind) or CONTRACT_MODELS.get(command.kind)
                  or CLASSIFICATION_MODELS.get(command.kind) or IMPORT_MODELS.get(command.kind))
@@ -321,16 +326,48 @@ def create_app(
         except ValidationError as error:
             raise _validation_error(error, ("data",)) from error
         parsed = None
+        # Digest and parsing depend only on the command, so they run before the ledger lock.
         if command.kind in CONTRACT_MODELS:
-            # Digest and parsing depend only on the command, so they run before the ledger lock.
-            data, parsed = await run_in_threadpool(prepare_contract, adapters, data)
+            data, parsed = prepare_contract(adapters, data)
         if command.kind in IMPORT_MODELS:
-            data, parsed = await run_in_threadpool(prepare_import, data)
+            data, parsed = prepare_import(data)
+        return document, data, raw.decode("utf-8"), parsed
+
+    def registry_writer(request):
+        actor = auth.authenticate(request.headers.get("authorization"))
+        if not actor.permissions.intersection(_WRITE_PERMISSIONS):
+            raise ServiceError(403, "forbidden", "The principal lacks a registry write permission")
+        return actor
+
+    @app.post("/api/v1/registry/commands")
+    async def register(request: Request):
+        actor = registry_writer(request)
+        raw = await _body(request, max_event_bytes)
+        document, data, original_json, parsed = await run_in_threadpool(prepare_command, actor, raw)
         try:
-            status, result = await run_in_threadpool(store.register, actor, document, data, raw.decode("utf-8"), parsed)
+            status, result = await run_in_threadpool(store.register, actor, document, data, original_json, parsed)
         except DataError as error:
             raise ServiceError(422, "invalid_request", "Command contains values outside the storage format") from error
         return JSONResponse(result, status_code=status)
+
+    @app.post("/api/v1/registry/checks")
+    async def check_commands(request: Request):
+        """Check commands as sending them would, without recording them. A refusal is an outcome, not an error."""
+        actor = registry_writer(request)
+        raw = await _body(request, max_event_bytes * _CHECK_BODY_FACTOR)
+        try:
+            # A command sits three levels below the request, and is checked at the depth sending it allows.
+            body = CheckRequest.model_validate(_json(raw, max_depth=MAX_JSON_DEPTH + 3))
+            documents = []
+            for index, item in enumerate(body.commands):
+                try:
+                    documents.append(check_document(item))
+                except ValidationError as error:
+                    raise _validation_error(error, ("commands", index)) from error
+        except ValidationError as error:
+            raise _validation_error(error) from error
+        return await run_in_threadpool(run_check, store, actor, documents, body.reportId, prepare_command,
+                                       max_event_bytes)
 
     @app.get("/api/v1/endpoints")
     @app.get("/api/v1/edges")
@@ -491,6 +528,15 @@ def create_app(
         # Documents may hold sensitive terms, so only operators read them. Readers see the parsed record.
         actor_for(request, "diagnostics:read")
         return read_contract_document(store, provider_id, contract_type, contract_id, version)
+
+    @app.get("/api/v1/awaiting")
+    def awaiting_parties(request: Request,
+                         party_ids: Annotated[list[Identifier], Query(alias="partyId", min_length=1, max_length=50)],
+                         lapsing_within: Annotated[int, Query(alias="lapsingWithin", ge=1, le=MAX_WINDOW_DAYS)] =
+                         DEFAULT_WINDOW_DAYS,
+                         minimum: _QUERY_MINIMUM = None):
+        actor_for(request, "graph:read")
+        return awaiting(store, party_ids, lapsing_within, minimum)
 
     @app.get("/api/v1/agreements/{agreement_id:path}")
     def agreement_history(request: Request, agreement_id: str, minimum: _QUERY_MINIMUM = None):

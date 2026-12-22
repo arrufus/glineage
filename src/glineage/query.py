@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import timezone
 import json
 
-from .agreements import contract_key, load_revisions, project_revision
+from .agreements import contract_key, endpoint_parties, load_revisions, project_revision, with_parties
 from .aliases import canonical, load_aliases
 from .classification import load_classification_resolver
 from .contracts import ContractError, parse_json_document
@@ -290,7 +290,10 @@ def list_agreements(store, at=None, provider=None, consumer=None, status=None, m
     key = _after(after, "agreements", scope)
     with _snapshot(store, minimum) as (cursor, checkpoint):
         aliases = load_aliases(cursor, checkpoint)
-        revisions = [project_revision(revision, aliases) for revision in load_revisions(cursor, checkpoint)]
+        recorded = load_revisions(cursor, checkpoint)
+        parties = endpoint_parties(cursor, [endpoint for revision in recorded
+                                            for endpoint in (revision.data["providerId"], revision.data["consumerId"])])
+    revisions = [project_revision(revision, aliases) for revision in recorded]
     provider = canonical(provider, aliases) if provider else None
     consumer = canonical(consumer, aliases) if consumer else None
     by_agreement = {}
@@ -308,8 +311,9 @@ def list_agreements(store, at=None, provider=None, consumer=None, status=None, m
         if (provider and endpoints[0] != provider) or (consumer and endpoints[1] != consumer) or (
                 status and document["status"] != status):
             continue
-        items.append({"agreementId": agreement_id, "providerId": endpoints[0], "consumerId": endpoints[1],
-                      "status": document["status"], "revisions": len(group), "revision": document})
+        items.append(with_parties({"agreementId": agreement_id, "providerId": endpoints[0], "consumerId": endpoints[1],
+                                   "status": document["status"], "revisions": len(group), "revision": document},
+                                  deciding, parties))
     result = {"checkpoint": checkpoint, "at": at.isoformat(), "items": items[:_PAGE_SIZE]}
     if len(items) > _PAGE_SIZE:
         result["cursor"] = _cursor("agreements", scope, [at.isoformat(), items[_PAGE_SIZE - 1]["agreementId"]])
@@ -347,10 +351,12 @@ def read_agreement(store, agreement_id, minimum):
     at = Instant.parse(store.clock().isoformat())
     with _snapshot(store, minimum) as (cursor, checkpoint):
         revisions = load_revisions(cursor, checkpoint, agreement_id)
+        parties = endpoint_parties(cursor, [revision.data[key] for revision in revisions[:1]
+                                            for key in ("providerId", "consumerId")])
     if not revisions:
         raise ServiceError(404, "agreement_not_found", "Agreement was not found at this checkpoint")
-    return {"agreementId": agreement_id, "checkpoint": checkpoint,
-            "revisions": [revision.as_of(at) for revision in revisions]}
+    return with_parties({"agreementId": agreement_id, "checkpoint": checkpoint,
+                         "revisions": [revision.as_of(at) for revision in revisions]}, revisions[0], parties)
 
 
 def read_evidence(store, receipt_id):

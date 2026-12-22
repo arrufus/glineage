@@ -8,7 +8,7 @@ aliases. See docs/m9-classification-adoption-plan.md.
 
 from collections import namedtuple
 
-from .agreements import _within, load_revisions, project_revision
+from .agreements import _within, endpoint_parties, load_revisions, project_revision
 from .aliases import canonical, load_aliases
 from .classification import _newest_first
 from .coverage import EARLIEST
@@ -132,6 +132,8 @@ def read_adoption(store, provider, kind, identifier, at=None, since=None, minimu
     with _snapshot(store, minimum) as (cursor, checkpoint):
         aliases = load_aliases(cursor, checkpoint)
         provider = canonical(provider, aliases)
+        # The provider's party alone supersedes the contract's versions.
+        party = endpoint_parties(cursor, [provider]).get(provider)
         registered = {}
         for row in cursor.execute(
             """SELECT provider_id, contract_version, position, receipt_id FROM projection_contract
@@ -163,7 +165,8 @@ def read_adoption(store, provider, kind, identifier, at=None, since=None, minimu
     superseded = sorted(contract.superseded(end).values(), key=lambda record: (Instant.parse(record["effectiveAt"]),
                                                                                record["version"]))
     return {
-        "checkpoint": checkpoint, "contract": {"providerId": provider, "type": kind, "id": identifier},
+        "checkpoint": checkpoint,
+        "contract": {"providerId": provider, "providerPartyId": party, "type": kind, "id": identifier},
         "at": end.isoformat(), "since": start.isoformat(),
         "registeredVersions": [item.version for item in contract.registered],
         "supersededVersions": [{"version": record["version"], "effectiveAt": record["effectiveAt"],

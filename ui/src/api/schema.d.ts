@@ -130,6 +130,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registry/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Check up to 50 registry commands without recording them. The registry runs them in order, through the code that sends them, as if each one before was accepted, inside one transaction that it then rolls back. A check appends nothing and reserves nothing, so a command can still be refused when it is sent. The first refusal ends the check. The route needs a registry write permission, and each command the permission sending it needs. A refusal, including a missing permission, is an outcome in the 200 response. Each command, as it would be sent, keeps the size limit sending has, and the request may be up to eight times that. An accepted command's effect needs graph:read, and a source registration's also needs diagnostics:read. Without them, the outcomes come alone. */
+        post: operations["checkRegistryCommands"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/coverage/commands": {
         parameters: {
             query?: never;
@@ -319,6 +336,23 @@ export interface paths {
         };
         /** @description Agreements in ID order, each with the revision that decides its status at a time: the one active then, or else the one proposed last. Endpoints follow aliases, as reports show them. */
         get: operations["listAgreements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/awaiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What awaits the parties named: proposed revisions whose provider belongs to one of them, which only they can activate; revisions they proposed whose provider belongs to another party; and active revisions of their agreements whose validity ends, or whose suspension or termination takes effect, within the window. A revision that a successor supersedes doesn't lapse. The read records nothing. */
+        get: operations["readAwaiting"];
         put?: never;
         post?: never;
         delete?: never;
@@ -705,6 +739,125 @@ export interface components {
             kind: "register_endpoint" | "register_mapping" | "set_alias" | "register_source";
             data: Record<string, never>;
         };
+        RegistryCheck: {
+            commands: (components["schemas"]["RegistryCommand"] | components["schemas"]["RegistryCheckBuild"])[];
+            /**
+             * Format: uuid
+             * @description The issued report the write started from. An edge it holds takes its findings from it. Other edges take theirs from the newest issued report that holds them.
+             */
+            reportId?: string;
+        };
+        RegistryCheckBuild: {
+            kind: string;
+            data: Record<string, never>;
+            /** @description For a discovery suggestion, the checkpoint it was read at. For a source registration the CLI builds, the time it was built. */
+            basis?: components["schemas"]["CheckpointPosition"] | string;
+        };
+        RegistryCheckResult: {
+            /** @description The materialized checkpoint the effects were read at. */
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** @description The ledger position the commands were checked after. */
+            ledgerHead: components["schemas"]["CheckpointPosition"];
+            outcomes: components["schemas"]["RegistryCheckOutcome"][];
+        };
+        RegistryCheckOutcome: {
+            /** @description The command document to send, unchanged: the one given, or the one built. Built commands carry the ID the CLI gives them, so sending the document twice, or sending the CLI's flag form of the same write, returns the first receipt. */
+            command: Record<string, never>;
+            /**
+             * @description not_checked follows a refusal, which ends the check.
+             * @enum {unknown}
+             */
+            outcome: "accepted" | "already_recorded" | "refused" | "not_checked";
+            /** @description For already_recorded, the receipt sending the command returned. */
+            receipt?: components["schemas"]["Receipt"];
+            /** @description For refused, the status and error sending the command would return. */
+            refusal?: components["schemas"]["Error"] & {
+                status: number;
+            };
+            effect?: components["schemas"]["RegistryCheckEffect"];
+        };
+        /** @description What an accepted command would change. An agreement command shows the revision it concerns, the revisions it closes and the edges from its provider to its consumer that a selector matches, after aliases. A supersession shows the revisions in force or awaiting activation that pin the version, which reports then show with version_lag. A classification override shows the dataset's override and the edges that carry the dataset. A mapping or an alias shows the unregistered endpoints it resolves, and a source registration the refused jobs it admits that the registration before it did not. Lists stop at 200 items, and each list's count gives its full length. Commands with nothing more to show than the registry records carry no effect. */
+        RegistryCheckEffect: {
+            revision?: {
+                agreementId: string;
+                revisionId: string;
+                /** @enum {unknown} */
+                status: "proposed" | "scheduled" | "active" | "suspended" | "terminated" | "superseded" | "expired";
+                /** Format: date-time */
+                effectiveFrom?: string;
+                /** Format: date-time */
+                effectiveTo?: string;
+            };
+            closes?: {
+                agreementId: string;
+                revisionId: string;
+                /** @enum {unknown} */
+                status: "superseded" | "suspended" | "terminated";
+                /** Format: date-time */
+                effectiveAt: string;
+            }[];
+            pinnedBy?: {
+                agreementId: string;
+                revisionId: string;
+                /** @enum {unknown} */
+                status: "proposed" | "scheduled" | "active";
+            }[];
+            dataset?: components["schemas"]["Dataset"];
+            override?: {
+                before: string | null;
+                after: string | null;
+            };
+            endpoints?: {
+                endpointId: string;
+                /**
+                 * @description mapped: the endpoint's later runs resolve to toEndpointId. relinked: its evidence resolves to toEndpointId from now on.
+                 * @enum {unknown}
+                 */
+                change: "mapped" | "relinked";
+                toEndpointId: string;
+            }[];
+            endpointCount?: number;
+            edges?: components["schemas"]["RegistryCheckEdge"][];
+            edgeCount?: number;
+            admits?: {
+                namespace: string;
+                name: string;
+                refused: number;
+                /** Format: date-time */
+                firstRefusedAt: string;
+                /** Format: date-time */
+                lastRefusedAt: string;
+            }[];
+            admitCount?: number;
+        };
+        /** @description An edge with its current findings, from the newest of the 20 newest issued reports of its environments that holds it, or from the report the write started from. An edge none of them holds has a null report. */
+        RegistryCheckEdge: {
+            edge: components["schemas"]["Edge"];
+            report: {
+                /** Format: uuid */
+                reportId: string;
+                /** Format: date-time */
+                reportEnd: string;
+                /** Format: date-time */
+                issuedAt: string;
+            } | null;
+            primary?: components["schemas"]["FindingCode"] | null;
+            findings?: components["schemas"]["FindingCode"][];
+            activeAgreement?: components["schemas"]["AgreementReference"] | null;
+            pendingProposals?: components["schemas"]["PendingProposal"][];
+            /** @description For a classification override, the dataset's classification under the edge's provider. */
+            classification?: {
+                before: components["schemas"]["CheckClassification"];
+                after: components["schemas"]["CheckClassification"];
+            };
+        };
+        CheckClassification: {
+            label?: string;
+            rank: number;
+            onList?: boolean;
+            /** @enum {unknown} */
+            source: "override" | "contract" | "none";
+        };
         EndpointGroups: {
             checkpoint: components["schemas"]["CheckpointPosition"];
             split: number;
@@ -802,6 +955,10 @@ export interface components {
             /** @description Derived from the row's edge, so every report gives one edge the same ID. */
             draftId: string;
             edge: components["schemas"]["Edge"];
+            /** @description The provider endpoint's party, which alone can activate the proposal. Null when unregistered. */
+            providerPartyId: components["schemas"]["AgreementParty"];
+            /** @description The consumer endpoint's party. Either party may propose. Null when unregistered. */
+            consumerPartyId: components["schemas"]["AgreementParty"];
             /** @description The observations the row cites as undeclared. */
             observations: number;
             /** @description The drafted terms of a propose_agreement command, without a purpose, which a person writes. The agreement ID comes from the edge and the revision ID from the terms. */
@@ -958,6 +1115,8 @@ export interface components {
             checkpoint: components["schemas"]["CheckpointPosition"];
             contract: {
                 providerId: string;
+                /** @description The provider endpoint's party, which alone can supersede a version. Null when unregistered. */
+                providerPartyId: components["schemas"]["AgreementParty"];
                 type: string;
                 id: string;
             };
@@ -1617,6 +1776,46 @@ export interface components {
             supersedesId?: string;
             reason?: string;
         } | unknown | unknown;
+        /** @description The party of the agreement's own endpoint, which authorizes its commands: either endpoint's party may propose, and only the provider's party activates, amends, suspends or terminates. The endpoint IDs beside it follow aliases, as reports show them. */
+        AgreementParty: string | null;
+        Awaiting: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            at: string;
+            partyIds: string[];
+            lapsingWithin: number;
+            /** @description Proposed revisions whose provider belongs to one of the parties, oldest first. */
+            toActivate: components["schemas"]["AwaitingRevision"][];
+            /** @description Revisions the parties proposed whose provider belongs to another party, oldest first. */
+            awaitingProvider: components["schemas"]["AwaitingRevision"][];
+            /** @description Active revisions of the parties' agreements that end within the window, soonest first. */
+            lapsing: (components["schemas"]["AwaitingRevision"] & {
+                /** Format: date-time */
+                endsAt: string;
+                /** @enum {unknown} */
+                reason: "expired" | "suspended" | "terminated";
+                /** Format: uuid */
+                closureReceiptId?: string;
+            })[];
+        };
+        AwaitingRevision: {
+            agreementId: string;
+            revisionId: string;
+            providerId: string;
+            consumerId: string;
+            providerPartyId: components["schemas"]["AgreementParty"];
+            consumerPartyId: components["schemas"]["AgreementParty"];
+            purpose: string;
+            /** Format: date-time */
+            proposedAt: string;
+            /** @description The subject that proposed the revision. */
+            proposedBy: string;
+            /** @description The parties the proposer acted for. */
+            proposalPartyIds: string[];
+            /** Format: uuid */
+            proposalReceiptId: string;
+            origin?: components["schemas"]["AgreementOrigin"];
+        };
         AgreementReference: {
             agreementId: string;
             revisionId: string;
@@ -2104,6 +2303,35 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    checkRegistryCommands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistryCheck"];
+            };
+        };
+        responses: {
+            /** @description The outcome of each command, with the effect of each accepted command. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryCheckResult"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
     recordCoverageCommand: {
         parameters: {
             query?: never;
@@ -2475,6 +2703,36 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    readAwaiting: {
+        parameters: {
+            query: {
+                minCheckpoint?: components["parameters"]["MinimumCheckpoint"];
+                /** @description A party ID. Repeat for more. The browser gives the session's. */
+                partyId: string[];
+                /** @description Days ahead to list lapsing revisions. */
+                lapsingWithin?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The three lists, with the materialized checkpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Awaiting"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
     readNeighbourhood: {
         parameters: {
             query: {
@@ -2534,6 +2792,8 @@ export interface operations {
                     "application/json": {
                         checkpoint: components["schemas"]["CheckpointPosition"];
                         agreementId: string;
+                        providerPartyId: components["schemas"]["AgreementParty"];
+                        consumerPartyId: components["schemas"]["AgreementParty"];
                         revisions: components["schemas"]["AgreementRevision"][];
                     };
                 };

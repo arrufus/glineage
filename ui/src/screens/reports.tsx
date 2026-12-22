@@ -4,6 +4,7 @@ import { Failure, Field, Loading, Receipt, Receipts, ShowMore, useApi, usePages,
 import { FINDING_CODES } from "../findings";
 import { AttributeChecks, ClassificationSection, classificationLabel, SchemaChecks } from "./contracts";
 import { Link, query, useNavigate, withQuery } from "../routing";
+import { DraftAgreement } from "./stewardship";
 
 export type Report = Schemas["Report"];
 export type Row = Report["rows"][number];
@@ -358,6 +359,7 @@ export function EdgeDetail({ source }: { source: ReportSource }) {
           </ul>
         ) : <p>No finding.</p>}
       </section>
+      {source.kind === "issued" && <DraftAgreement reportId={source.reportId} row={row} />}
       <SchemaChecks row={row} />
       <AttributeChecks row={row} />
       <ClassificationSection row={row} />

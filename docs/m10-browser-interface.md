@@ -185,5 +185,5 @@ To give people the interface, add an OpenID Connect provider to the auth file as
 ## Limits and what later milestones add
 
 - **Expired tokens.** The interface doesn't renew a token. When it expires, reads fail until you reload the page, which signs in again.
-- **Writes.** Registry commands, events, coverage, corrections and retention stay in the CLI and the API.
+- **Writes.** From M13, stewards and operators make agreement, contract, classification and discovery writes in the browser, each checked before it is sent, as the [M13 guide](m13-stewardship.md) describes. Events, coverage, corrections, retention and writes that carry a document stay in the CLI and the API.
 - **M11** runs the pilot. It measures the interface's page loads against the pilot's targets, has an operator explain a contract finding in the browser, and gathers stewards' feedback to scope later views.

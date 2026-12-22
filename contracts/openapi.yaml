@@ -105,6 +105,35 @@ paths:
         '403': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /api/v1/registry/checks:
+    post:
+      operationId: checkRegistryCommands
+      x-permission: see command permission matrix
+      description: >-
+        Check up to 50 registry commands without recording them. The registry runs them in order, through the code
+        that sends them, as if each one before was accepted, inside one transaction that it then rolls back. A check
+        appends nothing and reserves nothing, so a command can still be refused when it is sent. The first refusal
+        ends the check. The route needs a registry write permission, and each command the permission sending it
+        needs. A refusal, including a missing permission, is an outcome in the 200 response. Each command,
+        as it would be sent, keeps the size limit sending has, and the request may be up to eight times that. An
+        accepted command's effect needs graph:read, and a source registration's also needs diagnostics:read. Without
+        them, the outcomes come alone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistryCheck' }
+      responses:
+        '200':
+          description: The outcome of each command, with the effect of each accepted command.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistryCheckResult' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /api/v1/coverage/commands:
     post:
       operationId: recordCoverageCommand
@@ -392,14 +421,49 @@ paths:
                       items:
                         items:
                           type: object
-                          required: [agreementId, providerId, consumerId, status, revisions, revision]
+                          required: [agreementId, providerId, consumerId, providerPartyId, consumerPartyId, status,
+                                     revisions, revision]
                           properties:
                             agreementId: { type: string }
                             providerId: { type: string }
                             consumerId: { type: string }
+                            providerPartyId: { $ref: '#/components/schemas/AgreementParty' }
+                            consumerPartyId: { $ref: '#/components/schemas/AgreementParty' }
                             status: { enum: [proposed, scheduled, active, suspended, terminated, expired, superseded] }
                             revisions: { type: integer, minimum: 1, description: How many revisions the agreement has. }
                             revision: { $ref: '#/components/schemas/AgreementRevision' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/awaiting:
+    get:
+      operationId: readAwaiting
+      x-permission: graph:read
+      description: >-
+        What awaits the parties named: proposed revisions whose provider belongs to one of them, which only they can
+        activate; revisions they proposed whose provider belongs to another party; and active revisions of their
+        agreements whose validity ends, or whose suspension or termination takes effect, within the window. A
+        revision that a successor supersedes doesn't lapse. The read records nothing.
+      parameters:
+        - { $ref: '#/components/parameters/MinimumCheckpoint' }
+        - in: query
+          name: partyId
+          required: true
+          description: A party ID. Repeat for more. The browser gives the session's.
+          schema: { type: array, minItems: 1, maxItems: 50, items: { type: string, minLength: 1 } }
+          style: form
+          explode: true
+        - in: query
+          name: lapsingWithin
+          description: Days ahead to list lapsing revisions.
+          schema: { type: integer, minimum: 1, maximum: 366, default: 30 }
+      responses:
+        '200':
+          description: The three lists, with the materialized checkpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Awaiting' }
         '202': { $ref: '#/components/responses/Pending' }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
@@ -459,10 +523,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [checkpoint, agreementId, revisions]
+                required: [checkpoint, agreementId, providerPartyId, consumerPartyId, revisions]
                 properties:
                   checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
                   agreementId: { type: string }
+                  providerPartyId: { $ref: '#/components/schemas/AgreementParty' }
+                  consumerPartyId: { $ref: '#/components/schemas/AgreementParty' }
                   revisions:
                     type: array
                     items: { $ref: '#/components/schemas/AgreementRevision' }
@@ -1059,6 +1125,205 @@ components:
       properties:
         kind: { enum: [register_endpoint, register_mapping, set_alias, register_source] }
         data: { type: object }
+    RegistryCheck:
+      type: object
+      required: [commands]
+      additionalProperties: false
+      properties:
+        commands:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            description: >-
+              A command document with its command ID, checked as sending it would be, or a command for the check to
+              build with the ID the CLI gives the same kind, data and basis.
+            oneOf:
+              - { $ref: '#/components/schemas/RegistryCommand' }
+              - { $ref: '#/components/schemas/RegistryCheckBuild' }
+        reportId:
+          type: string
+          format: uuid
+          description: >-
+            The issued report the write started from. An edge it holds takes its findings from it. Other edges take
+            theirs from the newest issued report that holds them.
+    RegistryCheckBuild:
+      type: object
+      required: [kind, data]
+      additionalProperties: false
+      properties:
+        kind: { type: string, minLength: 1 }
+        data: { type: object }
+        basis:
+          description: >-
+            For a discovery suggestion, the checkpoint it was read at. For a source registration the CLI builds, the
+            time it was built.
+          oneOf:
+            - { $ref: '#/components/schemas/CheckpointPosition' }
+            - { type: string, minLength: 1, maxLength: 64 }
+    RegistryCheckResult:
+      type: object
+      required: [checkpoint, ledgerHead, outcomes]
+      properties:
+        checkpoint:
+          description: The materialized checkpoint the effects were read at.
+          allOf:
+            - { $ref: '#/components/schemas/CheckpointPosition' }
+        ledgerHead:
+          description: The ledger position the commands were checked after.
+          allOf:
+            - { $ref: '#/components/schemas/CheckpointPosition' }
+        outcomes:
+          type: array
+          items: { $ref: '#/components/schemas/RegistryCheckOutcome' }
+    RegistryCheckOutcome:
+      type: object
+      required: [command, outcome]
+      properties:
+        command:
+          type: object
+          description: >-
+            The command document to send, unchanged: the one given, or the one built. Built commands carry the ID the
+            CLI gives them, so sending the document twice, or sending the CLI's flag form of the same write, returns
+            the first receipt.
+        outcome:
+          enum: [accepted, already_recorded, refused, not_checked]
+          description: not_checked follows a refusal, which ends the check.
+        receipt:
+          description: For already_recorded, the receipt sending the command returned.
+          allOf:
+            - { $ref: '#/components/schemas/Receipt' }
+        refusal:
+          description: For refused, the status and error sending the command would return.
+          allOf:
+            - { $ref: '#/components/schemas/Error' }
+            - type: object
+              required: [status]
+              properties:
+                status: { type: integer, minimum: 400, maximum: 499 }
+        effect: { $ref: '#/components/schemas/RegistryCheckEffect' }
+    RegistryCheckEffect:
+      type: object
+      description: >-
+        What an accepted command would change. An agreement command shows the revision it concerns, the revisions it
+        closes and the edges from its provider to its consumer that a selector matches, after aliases. A
+        supersession shows the revisions in force or awaiting activation that pin the version, which reports then
+        show with version_lag. A classification override shows the dataset's override and the edges that carry the
+        dataset. A mapping or an alias shows the unregistered endpoints it resolves, and a source registration the
+        refused jobs it admits that the registration before it did not. Lists stop at 200 items, and each list's
+        count gives its full length. Commands with nothing more to show than the registry records carry no effect.
+      properties:
+        revision:
+          type: object
+          required: [agreementId, revisionId, status]
+          properties:
+            agreementId: { type: string }
+            revisionId: { type: string }
+            status: { enum: [proposed, scheduled, active, suspended, terminated, superseded, expired] }
+            effectiveFrom: { type: string, format: date-time }
+            effectiveTo: { type: string, format: date-time }
+        closes:
+          type: array
+          items:
+            type: object
+            required: [agreementId, revisionId, status, effectiveAt]
+            properties:
+              agreementId: { type: string }
+              revisionId: { type: string }
+              status: { enum: [superseded, suspended, terminated] }
+              effectiveAt: { type: string, format: date-time }
+        pinnedBy:
+          type: array
+          items:
+            type: object
+            required: [agreementId, revisionId, status]
+            properties:
+              agreementId: { type: string }
+              revisionId: { type: string }
+              status: { enum: [proposed, scheduled, active] }
+        dataset: { $ref: '#/components/schemas/Dataset' }
+        override:
+          type: object
+          required: [before, after]
+          properties:
+            before: { type: [string, 'null'] }
+            after: { type: [string, 'null'] }
+        endpoints:
+          type: array
+          items:
+            type: object
+            required: [endpointId, change, toEndpointId]
+            properties:
+              endpointId: { type: string }
+              change:
+                enum: [mapped, relinked]
+                description: >-
+                  mapped: the endpoint's later runs resolve to toEndpointId. relinked: its evidence resolves to
+                  toEndpointId from now on.
+              toEndpointId: { type: string }
+        endpointCount: { type: integer, minimum: 0 }
+        edges:
+          type: array
+          items: { $ref: '#/components/schemas/RegistryCheckEdge' }
+        edgeCount: { type: integer, minimum: 0 }
+        admits:
+          type: array
+          items:
+            type: object
+            required: [namespace, name, refused, firstRefusedAt, lastRefusedAt]
+            properties:
+              namespace: { type: string }
+              name: { type: string }
+              refused: { type: integer, minimum: 1 }
+              firstRefusedAt: { type: string, format: date-time }
+              lastRefusedAt: { type: string, format: date-time }
+        admitCount: { type: integer, minimum: 0 }
+    RegistryCheckEdge:
+      type: object
+      required: [edge, report]
+      description: >-
+        An edge with its current findings, from the newest of the 20 newest issued reports of its environments that
+        holds it, or from the report the write started from. An edge none of them holds has a null report.
+      properties:
+        edge: { $ref: '#/components/schemas/Edge' }
+        report:
+          oneOf:
+            - type: object
+              required: [reportId, reportEnd, issuedAt]
+              properties:
+                reportId: { type: string, format: uuid }
+                reportEnd: { type: string, format: date-time }
+                issuedAt: { type: string, format: date-time }
+            - { type: 'null' }
+        primary:
+          oneOf:
+            - { $ref: '#/components/schemas/FindingCode' }
+            - { type: 'null' }
+        findings:
+          type: array
+          items: { $ref: '#/components/schemas/FindingCode' }
+        activeAgreement:
+          oneOf:
+            - { $ref: '#/components/schemas/AgreementReference' }
+            - { type: 'null' }
+        pendingProposals:
+          type: array
+          items: { $ref: '#/components/schemas/PendingProposal' }
+        classification:
+          description: For a classification override, the dataset's classification under the edge's provider.
+          type: object
+          required: [before, after]
+          properties:
+            before: { $ref: '#/components/schemas/CheckClassification' }
+            after: { $ref: '#/components/schemas/CheckClassification' }
+    CheckClassification:
+      type: object
+      required: [rank, source]
+      properties:
+        label: { type: string }
+        rank: { type: integer, minimum: 0 }
+        onList: { type: boolean }
+        source: { enum: [override, contract, none] }
     EndpointGroups:
       type: object
       required: [checkpoint, split, groups]
@@ -1187,10 +1452,18 @@ components:
           items: { $ref: '#/components/schemas/AgreementDraft' }
     AgreementDraft:
       type: object
-      required: [draftId, edge, observations, proposal, terms]
+      required: [draftId, edge, providerPartyId, consumerPartyId, observations, proposal, terms]
       properties:
         draftId: { type: string, description: "Derived from the row's edge, so every report gives one edge the same ID." }
         edge: { $ref: '#/components/schemas/Edge' }
+        providerPartyId:
+          description: The provider endpoint's party, which alone can activate the proposal. Null when unregistered.
+          allOf:
+            - { $ref: '#/components/schemas/AgreementParty' }
+        consumerPartyId:
+          description: The consumer endpoint's party. Either party may propose. Null when unregistered.
+          allOf:
+            - { $ref: '#/components/schemas/AgreementParty' }
         observations: { type: integer, minimum: 1, description: The observations the row cites as undeclared. }
         proposal:
           description: >-
@@ -1439,9 +1712,13 @@ components:
         checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
         contract:
           type: object
-          required: [providerId, type, id]
+          required: [providerId, providerPartyId, type, id]
           properties:
             providerId: { type: string }
+            providerPartyId:
+              description: The provider endpoint's party, which alone can supersede a version. Null when unregistered.
+              allOf:
+                - { $ref: '#/components/schemas/AgreementParty' }
             type: { type: string }
             id: { type: string }
         at: { type: string, format: date-time }
@@ -2344,6 +2621,62 @@ components:
         status: { enum: [issued, withdrawn] }
         supersedesId: { type: string, format: uuid }
         reason: { type: string }
+    AgreementParty:
+      description: >-
+        The party of the agreement's own endpoint, which authorizes its commands: either endpoint's party may propose,
+        and only the provider's party activates, amends, suspends or terminates. The endpoint IDs beside it follow
+        aliases, as reports show them.
+      type: [string, 'null']
+    Awaiting:
+      type: object
+      required: [checkpoint, at, partyIds, lapsingWithin, toActivate, awaitingProvider, lapsing]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        at: { type: string, format: date-time }
+        partyIds:
+          type: array
+          items: { type: string }
+        lapsingWithin: { type: integer, minimum: 1, maximum: 366 }
+        toActivate:
+          description: Proposed revisions whose provider belongs to one of the parties, oldest first.
+          type: array
+          items: { $ref: '#/components/schemas/AwaitingRevision' }
+        awaitingProvider:
+          description: Revisions the parties proposed whose provider belongs to another party, oldest first.
+          type: array
+          items: { $ref: '#/components/schemas/AwaitingRevision' }
+        lapsing:
+          description: Active revisions of the parties' agreements that end within the window, soonest first.
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/AwaitingRevision' }
+              - type: object
+                required: [endsAt, reason]
+                properties:
+                  endsAt: { type: string, format: date-time }
+                  reason: { enum: [expired, suspended, terminated] }
+                  closureReceiptId: { type: string, format: uuid }
+    AwaitingRevision:
+      type: object
+      required: [agreementId, revisionId, providerId, consumerId, providerPartyId, consumerPartyId, purpose, proposedAt,
+                 proposedBy, proposalPartyIds, proposalReceiptId]
+      properties:
+        agreementId: { type: string }
+        revisionId: { type: string }
+        providerId: { type: string }
+        consumerId: { type: string }
+        providerPartyId: { $ref: '#/components/schemas/AgreementParty' }
+        consumerPartyId: { $ref: '#/components/schemas/AgreementParty' }
+        purpose: { type: string }
+        proposedAt: { type: string, format: date-time }
+        proposedBy: { type: string, description: The subject that proposed the revision. }
+        proposalPartyIds:
+          description: The parties the proposer acted for.
+          type: array
+          items: { type: string }
+        proposalReceiptId: { type: string, format: uuid }
+        origin: { $ref: '#/components/schemas/AgreementOrigin' }
     AgreementReference:
       type: object
       required: [agreementId, revisionId, activationReceiptId]

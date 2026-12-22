@@ -13,6 +13,13 @@ export type Scenario = {
 };
 export const scenario: Scenario = JSON.parse(required("GLINEAGE_UI_SCENARIO"));
 
+/** A service of its own for the M13 stewards' writes, with an active agreement and an issued report's undeclared flow. */
+export const stewardService = required("GLINEAGE_STEWARD_UI");
+export const stewardship: { report: string; reportEnd: string; agreement: string;
+  flow: { provider: string; consumer: string; namespace: string; name: string };
+  contract: { providerId: string; type: string; id: string }; dataset: { providerId: string; namespace: string; name: string };
+  sourceId: string; discovered: string } = JSON.parse(required("GLINEAGE_STEWARD"));
+
 /** A service seeded as the quickstart seeds itself, with the sample report the demonstration starts from. */
 export const demoService = required("GLINEAGE_DEMO_UI");
 export const demo: { sample: string } = JSON.parse(required("GLINEAGE_DEMO"));

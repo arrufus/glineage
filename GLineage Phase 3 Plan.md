@@ -1,6 +1,6 @@
 # GLineage Phase 3 Plan
 
-**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. Two choices made in its build await the product owner's confirmation · 20 December 2026
+**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is built, and awaits CI on main · 21 December 2026
 
 Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
 
@@ -127,11 +127,11 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
 5. **Backfill history.** `glineage backfill` reads a period of stored events from an OpenLineage backend and sends them through ordinary ingest under a source's credential. It starts with Marquez's lineage events API. Discovery and the first report then have history on the first day. Backfilled events keep their event times and carry no checkpoints. So for the time before GLineage was connected, a flow with no observed movement stays unverified, never dormant.
 6. **Rewrite the guide.** Rewrite part 3 of the getting-started guide around discovery and drafts. It no longer writes any registry command by hand.
 
-**Progress, 20 December 2026.** M12 is complete. All six steps are built. [check_m12](tools/check_m12.py) runs AC-29 to AC-31 and the exit, locally and against the image, with a backfill from Marquez 0.50.0. CI passed on the merge to main. Part 3 of the getting-started guide now writes no registry command, and the [M12 guide](docs/m12-discovery-onboarding.md) covers each command. Two choices made in the build need the product owner: a backfill drops the nulls Marquez adds to each event, and a data product that lists its team's members is refused before it is stored. The [M12 plan](docs/m12-discovery-onboarding-plan.md#work-plan) records both.
+**Progress, 20 December 2026.** M12 is complete. All six steps are built. [check_m12](tools/check_m12.py) runs AC-29 to AC-31 and the exit, locally and against the image, with a backfill from Marquez 0.50.0. CI passed on the merge to main. Part 3 of the getting-started guide now writes no registry command, and the [M12 guide](docs/m12-discovery-onboarding.md) covers each command. Two choices made in the build went beyond the M12 plan: a backfill drops the nulls Marquez adds to each event, and a data product that lists its team's members is refused before it is stored. The [M12 plan](docs/m12-discovery-onboarding-plan.md#work-plan) records both, and the product owner confirmed them on 21 December 2026.
 
 ### M13 · Stewardship in the browser
 
-1. **Registry writes.** Add the writes that stewards and operators make most often ([decision 4](#decisions-needed)):
+1. **Registry writes.** Add the writes that stewards and operators make most often ([decision 4](#decisions-made)):
     - propose, activate, amend, suspend and terminate an agreement
     - supersede a contract version
     - override a dataset's classification
@@ -146,6 +146,10 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
 3. **Keep CI's record.** Every write offers its command document and the CLI command that sends it. A team that keeps registrations in CI commits the file. Running it returns the original receipt.
 4. **Show what awaits each party.** List the proposals the signed-in person's party can activate, and the agreements that lapse soon. The list only reads registry state. It assigns nothing and sends no reminders.
 5. **Test as M10 does.** Run browser tests by keyboard alone, with axe's WCAG 2.2 AA rules on every new screen. Check every write against the OpenAPI contract.
+
+**Plan, 21 December 2026.** The [M13 plan](docs/m13-stewardship-browser-plan.md) sets out the work. The product owner made decision 4 and confirmed the plan's design choices the same day. The plan adds one list to step 4: the proposals a party made that await another party's provider, so a consumer's steward can follow what they proposed.
+
+**Progress, 21 December 2026.** All seven steps of M13 are built. A check route runs registry commands through the registry's own checks and rolls them back, and the browser checks every write before it sends it. Stewards draft, propose, activate, amend, suspend and terminate agreements, supersede contract versions and override classifications in the browser, and operators accept discovery's suggestions. An awaiting screen lists what awaits a person's parties. Each write offers its command files, and `glineage registry send` sends or checks any folder of them. [check_m13](tools/check_m13.py) runs AC-32 in the browser and passes locally. The [M13 guide](docs/m13-stewardship.md) covers each write. On the 28-day ledger, every check meets the report budget of 2,000 ms: the slowest took 1,477 ms. M13 is complete once CI passes on main. The [M13 plan](docs/m13-stewardship-browser-plan.md#work-plan) records the choices made in the build.
 
 ### M14 · Consumer register, impact analysis and external transfers
 
@@ -239,13 +243,14 @@ Phase 3 adds these criteria to AC-01 to AC-28. Those must keep passing, apart fr
 
 ## Decisions made
 
-The product owner made these decisions on 20 December 2026.
+The product owner made these decisions on 20 December 2026, apart from decision 4, made on 21 December 2026.
 
 | # | Decision | Choice |
 | --- | --- | --- |
 | 1 | What the utility feedback means | The six gaps [above](#what-too-light-means-in-021) match it. Its author is invited to the M17 sessions ([decision 10](#decisions-needed)). |
 | 2 | Change the order after the MVP | Bring the consumer register, impact analysis and policy checks forward from Phase 4, and file-based agreement import from Phase 6. Move the transfer-gateway harvester to Phase 4. The specification's [after-the-MVP list](GLineage%20Product%20Specification.md#after-the-mvp) now gives this order. |
 | 3 | Start Phase 3 while Phase 2's pilot is open | Start now, and close Phase 2 without its pilot. The pilot moves into Phase 3 and runs on the newest release when its owner settles its decisions, as [the pilot in Phase 3](#the-pilot-in-phase-3) describes. This replaces the recommendation to keep Phase 2 "In progress" until the pilot validated. |
+| 4 | Registry writes in the browser | Allow them, reversing Phase 2's read-first scope. Each write is the registry command the CLI sends, under the person's own grants, and is offered as a file for CI. Made on 21 December 2026. |
 | 5 | How much evidence a drafted term needs | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise the term is left out. |
 | 6 | Import formats and versions | Data Usage Agreement Specification and Open Data Product Standard files, at the versions current at kickoff, which the [M12 plan](docs/m12-discovery-onboarding-plan.md) pins. Imports only propose, and never activate. |
 
@@ -253,7 +258,6 @@ The product owner made these decisions on 20 December 2026.
 
 | # | Decision | Recommendation | Owner | Needed before |
 | --- | --- | --- | --- | --- |
-| 4 | Registry writes in the browser | Allow them, reversing Phase 2's read-first scope. Each write is the registry command the CLI sends, under the person's own grants, and is offered as a file for CI. | Product owner | M13 |
 | 7 | The first warehouse | The warehouse that the feedback's author or the pilot uses. If neither uses one, Snowflake, whose access history records the columns each query read. Confirm the edition and latency it needs at kickoff. | Product owner, with the first adopter | M16 step 3 |
 | 8 | Policy file format | JSON with a published schema, like registration files, so the same validation and command IDs apply | Product owner | M15 |
 | 9 | Who may export registers | A separate export grant, so operators decide who can take a copy of the graph before Phase 5's read controls arrive | Product owner | M14 step 5 |

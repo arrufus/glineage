@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { Schemas } from "../api/client";
 import { Failure, Field, Loading, Receipt, Receipts, ShowMore, useApi, usePages, words } from "../components";
 import { Link, query, useNavigate, withQuery } from "../routing";
+import { type Sent, SentPanel, sentCheckpoint } from "../writes";
+import { ClassificationOverride, SupersedeVersion } from "./stewardship";
 
 type Row = Schemas["Report"]["rows"][number];
 type Pin = Schemas["ContractPin"];
@@ -68,8 +70,11 @@ export function AdoptionView() {
   const [at, setAt] = useState(query("at") ?? "");
   const [since, setSince] = useState(query("since") ?? "");
   const chosen = Boolean(providerId && type && id);
-  const { data, error } = useApi<Schemas["ContractAdoption"]>(chosen
-    ? withQuery("/api/v1/contracts/adoption", { providerId, type, id, at: query("at"), since: query("since") })
+  const [sent, setSent] = useState<Sent | null>(null);
+  const minimum = sent ? sentCheckpoint(sent) : null;
+  const { data, error, pending } = useApi<Schemas["ContractAdoption"]>(chosen
+    ? withQuery("/api/v1/contracts/adoption", { providerId, type, id, at: query("at"), since: query("since"),
+      minCheckpoint: minimum === null ? null : String(minimum) })
     : null);
   if (!chosen) return <p>Choose a contract from the <Link to="/contracts">contracts list</Link>.</p>;
   return (
@@ -86,7 +91,13 @@ export function AdoptionView() {
         <span id="adoption-help" className="help">RFC 3339 times. The consumers are those at the time, and the changes
           are those after the period's start.</span>
       </form>
-      {error ? <Failure message={error} /> : !data ? <Loading what="the adoption view" /> : <Adoption view={data} />}
+      {sent && <SentPanel sent={sent} pending={!data || (minimum !== null && data.checkpoint < minimum)} />}
+      {error ? <Failure message={error} /> : !data ? <Loading what="the adoption view" pending={pending} /> : (
+        <>
+          <Adoption view={data} />
+          <SupersedeVersion key={data.checkpoint} view={data} onSent={setSent} />
+        </>
+      )}
     </>
   );
 }
@@ -203,13 +214,18 @@ function ClassificationFacts({ classification }: { classification: Schemas["Clas
 
 export function ClassificationView() {
   const [providerId, namespace, name] = [query("providerId"), query("namespace"), query("name")];
-  const { data, error } = useApi<Schemas["ClassificationRead"]>(providerId && namespace && name
-    ? withQuery("/api/v1/classifications", { providerId, namespace, name }) : null);
+  const [sent, setSent] = useState<Sent | null>(null);
+  const minimum = sent ? sentCheckpoint(sent) : null;
+  const { data, error, pending } = useApi<Schemas["ClassificationRead"]>(providerId && namespace && name
+    ? withQuery("/api/v1/classifications", { providerId, namespace, name,
+      minCheckpoint: minimum === null ? null : String(minimum) }) : null);
   if (!providerId || !namespace || !name) return <p>Open a dataset's classification from an edge.</p>;
-  if (error) return <Failure message={error} />;
-  if (!data) return <Loading what="the classification" />;
+  const panel = sent && <SentPanel sent={sent} pending={!data || (minimum !== null && data.checkpoint < minimum)} />;
+  if (error) return <>{panel}<Failure message={error} /></>;
+  if (!data) return <>{panel}<Loading what="the classification" pending={pending} /></>;
   return (
     <>
+      {panel}
       <p>{data.dataset.namespace} / {data.dataset.name} from {data.providerId}, at checkpoint {data.checkpoint}.</p>
       <ClassificationFacts classification={data.classification} />
       <section aria-labelledby="overrides-heading">
@@ -232,6 +248,7 @@ export function ClassificationView() {
           </p>
         ) : <p>No classification list has been set, so every label ranks above an unclassified dataset alike.</p>}
       </section>
+      <ClassificationOverride key={data.checkpoint} read={data} onSent={setSent} />
     </>
   );
 }

@@ -1,9 +1,8 @@
 """CLI commands that build registry commands from flags and from discovery's suggestions. Standard library only.
 
-Every command the CLI builds carries an ID derived from its content and its basis, and --save writes it as a command
-file before it is sent. Sending a saved file later through the file commands returns the original receipt. The basis
-is the checkpoint a suggestion was read at, or the build time of a source registration, because a registration
-replaces the binding and the same binding may need sending again after another one replaced it.
+Every command the CLI builds carries an ID derived from its content and its basis ([commands](commands.py)), and
+--save writes it as a command file before it is sent. Sending a saved file later through the file commands returns
+the original receipt.
 """
 
 from datetime import datetime, timezone
@@ -12,24 +11,13 @@ import json
 import sys
 from urllib.parse import urlencode
 
+# command_id stays importable from here, where the M12 tests and tools read it.
+from .commands import build, command_id, encode, file_name, file_text  # noqa: F401
+
 
 REGISTRY = "/api/v1/registry/commands"
 DISCOVERY = "/api/v1/discovery"
 ENDPOINT_TYPES = ("application", "data_store", "api", "report", "model", "agent")
-
-
-def command_id(kind, data, basis=None):
-    material = json.dumps({"kind": kind, "data": data, "basis": basis}, ensure_ascii=False, sort_keys=True,
-                          separators=(",", ":"))
-    return f"cli-{kind}-{sha256(material.encode('utf-8')).hexdigest()[:24]}"
-
-
-def build(kind, data, basis=None):
-    return {"version": 1, "commandId": command_id(kind, data, basis), "kind": kind, "data": data}
-
-
-def encode(command):
-    return json.dumps(command, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def save(directory, commands):
@@ -40,10 +28,9 @@ def save(directory, commands):
     stamp = _stamp()
     paths = []
     for number, command in enumerate(commands, 1):
-        path = directory / f"{stamp}-{number:02d}-{command['commandId']}.json"
+        path = directory / file_name(stamp, number, command)
         with path.open("x", encoding="utf-8") as handle:
-            json.dump(command, handle, indent=2, ensure_ascii=False)
-            handle.write("\n")
+            handle.write(file_text(command))
         paths.append(path)
     return paths
 

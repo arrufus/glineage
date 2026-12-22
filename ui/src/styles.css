@@ -62,3 +62,19 @@ section { margin-top: 1.5rem; }
 .check h3 { margin: 0 0 0.5rem; font-size: 1rem; }
 .flag { font-weight: 600; color: #b42318; }
 .more { margin-top: 0.75rem; }
+/* M13's writes: a form, its check, and what was sent. */
+.write { border: 1px solid #d0d7de; border-radius: 4px; padding: 0.75rem 1rem; margin: 1rem 0; max-width: 60rem; }
+.write h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.write > label { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.75rem 0; max-width: 32rem; }
+.write fieldset { border: 1px solid #d0d7de; border-radius: 4px; margin: 0.75rem 0; max-width: 32rem; }
+.write fieldset label { display: block; margin: 0.25rem 0; }
+.write .actions { margin: 1rem 0 0.5rem; }
+.outcomes > li { margin: 0.75rem 0; }
+.outcomes [role="alert"] { color: #b42318; font-weight: 600; }
+.outcomes details { margin-top: 0.5rem; }
+.command-files ul { padding-left: 1.25rem; }
+.command-files li { margin: 0.5rem 0; overflow-wrap: anywhere; }
+.command-files h3 { font-size: 1rem; }
+.sent { border-left: 4px solid #1a7f37; padding-left: 0.75rem; }
+.sent h2:focus { outline: 2px solid #0b5cad; outline-offset: 2px; }
+.who-acts { color: #57606a; border-left: 3px solid #d0d7de; padding-left: 0.75rem; }

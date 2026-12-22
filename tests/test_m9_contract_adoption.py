@@ -171,6 +171,8 @@ def test_the_view_follows_the_provider_through_an_alias(service):
     for provider in (PROVIDER, WAREHOUSE):
         view = adoption(service, provider, at=at("12:00"))
         assert view["contract"]["providerId"] == WAREHOUSE
+        # The party that can supersede: the canonical provider's, which a page shows the action to.
+        assert view["contract"]["providerPartyId"] == "crm-team"
         assert summary(view) == [(BILLING, "v1", "superseded", True)] and view["registeredVersions"] == ["2.0.0"]
 
 

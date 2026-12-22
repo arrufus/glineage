@@ -163,6 +163,10 @@ class ClassificationResolver:
         self._mappings = mappings  # (canonical provider, type, id) -> [(reference, contract dataset, (namespace, name))]
         self._sources = {}
 
+    def with_registry(self, registry):
+        """The same contracts and mappings under other classification commands, as a check reads what one changes."""
+        return ClassificationResolver(registry, self._versions, self._mappings)
+
     def rank(self, label):
         """A label's position on the list, counting from 1, and whether it is on the list. A label off the list ranks
         above every label on it."""

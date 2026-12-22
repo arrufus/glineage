@@ -65,7 +65,7 @@ def test_discovery_reads_find_every_unmapped_dataset_and_refused_job(empty_schem
     """M12: the last hour's unmapped datasets and refused jobs reach the discovery reads that the tool times."""
     tool = long_ledger()
     profile = tool.load_profile(tool.CONFORMANCE / "reference-workload.json", "pilot")
-    credentials = _credentials()
+    credentials = tool.tool_credentials()
     auth = Authenticator(AuthConfig.model_validate(credentials))
     headers = tool.headers_by_role(json.dumps(credentials))
     start = (datetime.now(timezone.utc) - timedelta(hours=3)).replace(minute=0, second=0, microsecond=0)
@@ -82,6 +82,20 @@ def test_discovery_reads_find_every_unmapped_dataset_and_refused_job(empty_schem
     assert (timings["scopes"]["suggestions"], timings["scopes"]["jobs"]) == (1, 10)
     assert (timings["drafts"]["drafts"], timings["drafts"]["observations"]) == (100, 100)
     assert timings["busiestDraft"]["observations"] == 1
+
+    # M13: each kind of write the browser checks, for the busiest edge and for discovery's suggestions.
+    with TestClient(create_app(empty_schema, auth, run_projector=False, clock=clock)) as client:
+        checks = tool.time_checks(client, headers, generated["environment"], clock.at, 1, 100)
+    assert sorted(checks) == ["classification", "endpointGroup", "namespaceProposal", "proposal", "revision", "scope",
+                              "supersession"]
+    assert checks["proposal"]["edges"] == checks["revision"]["edges"] == 1
+    assert checks["namespaceProposal"]["edges"] > 1 and checks["revision"]["commands"] == 2
+    # A group registers its endpoint, maps its names and relinks its members' evidence: the last command's effect.
+    assert checks["endpointGroup"]["commands"] == 2 + 100 // tool.DISCOVERY_NAMESPACES
+    assert checks["endpointGroup"]["edges"] == 1
+    with TestClient(create_app(empty_schema, auth, run_projector=False, clock=clock)) as client:
+        awaited = tool.time_awaiting(client, headers, 1)
+    assert awaited["samples"] == 1 and awaited["toActivate"] == 0
 
 
 def test_page_load_and_rebuild_budgets_apply_only_when_the_profile_sets_them():
@@ -109,3 +123,10 @@ def test_page_load_and_rebuild_budgets_apply_only_when_the_profile_sets_them():
     assert [check["passed"] for check in tool.budget_checks(profile, day)] == [None, None, None]
     slow = {"hours": 24, "rebuild": {"seconds": 1900.0}}
     assert tool.budget_checks(profile, slow)[-1]["passed"] is False
+
+    # M13's checks keep the report budget, which the pilot's profile sets.
+    profile["budgets"]["reportP95Milliseconds"] = 2000
+    timed = {**day, "checks": {"proposal": {"p95Milliseconds": 140}, "endpointGroup": {"p95Milliseconds": 2100}}}
+    check = tool.budget_checks(profile, timed)[2]
+    assert check == {"budget": "reportP95Milliseconds", "limit": 2000, "measured": 2100,
+                     "where": "the endpointGroup check", "passed": False}

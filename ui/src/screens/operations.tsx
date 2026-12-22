@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api, ApiError, type Returned, type Schemas } from "../api/client";
 import { Failure, Field, Loading, Receipt, ShowMore, useApi, usePages, words } from "../components";
 import { Link, query, useGrant, useNavigate, withQuery } from "../routing";
+import { type Sent, SentPanel, sentCheckpoint } from "../writes";
+import { DraftChanges, ProposeRevision, RevisionActions } from "./stewardship";
 
 type AgreementItem = { agreementId: string; providerId: string; consumerId: string; status: string; revisions: number;
   revision: Schemas["AgreementRevision"] };
@@ -48,12 +50,22 @@ export function AgreementList() {
 
 
 export function AgreementHistory({ agreementId }: { agreementId: string }) {
-  const { data, error } = useApi<Returned<"/api/v1/agreements/{agreementId}">>(`/api/v1/agreements/${encodeURIComponent(agreementId)}`);
-  if (error) return <Failure message={error} />;
-  if (!data) return <Loading what="the agreement" />;
+  const [sent, setSent] = useState<Sent | null>(null);
+  // A link from a write or the awaiting screen names the checkpoint it read at, which this read must reach too.
+  const asked = query("minCheckpoint");
+  const minimum = sent ? sentCheckpoint(sent) : asked && /^\d+$/.test(asked) ? Number(asked) : null;
+  // After a write, the page reads at the receipt's checkpoint, and shows a pending state until projection reaches it.
+  const { data, error, pending } = useApi<Returned<"/api/v1/agreements/{agreementId}">>(withQuery(
+    `/api/v1/agreements/${encodeURIComponent(agreementId)}`, { minCheckpoint: minimum === null ? null : String(minimum) }));
+  // What was sent stays above the agreement while the page reads it again.
+  const panel = sent && <SentPanel sent={sent} pending={!data || (minimum !== null && data.checkpoint < minimum)} />;
+  if (error) return <>{panel}<Failure message={error} /></>;
+  if (!data) return <>{panel}<Loading what="the agreement" pending={pending} /></>;
   return (
     <>
-      <p>Revisions at checkpoint {data.checkpoint}.</p>
+      {panel}
+      <p>Revisions at checkpoint {data.checkpoint}. The provider's party is {data.providerPartyId ?? "not registered"},
+        and the consumer's is {data.consumerPartyId ?? "not registered"}.</p>
       {data.revisions.map((revision) => {
         const record = revision;
         return (
@@ -63,15 +75,19 @@ export function AgreementHistory({ agreementId }: { agreementId: string }) {
               <Field label="Provider and consumer">{revision.providerId} → {revision.consumerId}</Field>
               <Field label="Purpose">{record.purpose}</Field>
               <Field label="Datasets">{record.selectors?.map((item) => `${item.namespace} / ${item.name}`).join(", ")}</Field>
+              <DraftChanges revision={revision} />
               {record.proposal && <Field label="Proposed">{record.proposal.receivedAt} by {record.proposal.subject} · <Receipt id={record.proposal.receiptId!} /></Field>}
               {record.activation && <Field label="Activated">effective {record.activation.effectiveAt}, by {record.activation.subject} · <Receipt id={record.activation.receiptId!} /></Field>}
               {record.closures?.map((item) => (
                 <Field key={item.receiptId} label={`Closed: ${item.status}`}>effective {item.effectiveAt}, by {item.subject} · <Receipt id={item.receiptId!} /></Field>
               ))}
             </dl>
+            <RevisionActions agreement={data} revision={revision} onSent={setSent} />
           </section>
         );
       })}
+      {/* A new read starts the form afresh, so a sent revision's ID isn't offered again. */}
+      <ProposeRevision key={data.checkpoint} agreement={data} onSent={setSent} />
     </>
   );
 }

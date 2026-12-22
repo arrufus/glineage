@@ -6,6 +6,7 @@ from math import isfinite
 from uuid import UUID, uuid4
 
 import psycopg
+from psycopg import DataError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -242,152 +243,192 @@ class Store:
 
     def register(self, actor: Actor, command: dict, data: dict, original_json: str, parsed: dict | None = None):
         """Apply a registry command. A contract registration arrives with its digest and parsed record prepared."""
+        with self.connect() as connection, connection.cursor() as cursor:
+            return self._register(cursor, actor, command, data, original_json, parsed)
+
+    def check(self, actor: Actor, items, capture):
+        """Run prepared commands through the registry, in order, in one transaction that is then rolled back.
+
+        Each command is checked as if the ones before it were accepted, and the first refusal ends the check. An item
+        whose preparation was refused carries its error instead. `capture` reads, inside the transaction, what an
+        accepted command's effect needs, since a command checked after another may concern state only the
+        transaction holds.
+        Returns the ledger head the check started from and one (status, result, captured) or error for each item.
+        """
+        results = []
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    checkpoint = _head(cursor)
+                    for item in items:
+                        if "error" in item:
+                            results.append(item["error"])
+                            break
+                        try:
+                            status, result = self._register(cursor, actor, item["command"], item["data"],
+                                                            item["original_json"], item["parsed"])
+                            # A command already recorded changes nothing, so it has no effect to read.
+                            captured = (capture(cursor, item["command"]["kind"], item["data"], result)
+                                        if status == 201 else None)
+                        except ServiceError as error:
+                            results.append(error)
+                            break
+                        except DataError:
+                            results.append(ServiceError(422, "invalid_request",
+                                                        "Command contains values outside the storage format"))
+                            break
+                        results.append((status, result, captured))
+            finally:
+                # A refusal leaves the transaction to roll back with the commands accepted before it.
+                connection.rollback()
+        return checkpoint, results
+
+    def _register(self, cursor, actor, command, data, original_json, parsed):
         kind = command["kind"]
         is_agreement = kind in agreements.AGREEMENT_MODELS
         is_contract = kind == "register_contract"
         is_party_command = is_agreement or is_contract
-        with self.connect() as connection, connection.cursor() as cursor:
-            checkpoint = _head(cursor)
-            # Receipt times are taken under the ledger lock, so they never run backwards against positions.
-            received_at = self.clock()
-            if is_party_command:
-                revisions, parties = agreements.authorize_command(cursor, checkpoint, actor, kind, data)
-            previous = _prior_command(cursor, command["commandId"], original_json)
-            if previous:
-                if kind == "import_agreements":
-                    return 200, cursor.execute("SELECT result FROM imported_document WHERE position = %s",
-                                               (previous["position"],)).fetchone()["result"]
-                return 200, receipt_body(previous)
+        checkpoint = _head(cursor)
+        # Receipt times are taken under the ledger lock, so they never run backwards against positions.
+        received_at = self.clock()
+        if is_party_command:
+            revisions, parties = agreements.authorize_command(cursor, checkpoint, actor, kind, data)
+        previous = _prior_command(cursor, command["commandId"], original_json)
+        if previous:
             if kind == "import_agreements":
-                return self._import(cursor, checkpoint, received_at, actor, command, data, original_json, parsed)
+                return 200, cursor.execute("SELECT result FROM imported_document WHERE position = %s",
+                                           (previous["position"],)).fetchone()["result"]
+            return 200, receipt_body(previous)
+        if kind == "import_agreements":
+            return self._import(cursor, checkpoint, received_at, actor, command, data, original_json, parsed)
 
-            revision_id = None
-            if is_agreement:
-                resource_id = data["providerId"] if kind == "supersede_contract_version" else data["agreementId"]
-                revision_id = data.get("revisionId")
-                if kind == "propose_agreement" and "origin" in data:
-                    # Drafting reads reports and the projection, whose modules import this one.
-                    from .drafts import registry_draft
+        revision_id = None
+        if is_agreement:
+            resource_id = data["providerId"] if kind == "supersede_contract_version" else data["agreementId"]
+            revision_id = data.get("revisionId")
+            if kind == "propose_agreement" and "origin" in data:
+                # Drafting reads reports and the projection, whose modules import this one.
+                from .drafts import registry_draft
 
-                    # The registry's own draft, kept with the proposal, shows what the evidence gave.
-                    drafted = registry_draft(cursor, checkpoint, data["origin"], self.report_settings)
-                    data = {**data, "origin": {**data["origin"], "draft": drafted}}
-            elif is_contract:
-                resource_id, revision_id = data["id"], data["version"]
-                registered = cursor.execute(
-                    """SELECT c.digest, r.*, e.received_at
-                         FROM contract_document c JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
-                        WHERE c.contract_key = %s""",
-                    (agreements.contract_key(data["providerId"], data),),
-                ).fetchone()
-                if registered is not None:
-                    # A version keeps its first document. The same document under a new command ID is a retry.
-                    if registered["digest"] != data["digest"]:
-                        raise ServiceError(409, "contract_version_conflict",
-                                           "This contract version is already registered with a different document",
-                                           path="/data/document", registeredDigest=registered["digest"])
-                    return 200, receipt_body(registered)
-            elif kind == "register_endpoint":
-                resource_id = data["endpointId"]
-                existing = _registered_endpoint(cursor, resource_id)
-                if existing is not None and existing != {**data, "registered": True}:
-                    raise ServiceError(409, "endpoint_conflict", "Endpoint ID is already registered with different attributes")
-                cursor.execute(
-                    "INSERT INTO registry_endpoint (endpoint_id, data) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                    (resource_id, Jsonb(data)),
-                )
-            elif kind == "register_source":
-                resource_id = data["sourceId"]
-                for endpoint_id in [*data["jobEndpointIds"], *data["delegatedEndpointIds"]]:
-                    if _registered_endpoint(cursor, endpoint_id) is None:
-                        raise ServiceError(422, "unknown_endpoint", "Source scope refers to an unknown endpoint")
-                cursor.execute(
-                    """
-                    INSERT INTO registry_source (source_id, data) VALUES (%s, %s)
-                    ON CONFLICT (source_id) DO UPDATE SET data = EXCLUDED.data
-                    """,
-                    (resource_id, Jsonb(data)),
-                )
-            elif kind == "register_scope":
-                resource_id = data["scopeId"]
-                if cursor.execute("SELECT 1 FROM coverage_scope WHERE scope_id = %s", (resource_id,)).fetchone():
-                    raise ServiceError(409, "scope_exists", "The monitoring scope ID is already registered")
-                if not cursor.execute("SELECT 1 FROM registry_source WHERE source_id = %s", (data["sourceId"],)).fetchone():
-                    raise ServiceError(422, "unknown_source", "The monitoring scope refers to an unregistered source")
-                for endpoint_id in (data["endpointId"], *data.get("counterpartyEndpointIds", [])):
-                    if _registered_endpoint(cursor, endpoint_id) is None:
-                        raise ServiceError(422, "unknown_endpoint", "The monitoring scope refers to an unregistered endpoint")
-                data = {**data, "heartbeatSeconds": data.get("heartbeatSeconds", self.report_settings["heartbeatSeconds"])}
-            elif kind == "close_scope":
-                resource_id = data["scopeId"]
-                registered = scope_rows(cursor, MAX_CHECKPOINT, resource_id)
-                if not registered:
-                    raise ServiceError(404, "scope_not_found", "The monitoring scope is not registered")
-                if Instant.parse(data["effectiveTo"]) <= Instant.parse(registered[0][1]["effectiveFrom"]):
-                    raise ServiceError(422, "invalid_scope_end", "The scope end must follow its start", path="/data/effectiveTo")
-            elif kind == classification.SET_SCALE:
-                resource_id = None
-            elif kind == classification.SET_DATASET:
-                resource_id = data["name"]
-                if data.get("classification") is None and classification.load_classification_registry(
-                        cursor, checkpoint).override(data["namespace"], data["name"]) is None:
-                    raise ServiceError(422, "classification_override_not_found",
-                                       "The dataset has no classification override to clear", path="/data/classification")
-            elif kind == "set_alias":
-                source, resource_id = data["fromEndpointId"], data["toEndpointId"]
-                known = _registered_endpoint(cursor, source) or cursor.execute(
-                    """SELECT 1 FROM dataset_identity WHERE endpoint ->> 'endpointId' = %s
-                       UNION ALL SELECT 1 FROM run_identity WHERE job_endpoint ->> 'endpointId' = %s LIMIT 1""",
-                    (source, source),
-                ).fetchone()
-                if not known or _registered_endpoint(cursor, resource_id) is None:
-                    raise ServiceError(422, "unknown_endpoint", "An alias requires a known source and a registered target")
-                aliases = validate_alias(cursor, checkpoint, source, resource_id)
-                agreements.validate_alias_agreements(cursor, checkpoint, aliases)
-            else:
-                resource_id = data["endpointId"]
-                if _registered_endpoint(cursor, resource_id) is None:
-                    raise ServiceError(422, "unknown_endpoint", "Mapping refers to an unknown endpoint")
+                # The registry's own draft, kept with the proposal, shows what the evidence gave.
+                drafted = registry_draft(cursor, checkpoint, data["origin"], self.report_settings)
+                data = {**data, "origin": {**data["origin"], "draft": drafted}}
+        elif is_contract:
+            resource_id, revision_id = data["id"], data["version"]
+            registered = cursor.execute(
+                """SELECT c.digest, r.*, e.received_at
+                     FROM contract_document c JOIN receipt r USING (position) JOIN ledger_entry e USING (position)
+                    WHERE c.contract_key = %s""",
+                (agreements.contract_key(data["providerId"], data),),
+            ).fetchone()
+            if registered is not None:
+                # A version keeps its first document. The same document under a new command ID is a retry.
+                if registered["digest"] != data["digest"]:
+                    raise ServiceError(409, "contract_version_conflict",
+                                       "This contract version is already registered with a different document",
+                                       path="/data/document", registeredDigest=registered["digest"])
+                return 200, receipt_body(registered)
+        elif kind == "register_endpoint":
+            resource_id = data["endpointId"]
+            existing = _registered_endpoint(cursor, resource_id)
+            if existing is not None and existing != {**data, "registered": True}:
+                raise ServiceError(409, "endpoint_conflict", "Endpoint ID is already registered with different attributes")
+            cursor.execute(
+                "INSERT INTO registry_endpoint (endpoint_id, data) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                (resource_id, Jsonb(data)),
+            )
+        elif kind == "register_source":
+            resource_id = data["sourceId"]
+            for endpoint_id in [*data["jobEndpointIds"], *data["delegatedEndpointIds"]]:
+                if _registered_endpoint(cursor, endpoint_id) is None:
+                    raise ServiceError(422, "unknown_endpoint", "Source scope refers to an unknown endpoint")
+            cursor.execute(
+                """
+                INSERT INTO registry_source (source_id, data) VALUES (%s, %s)
+                ON CONFLICT (source_id) DO UPDATE SET data = EXCLUDED.data
+                """,
+                (resource_id, Jsonb(data)),
+            )
+        elif kind == "register_scope":
+            resource_id = data["scopeId"]
+            if cursor.execute("SELECT 1 FROM coverage_scope WHERE scope_id = %s", (resource_id,)).fetchone():
+                raise ServiceError(409, "scope_exists", "The monitoring scope ID is already registered")
+            if not cursor.execute("SELECT 1 FROM registry_source WHERE source_id = %s", (data["sourceId"],)).fetchone():
+                raise ServiceError(422, "unknown_source", "The monitoring scope refers to an unregistered source")
+            for endpoint_id in (data["endpointId"], *data.get("counterpartyEndpointIds", [])):
+                if _registered_endpoint(cursor, endpoint_id) is None:
+                    raise ServiceError(422, "unknown_endpoint", "The monitoring scope refers to an unregistered endpoint")
+            data = {**data, "heartbeatSeconds": data.get("heartbeatSeconds", self.report_settings["heartbeatSeconds"])}
+        elif kind == "close_scope":
+            resource_id = data["scopeId"]
+            registered = scope_rows(cursor, MAX_CHECKPOINT, resource_id)
+            if not registered:
+                raise ServiceError(404, "scope_not_found", "The monitoring scope is not registered")
+            if Instant.parse(data["effectiveTo"]) <= Instant.parse(registered[0][1]["effectiveFrom"]):
+                raise ServiceError(422, "invalid_scope_end", "The scope end must follow its start", path="/data/effectiveTo")
+        elif kind == classification.SET_SCALE:
+            resource_id = None
+        elif kind == classification.SET_DATASET:
+            resource_id = data["name"]
+            if data.get("classification") is None and classification.load_classification_registry(
+                    cursor, checkpoint).override(data["namespace"], data["name"]) is None:
+                raise ServiceError(422, "classification_override_not_found",
+                                   "The dataset has no classification override to clear", path="/data/classification")
+        elif kind == "set_alias":
+            source, resource_id = data["fromEndpointId"], data["toEndpointId"]
+            known = _registered_endpoint(cursor, source) or cursor.execute(
+                """SELECT 1 FROM dataset_identity WHERE endpoint ->> 'endpointId' = %s
+                   UNION ALL SELECT 1 FROM run_identity WHERE job_endpoint ->> 'endpointId' = %s LIMIT 1""",
+                (source, source),
+            ).fetchone()
+            if not known or _registered_endpoint(cursor, resource_id) is None:
+                raise ServiceError(422, "unknown_endpoint", "An alias requires a known source and a registered target")
+            aliases = validate_alias(cursor, checkpoint, source, resource_id)
+            agreements.validate_alias_agreements(cursor, checkpoint, aliases)
+        else:
+            resource_id = data["endpointId"]
+            if _registered_endpoint(cursor, resource_id) is None:
+                raise ServiceError(422, "unknown_endpoint", "Mapping refers to an unknown endpoint")
 
-            document = cursor.execute(
-                """SELECT (jsonb_build_object('command', %s::jsonb, 'data', %s::jsonb, 'authorizedParties', %s::jsonb)
-                           || %s::jsonb)::text AS document""",
-                (original_json, Jsonb(data), Jsonb(parties if is_party_command else []),
-                 Jsonb({} if parsed is None else {"parsed": parsed})),
-            ).fetchone()["document"]
-            receipt = _append(cursor, actor, received_at, kind, document, resource_id=resource_id, revision_id=revision_id)
-            if is_agreement:
-                agreements.persist_command(cursor, checkpoint, receipt, actor, parties, kind, data, revisions)
-            if is_contract:
-                cursor.execute(
-                    """INSERT INTO contract_document
-                           (contract_key, provider_id, contract_type, contract_id, contract_version, digest, position)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                    (agreements.contract_key(data["providerId"], data), data["providerId"], data["type"], data["id"],
-                     data["version"], data["digest"], receipt["checkpoint"]),
-                )
-            _record_command(cursor, command["commandId"], receipt)
-            if kind == "register_scope":
-                cursor.execute(
-                    "INSERT INTO coverage_scope (scope_id, source_id, position, data) VALUES (%s, %s, %s, %s)",
-                    (resource_id, data["sourceId"], receipt["checkpoint"], Jsonb(data)),
-                )
-            if kind == "close_scope":
-                cursor.execute("INSERT INTO coverage_scope_end (scope_id, position, effective_to) VALUES (%s, %s, %s)",
-                               (resource_id, receipt["checkpoint"], data["effectiveTo"]))
-            if kind == "set_alias":
-                cursor.execute("INSERT INTO endpoint_alias (from_id, to_id, position) VALUES (%s, %s, %s)",
-                               (source, resource_id, receipt["checkpoint"]))
-            if kind == "register_mapping":
-                rule = (data["entityKind"], data["namespace"], data["name"])
-                cursor.execute(
-                    """
-                    INSERT INTO registry_mapping (rule_key, entity_kind, namespace, name, endpoint_id, position)
-                    VALUES (%s, %s, %s, %s, %s, %s)
-                    """,
-                    (stable_key(*rule), *rule, resource_id, receipt["checkpoint"]),
-                )
-            return 201, receipt
+        document = cursor.execute(
+            """SELECT (jsonb_build_object('command', %s::jsonb, 'data', %s::jsonb, 'authorizedParties', %s::jsonb)
+                       || %s::jsonb)::text AS document""",
+            (original_json, Jsonb(data), Jsonb(parties if is_party_command else []),
+             Jsonb({} if parsed is None else {"parsed": parsed})),
+        ).fetchone()["document"]
+        receipt = _append(cursor, actor, received_at, kind, document, resource_id=resource_id, revision_id=revision_id)
+        if is_agreement:
+            agreements.persist_command(cursor, checkpoint, receipt, actor, parties, kind, data, revisions)
+        if is_contract:
+            cursor.execute(
+                """INSERT INTO contract_document
+                       (contract_key, provider_id, contract_type, contract_id, contract_version, digest, position)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (agreements.contract_key(data["providerId"], data), data["providerId"], data["type"], data["id"],
+                 data["version"], data["digest"], receipt["checkpoint"]),
+            )
+        _record_command(cursor, command["commandId"], receipt)
+        if kind == "register_scope":
+            cursor.execute(
+                "INSERT INTO coverage_scope (scope_id, source_id, position, data) VALUES (%s, %s, %s, %s)",
+                (resource_id, data["sourceId"], receipt["checkpoint"], Jsonb(data)),
+            )
+        if kind == "close_scope":
+            cursor.execute("INSERT INTO coverage_scope_end (scope_id, position, effective_to) VALUES (%s, %s, %s)",
+                           (resource_id, receipt["checkpoint"], data["effectiveTo"]))
+        if kind == "set_alias":
+            cursor.execute("INSERT INTO endpoint_alias (from_id, to_id, position) VALUES (%s, %s, %s)",
+                           (source, resource_id, receipt["checkpoint"]))
+        if kind == "register_mapping":
+            rule = (data["entityKind"], data["namespace"], data["name"])
+            cursor.execute(
+                """
+                INSERT INTO registry_mapping (rule_key, entity_kind, namespace, name, endpoint_id, position)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (stable_key(*rule), *rule, resource_id, receipt["checkpoint"]),
+            )
+        return 201, receipt
 
     def record_coverage(self, actor, data, raw):
         scope_id = data["scopeId"]

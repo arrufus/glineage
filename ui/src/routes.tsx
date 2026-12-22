@@ -1,5 +1,7 @@
 import { AdoptionView, ClassificationView, ContractList } from "./screens/contracts";
 import { AgreementHistory, AgreementList, Diagnostics, IssueReport, Operations } from "./screens/operations";
+import { Discovery } from "./screens/discovery";
+import { Awaiting } from "./screens/stewardship";
 import { lazy, Suspense } from "react";
 import { Loading } from "./components";
 import {
@@ -14,6 +16,8 @@ export type Route = {
   /** The navigation entry this page belongs to, and its label if the entry is this page. */
   section: string;
   nav?: string;
+  /** Whether the navigation entry is only for people who act for a party. The page itself still opens for anyone. */
+  forParties?: boolean;
   render: (params: string[]) => React.JSX.Element;
 };
 
@@ -54,6 +58,8 @@ export const ROUTES: Route[] = [
     render: () => <AgreementList /> },
   { path: /^\/agreements\/(.+)$/, title: "Agreement", permission: "graph:read", section: "/agreements",
     render: ([id]) => <AgreementHistory key={id} agreementId={decodeURIComponent(id)} /> },
+  { path: "/awaiting", title: "Awaiting your parties", permission: "graph:read", section: "/awaiting", nav: "Awaiting",
+    forParties: true, render: () => <Awaiting /> },
   { path: "/contracts", title: "Contracts", permission: "graph:read", section: "/contracts", nav: "Contracts",
     render: () => <ContractList /> },
   { path: "/contracts/adoption", title: "Contract adoption", permission: "graph:read", section: "/contracts",
@@ -64,6 +70,8 @@ export const ROUTES: Route[] = [
     render: () => <IssueReport /> },
   { path: "/operations", title: "Operations", permission: "operator:read", section: "/operations", nav: "Operations",
     render: () => <Operations /> },
+  { path: "/discovery", title: "Discovery", permission: "registry:write", section: "/discovery", nav: "Discovery",
+    render: () => <Discovery /> },
   { path: "/diagnostics", title: "Diagnostics", permission: "diagnostics:read", section: "/diagnostics", nav: "Diagnostics",
     render: () => <Diagnostics /> },
 ];

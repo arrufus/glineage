@@ -140,7 +140,8 @@ The quickstart created one credential per role. Each command in the scenes names
 | `reader` | Read the graph, agreements, evidence and reports. |
 | `producer` | Send run events for the billing pipeline's source, and nothing else. |
 | `monitor` | Send heartbeats, checkpoints, gaps and repairs for the CRM scopes. |
-| `steward` | Propose and activate agreements on behalf of the CRM team. |
+| `steward` | Propose and activate agreements on behalf of the CRM team, and read the pages that show them. |
+| `billing-steward` | Propose agreements on behalf of the billing team, which consumes CRM's data. Only the CRM team can activate them. |
 | `issuer` | Issue immutable reports. |
 | `maintainer` | Read quarantine diagnostics, correct evidence, rebuild the projection and remove raw payloads. |
 

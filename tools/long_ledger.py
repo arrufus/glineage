@@ -7,12 +7,17 @@ projection as it catches up, in the projector's batches, and a full rebuild.
 
 With --reads, it then times previews of each environment's report, and reads of a report issued for it, through the API
 in process. With --discovery N, the last hour also carries N runs that read datasets no mapping covers, and a tenth as
-many runs of jobs outside the source's scopes, and the tool times M12's discovery reads on the ledger. With --browser, it also starts the service on the ledger and times the report page, an edge's detail and the
-report's graph in a browser. The interface must be built into the package, as for check_m10.
+many runs of jobs outside the source's scopes, and the tool times M12's discovery reads on the ledger. With --checks N,
+it times M13's checks of registry commands N times each: proposals for the busiest edge and for every dataset in its
+namespace, a revision with its activation or amendment, a classification override, a supersession and, with --discovery,
+an endpoint group and a scope. It also times what awaits the ledger's party. With --browser, it also starts the service
+on the ledger and times the report page, an edge's detail and the report's graph in a browser. The interface must be
+built into the package, as for check_m10.
 
 measure_m5 checks the profile's ingest, report and catch-up budgets. This tool checks the page-load and rebuild budgets,
-pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, for those the profile sets, and exits 1 when one is
-missed. Only a ledger as long as the profile's period can show that a rebuild meets its budget.
+pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, and holds checks to reportP95Milliseconds, for those
+the profile sets. It exits 1 when one is missed. Only a ledger as long as the profile's period can show that a rebuild
+meets its budget.
 
 An hour carries a share of the profile's peak hour, a tenth by default. At that share, 672 hours, 28 days, give about
 350,000 ledger entries.
@@ -25,6 +30,7 @@ import json
 import os
 from pathlib import Path
 import pstats
+from secrets import token_urlsafe
 import shutil
 import subprocess
 import sys
@@ -46,6 +52,18 @@ from measure_m5 import EMITTER, LINEAGE, fixture, load_profile, percentile, upda
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def tool_credentials():
+    """The quickstart's principals, and one that checks every kind of write and reads what each would change."""
+    result = _credentials()
+    result["principals"]["checker"] = {
+        "permissions": ["registry:write", "agreement:write", "contract:write", "classification:write", "graph:read",
+                        "diagnostics:read"],
+        "partyIds": ["quickstart-crm"],
+    }
+    result["tokens"][token_urlsafe(32)] = "checker"
+    return result
 
 
 class Clock:
@@ -245,6 +263,87 @@ def time_discovery(client, headers, environment, report_end, samples):
     }
 
 
+def time_checks(client, headers, environment, report_end, samples, discovery):
+    """Time checks of registry commands for the busiest edge of an issued report, and of discovery's suggestions."""
+    issued = client.post("/api/v1/reports", headers=headers["issuer"],
+                         json={"environment": environment, "reportEnd": report_end.isoformat()})
+    if issued.status_code >= 300:
+        raise RuntimeError(f"Issuing a report returned {issued.status_code}: {issued.text[:300]}")
+    report_id = issued.json()["reportId"]
+    rows = client.get(f"/api/v1/reports/{report_id}", headers=headers["reader"]).json()["rows"]
+    # Discovery's traffic gives edges from unregistered endpoints, which no agreement can name.
+    registered = [row for row in rows if not any(row["edge"][key].startswith("urn:glineage:unregistered:")
+                                                 for key in ("providerId", "consumerId"))]
+    busiest = max(registered, key=lambda row: len(row["observations"]))
+    edge, governing = busiest["edge"], busiest.get("activeAgreement")
+    dataset = edge["dataset"]
+
+    def proposal(name, agreement_id="timing", revision_id="v1"):
+        return {"agreementId": agreement_id, "revisionId": revision_id, "providerId": edge["providerId"],
+                "consumerId": edge["consumerId"], "purpose": "timing", "validFrom": report_end.isoformat(),
+                "selectors": [{"namespace": dataset["namespace"], "name": name}]}
+
+    def item(kind, data, basis=None):
+        return {"kind": kind, "data": data, **({"basis": basis} if basis is not None else {})}
+
+    # A revision activates a new agreement for the edge or, when one governs it, amends that one.
+    if governing:
+        revision = [item("propose_agreement", proposal(dataset["name"], governing["agreementId"], "timing")),
+                    item("amend_agreement", {"agreementId": governing["agreementId"], "revisionId": "timing",
+                                             "effectiveAt": report_end.isoformat(),
+                                             "expectedPredecessorRevisionId": governing["revisionId"]})]
+    else:
+        revision = [item("propose_agreement", proposal(dataset["name"])),
+                    item("activate_agreement", {"agreementId": "timing", "revisionId": "v1",
+                                                "effectiveAt": report_end.isoformat()})]
+    cases = {
+        "proposal": ("checker", [item("propose_agreement", proposal(dataset["name"]))]),
+        "namespaceProposal": ("checker", [item("propose_agreement", proposal("*", "timing-namespace"))]),
+        "revision": ("checker", revision),
+        "classification": ("checker", [item("set_dataset_classification", {**dataset, "classification": "internal",
+                                                                           "reason": "timing"})]),
+        "supersession": ("checker", [item("supersede_contract_version", {
+            "providerId": edge["providerId"], "type": "ODCS", "id": "timing", "version": "1"})]),
+    }
+    if discovery:
+        groups = client.get("/api/v1/discovery/endpoints", headers=headers["reader"]).json()
+        group = max(groups["groups"], key=lambda group: len(group["members"]))
+        cases["endpointGroup"] = ("checker", [
+            item(command["kind"], {**command["data"], "partyId": "quickstart-crm"}
+                 if command["kind"] == "register_endpoint" else command["data"], groups["checkpoint"])
+            for command in group["commands"]])
+        scopes = client.get("/api/v1/discovery/scopes", params={"sourceId": SOURCE},
+                            headers=headers["maintainer"]).json()
+        if scopes["suggestions"]:
+            cases["scope"] = ("checker", [item(command["kind"], command["data"], scopes["checkpoint"])
+                                           for command in scopes["suggestions"][0]["commands"]])
+    timings = {}
+    for name, (role, commands) in cases.items():
+        body = {"commands": commands, "reportId": report_id}
+        checked, times = _timed(lambda: client.post("/api/v1/registry/checks", headers=headers[role], json=body),
+                                samples)
+        outcomes = checked.json()["outcomes"]
+        refused = [entry["refusal"] for entry in outcomes if entry["outcome"] != "accepted"]
+        if refused:
+            raise RuntimeError(f"The {name} check was refused: {refused[0]}")
+        effect = outcomes[-1].get("effect", {})
+        timings[name] = {"samples": len(times), "commands": len(commands),
+                         "p50Milliseconds": round(percentile(times, 0.5)),
+                         "p95Milliseconds": round(percentile(times, 0.95)), "maxMilliseconds": round(max(times)),
+                         "edges": effect.get("edgeCount", 0)}
+    return timings
+
+
+def time_awaiting(client, headers, samples):
+    """Time what awaits the quickstart's party, which owns every endpoint of the ledger."""
+    read, times = _timed(lambda: client.get("/api/v1/awaiting", params={"partyId": "quickstart-crm"},
+                                            headers=headers["reader"]), samples)
+    body = read.json()
+    return {"samples": len(times), "p50Milliseconds": round(percentile(times, 0.5)),
+            "p95Milliseconds": round(percentile(times, 0.95)), "maxMilliseconds": round(max(times)),
+            **{key: len(body[key]) for key in ("toActivate", "awaitingProvider", "lapsing")}}
+
+
 def time_pages(dsn, credentials, opened, samples):
     """Start the service on the ledger and time its pages in a browser, with ui/e2e/scale.spec.ts."""
     with TemporaryDirectory(prefix="glineage-scale-") as temp:
@@ -276,6 +375,12 @@ def budget_checks(profile, result):
                            "measured": worst and measure(worst),
                            "where": worst and f"{worst['page']} of {worst['environment']}",
                            "passed": worst and measure(worst) <= budgets[budget]})
+    if "reportP95Milliseconds" in budgets and result.get("checks"):
+        # A check runs before a write, as a report is read before a decision, so it keeps the report budget.
+        name, worst = max(result["checks"].items(), key=lambda item: item[1]["p95Milliseconds"])
+        checks.append({"budget": "reportP95Milliseconds", "limit": budgets["reportP95Milliseconds"],
+                       "measured": worst["p95Milliseconds"], "where": f"the {name} check",
+                       "passed": worst["p95Milliseconds"] <= budgets["reportP95Milliseconds"]})
     if "rebuildSeconds" in budgets:
         seconds, period = result["rebuild"]["seconds"], profile.get("periodDays")
         full = period is not None and result["hours"] >= period * 24
@@ -298,11 +403,12 @@ def main():
     parser.add_argument("--browser", type=int, default=0, help="Time this many opens of each page in a browser")
     parser.add_argument("--discovery", type=int, default=0,
                         help="Add this many runs over unmapped datasets in the last hour, and time the discovery reads")
+    parser.add_argument("--checks", type=int, default=0, help="Time this many checks of each kind of registry write")
     args = parser.parse_args()
     if not os.environ.get("GLINEAGE_TEST_DSN"):
         parser.error("Set GLINEAGE_TEST_DSN to a disposable PostgreSQL database")
     profile = load_profile(CONFORMANCE / "reference-workload.json", args.profile_name)
-    credentials = _credentials()
+    credentials = tool_credentials()
     auth = Authenticator(AuthConfig.model_validate(credentials))
     headers = headers_by_role(json.dumps(credentials))
     start = (datetime.now(timezone.utc) - timedelta(hours=args.hours + 2)).replace(minute=0, second=0, microsecond=0)
@@ -348,6 +454,14 @@ def main():
                                                      max(args.reads, 5))
             for name, item in result["discovery"].items():
                 print(f"discovery {name}: p95 {item['p95Milliseconds']} ms", file=sys.stderr)
+        if args.checks:
+            with TestClient(create_app(dsn, auth, run_projector=False, clock=clock)) as client:
+                result["checks"] = time_checks(client, headers, generated["environment"], clock.at, args.checks,
+                                               args.discovery)
+                result["awaiting"] = time_awaiting(client, headers, args.checks)
+            for name, item in result["checks"].items():
+                print(f"check {name}: p95 {item['p95Milliseconds']} ms, {item['edges']} edges", file=sys.stderr)
+            print(f"awaiting: p95 {result['awaiting']['p95Milliseconds']} ms", file=sys.stderr)
     result["budgets"] = budget_checks(profile, result)
     for check in result["budgets"]:
         shown = "not measured" if check["measured"] is None else f"{check['measured']} at {check['where']}"

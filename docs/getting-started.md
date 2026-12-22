@@ -464,6 +464,8 @@ A report covers the 7 days before its end time, unless you set `--lookback-secon
 
 Open `http://127.0.0.1:8000/ui/`, choose `reader` under **Development sign-in**, and open the report from **Reports**. Open a row to see its finding and the run behind it. **Show this report as a graph** draws the two systems and the flows between them.
 
+The stewards can make the next two steps' changes in the browser instead. Sign in as `billing-steward` and open an undeclared row: **Draft an agreement** shows the same draft, and checks the proposal before sending it. `crm-steward` then finds it under **Awaiting**, and activates it from the agreement's page. Each write offers its command file, which the CLI can send again. The [M13 guide](m13-stewardship.md) describes every write the browser can make.
+
 ### 12 · Propose agreements from the evidence
 
 An agreement names the provider, the consumer, the datasets it covers (its *selectors*), a purpose, and the date it's valid from. GLineage drafts one for each undeclared flow in a report, from the runs the report cites. The billing steward reads the drafts:
@@ -622,6 +624,7 @@ These guides are in the `docs` folder of the repository:
 | Discovery, agreement drafts and imports, and backfill from Marquez | `docs/m12-discovery-onboarding.md` |
 | Classifying datasets and ranking flows by classification | `docs/m9-classification-adoption.md` |
 | Everything the browser interface shows | `docs/m10-browser-interface.md` |
+| Proposing, activating and registering in the browser | `docs/m13-stewardship.md` |
 | A guided demonstration for an audience | `docs/stakeholder-demo.md` |
 | What's in this release, and its known limits | `docs/release-0.2.1.md` |
 | The full design and rules | `GLineage Product Specification.md` |
