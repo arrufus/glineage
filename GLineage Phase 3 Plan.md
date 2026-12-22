@@ -1,6 +1,6 @@
 # GLineage Phase 3 Plan
 
-**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main. On 22 December 2026 the product owner made decision 9 and confirmed the [M14 plan](docs/m14-registers-impact-plan.md)'s design choices, and M14 started. All eight of its steps are built, and CI hasn't run on them yet · 22 December 2026
+**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main. On 22 December 2026 the product owner made decision 9 and confirmed the [M14 plan](docs/m14-registers-impact-plan.md)'s design choices, and M14 started. M14 is complete, and CI passed on the merge to main · 22 December 2026
 
 Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
 
@@ -180,14 +180,14 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
 
 **Plan, 22 December 2026.** The [M14 plan](docs/m14-registers-impact-plan.md) sets out the work in eight steps. On 22 December 2026 the product owner made decision 9 on exports and confirmed its sixteen design choices, and the build started. M14 closes AC-34 and AC-35, and all of AC-33 apart from its harvested consumer, which needs M16.
 
-**Progress, 22 December 2026.** All eight steps of M14 are built.
+**Progress, 22 December 2026.** M14 is complete. All eight steps are built.
 - The consumer register lists who reads a dataset, what an endpoint provides and consumes, and who reads a contract's datasets, with each edge's agreement, pins, evidence and coverage.
 - Impact analysis takes a change to attributes or between two contract versions. It says which consumers the change affects, which it doesn't, and which can't be told.
 - The external transfer register lists every flow through a boundary endpoint, outbound first, with its authority and finding.
 - Each register exports as CSV or JSON under `register:export`.
 - Four browser pages and three CLI commands read them.
 
-[check_m14](tools/check_m14.py) runs AC-33, apart from its harvested consumer, AC-34 and AC-35 in the browser. It compares the CLI with the API row by row. It passes locally, as do the earlier checks. CI hasn't run on the work yet. On the 28-day ledger, every read meets the report budget of 2,000 ms, with the slowest at 1,077 ms. Every new page meets the proposed 2 s at p95, with the slowest at 981 ms. The three new indexes add 18 s to a 10-minute rebuild. The [M14 plan](docs/m14-registers-impact-plan.md#work-plan) records the choices made in the build, and the [M14 guide](docs/m14-registers-impact.md) covers each read.
+[check_m14](tools/check_m14.py) runs AC-33, apart from its harvested consumer, AC-34 and AC-35 in the browser. It compares the CLI with the API row by row. It passed locally, and CI passed on the merge to main, with `check_m14` in both jobs. On the 28-day ledger, every read meets the report budget of 2,000 ms, with the slowest at 1,077 ms. Every new page meets the proposed 2 s at p95, with the slowest at 981 ms. The three new indexes add 18 s to a 10-minute rebuild. The [M14 plan](docs/m14-registers-impact-plan.md#work-plan) records the choices made in the build, and the [M14 guide](docs/m14-registers-impact.md) covers each read.
 
 ### M15 · Policy checks, scheduled reports and notifications
 
