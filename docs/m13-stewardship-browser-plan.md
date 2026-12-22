@@ -1,6 +1,6 @@
 # M13 · Stewardship in the browser · Plan
 
-**Status** In progress. On 21 December 2026 the product owner made [Phase 3 decision 4](#decisions) and confirmed the fourteen [design choices](#design-choices) · 21 December 2026
+**Status** Complete. On 21 December 2026 the product owner made [Phase 3 decision 4](#decisions) and confirmed the fourteen [design choices](#design-choices). All seven steps are done, every check meets the report budget on the 28-day ledger, and CI passed on the merge to main · 22 December 2026
 
 M13 lets stewards and operators make their most frequent registry writes without leaving the browser. A steward drafts an agreement from an undeclared flow in a report, sees the edges it would cover and their current findings, and proposes it. The provider's party sees what awaits it and activates the agreement. Operators accept what discovery suggests. Each write is the registry command the CLI would send, with the same command ID. It is checked before it is sent, and offered as a file for CI. The [Phase 3 plan](../GLineage%20Phase%203%20Plan.md#m13--stewardship-in-the-browser) defines the milestone, and its exit is:
 
@@ -228,7 +228,7 @@ Steps 1, 2 and 3 can start together, though `--check` needs step 1. Step 4 follo
 - **Choices made in the build of step 6.**
     - The quickstart keeps the credentials it made when it first started, so an existing sample gets the new roles only once its data is removed. The [M13 guide](m13-stewardship.md#upgrade) says so.
     - The conformance check tests run as their own test file, not inside the M8, M9 and M12 runners, so those runners still test only what each case states.
-- **Step 7 is built.** [check_m13](../tools/check_m13.py) runs AC-32 and the other writes in the browser, issues the next report, which finds the flow governed, and replays the browser's 13 files through the CLI to their original receipts. It passes locally. CI runs it after `check_m10`, against the installed package and against the quickstart image. The [M13 guide](m13-stewardship.md) covers each write, and the M10 guide, the getting-started guide and the README point to it. M13 is complete once CI passes on main.
+- **Step 7 is done.** [check_m13](../tools/check_m13.py) runs AC-32 and the other writes in the browser, issues the next report, which finds the flow governed, and replays the browser's 13 files through the CLI to their original receipts. It passes locally. CI runs it after `check_m10`, against the installed package and against the quickstart image. On the merge to main, CI passed, with `check_m13` in both jobs, each checking 110 API exchanges against OpenAPI. The [M13 guide](m13-stewardship.md) covers each write, and the M10 guide, the getting-started guide and the README point to it.
 - **Choices made in the build of step 7.**
     - The browser suite keeps each file it sends, with its receipt, when `check_m13` asks. The check replays each principal's files as that principal, because a replay needs the grants the first send had.
 
