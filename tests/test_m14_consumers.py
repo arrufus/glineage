@@ -1,6 +1,7 @@
 """M14 step 2: the consumer register for a dataset, an endpoint as provider or consumer, and a contract."""
 
 from fastapi.testclient import TestClient
+import psycopg
 import pytest
 
 from glineage import query
@@ -315,3 +316,41 @@ def test_the_cli_lists_the_same_register(service, monkeypatch, capsys):
                                "2026-11-23T11:00:00Z, 2 observations in the period")
     assert cli.main(["consumers", "--endpoint", PROVIDER]) == 1
     assert json.loads(capsys.readouterr().err)["code"] == "invalid_subject"
+
+
+def test_a_register_reads_the_same_with_every_field_of_its_observations(service, monkeypatch):
+    """Registers and impact analysis read only OBSERVATION_FIELDS of each observation. Reading every field must give
+    the same documents, so a later read of another field can't go unnoticed."""
+    from glineage import registers
+    configure_transit(service)
+    register_source(service, inputSchemaShowsColumnsRead=True)
+    read_with_lineage(service, "billing", "09:00", "customer_id", "email", rows=10)
+    read_with_lineage(service, "billing", "09:30", rows=12)
+    read_with_lineage(service, "reporting", "09:40", schema=("customer_id", "segment"), rows=3)
+    ingest(service, event("10:30", job="relay-a", inputs=[data(CUSTOMER)], outputs=[
+        output("middle", delivery="handoff", pair=column_lineage([("id", [source(CUSTOMER, "id")])]))]))
+    ingest(service, event("11:00", job="relay-b", inputs=[data("middle", delivery="handoff")], outputs=[
+        output("final.csv", delivery="result", pair=column_lineage([("key", [source("middle", "id")])]))]))
+    ingest(service, event("10:40", job="relay-a", inputs=[data(CUSTOMER)], outputs=[
+        output("loose", delivery="spare", pair=column_lineage([], [source(CUSTOMER, "id")]))]))
+    ingest(service, event("11:10", job="relay-b", inputs=[data("loose", delivery="spare")], outputs=[
+        output("archive.csv", delivery="kept", pair=column_lineage([("key", [source("loose", "id")])]))]))
+    service.advance()
+    reads = [(CONSUMERS, {"namespace": NAMESPACE, "name": CUSTOMER}),
+             (CONSUMERS, {"endpointId": PROVIDER, "role": "provider"}),
+             (CONSUMERS, {"endpointId": BILLING, "role": "consumer"}),
+             ("/api/v1/impact", {"providerId": PROVIDER, "namespace": NAMESPACE, "name": CUSTOMER,
+                                 "attribute": "email"})]
+    kept = [read(service, path, **params) for path, params in reads]
+    with psycopg.connect(service.dsn) as connection:
+        every = tuple(row[0] for row in connection.execute(
+            "SELECT DISTINCT jsonb_object_keys(data) FROM graph_observation ORDER BY 1"))
+    assert set(registers.OBSERVATION_FIELDS) < set(every)
+    monkeypatch.setattr(registers, "OBSERVATION_FIELDS", every)
+    assert [read(service, path, **params) for path, params in reads] == kept
+    # The documents show each kind of evidence the kept fields carry.
+    billing = by_consumer(kept[0])[BILLING]
+    assert billing["movement"]["volume"]["measurements"] == 2 and billing["attributes"]["read"]
+    assert by_consumer(kept[0])[REPORTING]["attributes"]["read"][0]["bases"] == ["inputSchema"]
+    assert by_consumer(kept[0])[ANALYTICS]["transitEndpointIds"] == ["app://relay-a", "app://relay-b"]
+    assert kept[0]["inferred"]

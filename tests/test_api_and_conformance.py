@@ -14,6 +14,12 @@ from glineage.contracts import FACET_SCHEMAS, OPENLINEAGE_SCHEMA, validate_run_e
 CASE_SCHEMA = json.loads(CONFORMANCE.joinpath("case-v1.schema.json").read_text(encoding="utf-8"))
 CASES = sorted(CONFORMANCE.glob("*.case.json"))
 CASE_VALIDATOR = Draft202012Validator(CASE_SCHEMA, format_checker=Draft202012Validator.FORMAT_CHECKER)
+# Case format 2 adds harvested coverage counts. A case states the format it was written in.
+CASE_VALIDATORS = {
+    version: Draft202012Validator(json.loads(CONFORMANCE.joinpath(f"case-v{version}.schema.json").read_text(
+        encoding="utf-8")), format_checker=Draft202012Validator.FORMAT_CHECKER)
+    for version in (1, 2)
+}
 
 
 def test_openapi_validates(openapi_contract):
@@ -123,8 +129,9 @@ def test_report_contract_supports_empty_coverage_and_no_primary_finding(openapi_
 @pytest.mark.parametrize("path", CASES, ids=lambda path: path.stem)
 def test_ordered_conformance_examples_match_contracts(path, openapi_contract):
     document = json.loads(path.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(CASE_SCHEMA)
-    CASE_VALIDATOR.validate(document)
+    validator = CASE_VALIDATORS[document["version"]]
+    Draft202012Validator.check_schema(validator.schema)
+    validator.validate(document)
     # A case pins the schema versions it was written against. Each must still be accepted.
     assert document["schemaVersions"]["openLineage"] == OPENLINEAGE_SCHEMA["$id"]
     assert document["schemaVersions"]["glineageFacets"] in {schema["$id"] for schema in FACET_SCHEMAS.values()}
@@ -176,7 +183,8 @@ def test_ordered_conformance_examples_match_contracts(path, openapi_contract):
         assert datetime.fromisoformat(report["T"]) <= instant
         assert report["coverage"]["edges"]["total"] == len(report["rows"])
         for count in report["coverage"].values():
-            assert count["total"] == sum(count[status] for status in ("instrumented", "silent", "unobserved"))
+            assert count["total"] == sum(count.get(status, 0)
+                                         for status in ("instrumented", "harvested", "silent", "unobserved"))
         for row in report["rows"]:
             assert row["primary"] is None or row["primary"] in codes
     assert instants == sorted(instants)

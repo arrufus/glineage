@@ -27,7 +27,9 @@ export type Dataset = { namespace: string; name: string };
 export const registers: { report: string; reportEnd: string; dataset: Dataset & { providerId: string };
   contract: { providerId: string; type: string; id: string; fromVersion: string; toVersion: string };
   agreement: string; billing: string; marketing: string; gateway: string; landing: string; feed: Dataset;
-  relays: string[]; analytics: string; archive: string } =
+  relays: string[]; analytics: string; archive: string;
+  // M16's harvested consumer, the scope that attests it, and the hours harvested.
+  dashboard: string; harvestScope: string; harvestedFrom: string; harvestedThrough: string } =
   JSON.parse(required("GLINEAGE_REGISTERS"));
 
 /** A service of its own for M15: the example policy, an hourly schedule whose 12:00 run was missed and whose 13:00 run

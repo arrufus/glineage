@@ -101,6 +101,9 @@ class Dataset:
         }
         if self.share:
             result["share"] = self.share
+            if "readCount" in self.share:
+                # Event numbers parse as decimals. Ingest validated the count as a positive whole number.
+                result["share"] = {**self.share, "readCount": self.read_count}
             result["shareReceiptId"] = self.facet_receipts["glineage_share"]
         if claim := self.activity_facets.get("glineage_agreement"):
             result["claim"] = {"agreementId": claim["agreementId"], "receiptId": self.facet_receipts["glineage_agreement"]}
@@ -131,6 +134,12 @@ class Dataset:
         receipt = self.dataset_facet_receipts["columnLineage"]
         position = next(position for position, item in self.mentions.items() if item == receipt)
         return ColumnLineage((position, receipt), *parsed)
+
+    @property
+    def read_count(self):
+        """The reads a summary of the period counts, from facet schema 0-3-0. None without a count."""
+        count = _stat_count(self.share, "readCount")
+        return count if count else None
 
     @property
     def row_count(self):

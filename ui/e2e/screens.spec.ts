@@ -93,7 +93,7 @@ test("Operations shows the service's status as the API gives it", async ({ page,
   for (const item of status.monitoring) {
     const invalidations = Object.entries(item.invalidations).map(([code, count]) => `${count} ${words(code)}`).join(", ") || "none";
     await expect(page.locator(`tr[data-scope="${item.scopeId}"] td`)).toHaveText(
-      [item.scopeId, item.sourceId, item.endpointId, item.status, item.latestSignal ?? "none", invalidations]);
+      [item.scopeId, item.sourceId, item.endpointId, item.status, item.level, item.latestSignal ?? "none", invalidations]);
   }
   // The late delivery to billing contradicted the customers checkpoint.
   await expect(page.locator('tr[data-scope="crm.customers"]')).toContainText("1 late delivery");

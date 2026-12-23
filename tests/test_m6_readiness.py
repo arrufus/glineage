@@ -23,7 +23,8 @@ from glineage.contract_adapters.odcs import OdcsAdapter
 from glineage.contract_registry import CONTRACT_MODELS
 from glineage.auth import PERMISSIONS, Actor, AuthConfig, Authenticator
 from glineage.contracts import (
-    FACET_SCHEMA_URL, FACET_SCHEMAS, FACET_VERSIONS, SCHEMAS, ContractError, validate_facet, validate_run_event,
+    COMPATIBLE_FACET_SCHEMA_URL, FACET_SCHEMA_URL, FACET_SCHEMAS, FACET_VERSIONS, SCHEMAS, ContractError, validate_facet,
+    validate_run_event,
 )
 from glineage.models import REGISTRY_MODELS, CoverageCommand, RegistryCommand, ServiceError
 from glineage.sdk import endpoint_facet
@@ -283,9 +284,11 @@ CANONICAL = "https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets
 DRAFT = "https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json"
 
 
-def test_published_facet_schemas_are_immutable_and_0_2_0_is_current():
-    assert FACET_VERSIONS == ("0-1-0", "0-2-0")
-    assert FACET_SCHEMA_URL == CANONICAL and FACET_SCHEMAS["0-1-0"]["$id"] == DRAFT
+def test_published_facet_schemas_are_immutable_and_0_2_0_is_what_the_helper_writes():
+    # M16 added 0-3-0, which only a read count needs. The helper writes 0-2-0 otherwise.
+    assert FACET_VERSIONS == ("0-1-0", "0-2-0", "0-3-0")
+    assert COMPATIBLE_FACET_SCHEMA_URL == CANONICAL and FACET_SCHEMAS["0-1-0"]["$id"] == DRAFT
+    assert FACET_SCHEMA_URL == CANONICAL.replace("0-2-0", "0-3-0")
     for version, digest in PUBLISHED_DIGESTS.items():
         assert sha256(SCHEMAS.joinpath(f"GLineageFacets-{version}.json").read_bytes()).hexdigest() == digest, version
     # 0-2-0 republishes the 0-1-0 definitions under the canonical identity, without other changes.
@@ -313,10 +316,11 @@ def test_both_facet_identities_are_accepted_during_the_transition(identity, airf
 
 def test_unknown_facet_versions_are_refused_and_the_helper_emits_the_current_identity(airflow_events):
     example = FACET_EXAMPLES[0]
-    unknown = _with_identity(example["valid"], CANONICAL.replace("0-2-0", "0-3-0"))
+    unknown = _with_identity(example["valid"], CANONICAL.replace("0-2-0", "0-4-0"))
     with pytest.raises(ContractError) as failed:
         validate_facet(example["className"], unknown)
-    assert failed.value.code == "invalid_facet" and CANONICAL in str(failed.value)
+    # The error names the current version, which is the one a new producer should write.
+    assert failed.value.code == "invalid_facet" and FACET_SCHEMA_URL in str(failed.value)
     facet = endpoint_facet("https://example.org/producer", "job", endpoint_id="app://billing",
                            endpoint_type="application", environment="production")
     assert facet["_schemaURL"] == f"{CANONICAL}#/$defs/GlineageEndpointJobFacet"
@@ -470,6 +474,8 @@ def test_token_issuer_mints_tokens_its_auth_file_accepts_and_rotation_revokes_th
         assert verifier.authenticate(bearer(subject)).subject == subject
     producer = verifier.authenticate(bearer("pilot-producer"))
     assert producer.permissions == {"ingest:write"} and producer.source_id == "pilot-source"
+    harvester = verifier.authenticate(bearer("pilot-harvester"))
+    assert harvester.permissions == {"ingest:write", "coverage:write"} and harvester.source_id == "pilot-harvest"
     assert verifier.authenticate(bearer("pilot-steward")).party_ids == {"finance"}
     with pytest.raises(ServiceError) as expired:
         verifier.authenticate(bearer("pilot-reader", -1))
@@ -528,6 +534,9 @@ def test_pilot_registration_templates_are_valid_and_consistent():
                                                            "jwks": {"keys": []}, "groupClaim": "groups", "groups": groups}]})
     source, monitored = commands["register_source"], commands["register_scope"]
     example = json.loads(ROOT.joinpath("examples/pilot-auth.example.json").read_text(encoding="utf-8"))
+    # A harvester sends and attests under a source of its own, which a pilot registers when it harvests.
+    harvester = example["principals"].pop("REPLACE with the harvester client subject")
+    assert harvester == {"permissions": ["ingest:write", "coverage:write"], "sourceId": "pilot-harvest"}
     assert {grant.get("sourceId") for grant in example["principals"].values()} - {None} == {source.sourceId}
     assert monitored.sourceId == source.sourceId
     checkpoint = CoverageCommand.model_validate(json.loads(pilot.joinpath("checkpoint.json").read_text(encoding="utf-8")))

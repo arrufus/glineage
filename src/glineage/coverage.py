@@ -98,6 +98,11 @@ class Scope:
     def heartbeat(self):
         return int(self.data["heartbeatSeconds"])
 
+    @property
+    def level(self):
+        """The coverage level the scope's checkpoints attest. Scopes registered before M16 are instrumented."""
+        return self.data.get("coverageLevel", "instrumented")
+
     def effective(self, instant):
         return self.start <= instant and (self.end is None or instant < self.end)
 
@@ -334,11 +339,12 @@ def edge_completeness(scopes, edge, end, seconds):
             eligible.append((scope, through, interval.start, horizon, used, repairs))
 
     if eligible:
-        # Record ordering and scope identifiers make equal horizons deterministic.
+        # The latest horizon wins. On a tie, instrumented coverage wins over harvested (CV-2), and then the scope ID
+        # makes the choice deterministic.
         live = [item for item in eligible if not item[0].overdue(end)]
-        selected = max(live or eligible, key=lambda item: (item[1], item[0].id))
+        selected = max(live or eligible, key=lambda item: (item[1], item[0].level == "instrumented", item[0].id))
         scope, through, start, horizon, used, repairs = selected
-        status = {"level": "instrumented", "reason": "Matching checkpoint coverage", "through": through.isoformat(),
+        status = {"level": scope.level, "reason": "Matching checkpoint coverage", "through": through.isoformat(),
                   "scopeId": scope.id, "checkpointReceiptId": horizon.receipt,
                   "evidenceReceipts": _records([horizon, *used, *repairs])}
         if scope.latest_signal:
@@ -377,9 +383,19 @@ def historical_support(scopes, edge, interval):
     return None
 
 
+LEVELS = ("instrumented", "harvested", "silent", "unobserved")
+# Instrumented and harvested coverage both meet CV-2, so both support reading silence as absence.
+COVERED = ("instrumented", "harvested")
+
+
 def coverage_counts(levels):
-    counts = {level: 0 for level in ("instrumented", "silent", "unobserved")}
+    counts = {level: 0 for level in LEVELS}
     for level in levels:
         counts[level] += 1
     total = sum(counts.values())
     return {"total": total, **counts, "fractions": {key: value / total if total else None for key, value in counts.items()}}
+
+
+def covered_share(counts):
+    """The share of a count's total that is instrumented or harvested. A count from before M16 has no harvested."""
+    return sum(counts.get(level, 0) for level in COVERED) / counts["total"]

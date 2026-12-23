@@ -109,7 +109,7 @@ def test_the_parsed_record_leaves_out_free_text():
 
 
 def test_the_sdist_includes_the_yaml_fixtures():
-    assert "recursive-include conformance *.json *.yaml" in ROOT.joinpath("MANIFEST.in").read_text(encoding="utf-8")
+    assert "recursive-include conformance *.json *.jsonl *.yaml" in ROOT.joinpath("MANIFEST.in").read_text(encoding="utf-8")
 
 
 @pytest.fixture

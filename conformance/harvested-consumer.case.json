@@ -1,0 +1,536 @@
+{
+  "version": 2,
+  "id": "harvested-consumer",
+  "schemaVersions": {
+    "openLineage": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
+    "glineageFacets": "https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json"
+  },
+  "settings": {
+    "ruleVersion": "phase2-draft-2",
+    "defaultEnvironment": "production",
+    "heartbeatSeconds": 86400,
+    "defaultLookbackSeconds": 604800,
+    "cadenceTolerance": 0.2,
+    "lowCoverageThreshold": 0.8
+  },
+  "steps": [
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-1",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "store://warehouse",
+          "endpointType": "data_store",
+          "environment": "production",
+          "partyId": "test-team"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 1
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-2",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "report://finance-dashboard",
+          "endpointType": "report",
+          "environment": "production",
+          "partyId": "test-team"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 2
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-3",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "dataset",
+          "namespace": "snowflake://acme-analytics",
+          "name": "*",
+          "endpointId": "store://warehouse"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 3
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-4",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "harvest://acme-analytics",
+          "name": "tag:finance-dashboard",
+          "endpointId": "report://finance-dashboard"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 4
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-5",
+        "kind": "register_source",
+        "data": {
+          "sourceId": "warehouse-harvest",
+          "environment": "production",
+          "jobScopes": [
+            {
+              "namespace": "harvest://acme-analytics",
+              "name": "*"
+            }
+          ],
+          "inputSchemaShowsColumnsRead": true
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 5
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-6",
+        "kind": "register_scope",
+        "data": {
+          "scopeId": "warehouse-reads",
+          "sourceId": "warehouse-harvest",
+          "endpointId": "store://warehouse",
+          "direction": "outbound",
+          "dataset": {
+            "namespace": "snowflake://acme-analytics",
+            "name": "*"
+          },
+          "allCounterparties": true,
+          "effectiveFrom": "2026-11-23T07:00:00Z",
+          "heartbeatSeconds": 16200,
+          "coverageLevel": "harvested"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 6
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-7",
+        "kind": "propose_agreement",
+        "data": {
+          "agreementId": "dashboard-reads",
+          "revisionId": "v1",
+          "providerId": "store://warehouse",
+          "consumerId": "report://finance-dashboard",
+          "purpose": "finance-reporting",
+          "selectors": [
+            {
+              "namespace": "snowflake://acme-analytics",
+              "name": "CRM.PUBLIC.CUSTOMER"
+            }
+          ],
+          "validFrom": "2026-11-23T07:00:00Z",
+          "cadenceSeconds": 3600,
+          "cadenceTolerance": 0,
+          "permittedAttributes": [
+            "ID",
+            "SEGMENT"
+          ]
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 7
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T07:00:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "harvested-consumer-8",
+        "kind": "activate_agreement",
+        "data": {
+          "agreementId": "dashboard-reads",
+          "revisionId": "v1",
+          "effectiveAt": "2026-11-23T07:00:00Z"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 8
+      }
+    },
+    {
+      "op": "coverage",
+      "at": "2026-11-23T10:20:00Z",
+      "actor": "harvester",
+      "payload": {
+        "commandId": "harvested-consumer-heartbeat",
+        "kind": "heartbeat",
+        "scopeId": "warehouse-reads"
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 9
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T10:20:00Z",
+      "actor": "harvester",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T08:00:00Z",
+        "run": {
+          "runId": "9eda46ae-bf98-554f-85f1-d7c11e7c8382"
+        },
+        "job": {
+          "namespace": "harvest://acme-analytics",
+          "name": "tag:finance-dashboard",
+          "facets": {
+            "jobType": {
+              "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+              "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+              "processingType": "BATCH",
+              "integration": "GLINEAGE_FILE",
+              "jobType": "QUERY"
+            }
+          }
+        },
+        "inputs": [
+          {
+            "namespace": "snowflake://acme-analytics",
+            "name": "CRM.PUBLIC.CUSTOMER",
+            "facets": {
+              "schema": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+                "fields": [
+                  {
+                    "name": "ID"
+                  },
+                  {
+                    "name": "SEGMENT"
+                  }
+                ]
+              }
+            },
+            "inputFacets": {
+              "glineage_share": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json#/$defs/GlineageShareInputDatasetFacet",
+                "period": {
+                  "start": "2026-11-23T08:00:00Z",
+                  "end": "2026-11-23T09:00:00Z"
+                },
+                "readCount": 2
+              }
+            }
+          },
+          {
+            "namespace": "snowflake://acme-analytics",
+            "name": "CRM.PUBLIC.ORDERS",
+            "facets": {
+              "schema": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+                "fields": [
+                  {
+                    "name": "TOTAL"
+                  }
+                ]
+              }
+            },
+            "inputFacets": {
+              "glineage_share": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json#/$defs/GlineageShareInputDatasetFacet",
+                "period": {
+                  "start": "2026-11-23T08:00:00Z",
+                  "end": "2026-11-23T09:00:00Z"
+                },
+                "readCount": 1
+              }
+            }
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 10
+      }
+    },
+    {
+      "op": "coverage",
+      "at": "2026-11-23T10:20:00Z",
+      "actor": "harvester",
+      "payload": {
+        "commandId": "harvest-c377e784-0135-57d2-b0bf-12afef70c594",
+        "kind": "checkpoint",
+        "scopeId": "warehouse-reads",
+        "interval": {
+          "start": "2026-11-23T08:00:00Z",
+          "end": "2026-11-23T09:00:00Z"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 11
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T10:20:00Z",
+      "actor": "harvester",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T09:00:00Z",
+        "run": {
+          "runId": "4d3fab23-81bb-57a9-825a-61d3a9f99c4e"
+        },
+        "job": {
+          "namespace": "harvest://acme-analytics",
+          "name": "tag:finance-dashboard",
+          "facets": {
+            "jobType": {
+              "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+              "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+              "processingType": "BATCH",
+              "integration": "GLINEAGE_FILE",
+              "jobType": "QUERY"
+            }
+          }
+        },
+        "inputs": [
+          {
+            "namespace": "snowflake://acme-analytics",
+            "name": "CRM.PUBLIC.CUSTOMER",
+            "facets": {
+              "schema": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+                "fields": [
+                  {
+                    "name": "EMAIL"
+                  },
+                  {
+                    "name": "ID"
+                  }
+                ]
+              }
+            },
+            "inputFacets": {
+              "glineage_share": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json#/$defs/GlineageShareInputDatasetFacet",
+                "period": {
+                  "start": "2026-11-23T09:00:00Z",
+                  "end": "2026-11-23T10:00:00Z"
+                },
+                "readCount": 1
+              }
+            }
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 12
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T10:20:00Z",
+      "actor": "harvester",
+      "payload": {
+        "producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T09:00:00Z",
+        "run": {
+          "runId": "a675f5f5-d2c7-51e3-9d26-3a03bb389a4d"
+        },
+        "job": {
+          "namespace": "harvest://acme-analytics",
+          "name": "user:ANALYST",
+          "facets": {
+            "jobType": {
+              "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+              "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+              "processingType": "BATCH",
+              "integration": "GLINEAGE_FILE",
+              "jobType": "QUERY"
+            }
+          }
+        },
+        "inputs": [
+          {
+            "namespace": "snowflake://acme-analytics",
+            "name": "CRM.PUBLIC.CUSTOMER",
+            "facets": {
+              "schema": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+                "fields": [
+                  {
+                    "name": "ID"
+                  }
+                ]
+              }
+            },
+            "inputFacets": {
+              "glineage_share": {
+                "_producer": "https://github.com/arrufus/glineage/tree/main/src/glineage/harvest",
+                "_schemaURL": "https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json#/$defs/GlineageShareInputDatasetFacet",
+                "period": {
+                  "start": "2026-11-23T09:00:00Z",
+                  "end": "2026-11-23T10:00:00Z"
+                },
+                "readCount": 1
+              }
+            }
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 13
+      }
+    },
+    {
+      "op": "coverage",
+      "at": "2026-11-23T10:20:00Z",
+      "actor": "harvester",
+      "payload": {
+        "commandId": "harvest-79ffcfcb-c4f2-56d9-bcdc-473d72155f14",
+        "kind": "checkpoint",
+        "scopeId": "warehouse-reads",
+        "interval": {
+          "start": "2026-11-23T09:00:00Z",
+          "end": "2026-11-23T10:00:00Z"
+        }
+      },
+      "expect": {
+        "status": 201,
+        "checkpoint": 14
+      }
+    },
+    {
+      "op": "preview",
+      "at": "2026-11-23T10:30:00Z",
+      "actor": "reader",
+      "payload": {
+        "reportEnd": "2026-11-23T10:30:00Z",
+        "lookbackSeconds": 86400,
+        "minCheckpoint": 14
+      },
+      "expect": {
+        "status": 200,
+        "checkpoint": 14,
+        "report": {
+          "T": "2026-11-23T10:30:00Z",
+          "K": 14,
+          "observationCount": 4,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://warehouse",
+                "consumerId": "report://finance-dashboard",
+                "dataset": {
+                  "namespace": "snowflake://acme-analytics",
+                  "name": "CRM.PUBLIC.CUSTOMER"
+                }
+              },
+              "primary": "out_of_scope_attributes"
+            },
+            {
+              "edge": {
+                "providerId": "store://warehouse",
+                "consumerId": "report://finance-dashboard",
+                "dataset": {
+                  "namespace": "snowflake://acme-analytics",
+                  "name": "CRM.PUBLIC.ORDERS"
+                }
+              },
+              "primary": "undeclared_flow"
+            },
+            {
+              "edge": {
+                "providerId": "store://warehouse",
+                "consumerId": "urn:glineage:unregistered:11d0436d59d68a00ecaf3f83a1a300562475a2a804ecd68e223f0135563e30ad",
+                "dataset": {
+                  "namespace": "snowflake://acme-analytics",
+                  "name": "CRM.PUBLIC.CUSTOMER"
+                }
+              },
+              "primary": "undeclared_flow"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 3,
+              "instrumented": 0,
+              "harvested": 1,
+              "silent": 0,
+              "unobserved": 2
+            },
+            "edges": {
+              "total": 3,
+              "instrumented": 0,
+              "harvested": 1,
+              "silent": 0,
+              "unobserved": 2
+            }
+          }
+        }
+      }
+    }
+  ]
+}

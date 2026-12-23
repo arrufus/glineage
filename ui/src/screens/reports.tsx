@@ -159,13 +159,14 @@ export function ReportOverview({ source }: { source: ReportSource }) {
       </p>
       <section aria-labelledby="coverage-heading">
         <h2 id="coverage-heading">Coverage</h2>
-        {data.coverage.lowEdgeCoverage && <p className="warning"><strong>Low edge coverage.</strong> Too few edges are instrumented to read silence as absence.</p>}
+        {data.coverage.lowEdgeCoverage && <p className="warning"><strong>Low edge coverage.</strong> Too few edges are instrumented or harvested to read silence as absence.</p>}
         <table>
           <thead>
             <tr>
               <th scope="col">Of</th>
               <th scope="col">Total</th>
               <th scope="col">Instrumented</th>
+              <th scope="col">Harvested</th>
               <th scope="col">Silent</th>
               <th scope="col">Unobserved</th>
             </tr>
@@ -178,6 +179,8 @@ export function ReportOverview({ source }: { source: ReportSource }) {
                   <th scope="row">{group === "endpoints" ? "Endpoints" : "Edges"}</th>
                   <td>{item.total}</td>
                   <td>{item.instrumented}</td>
+                  {/* Reports issued before harvesters have no harvested count. */}
+                  <td>{item.harvested ?? 0}</td>
                   <td>{item.silent}</td>
                   <td>{item.unobserved}</td>
                 </tr>
@@ -311,6 +314,14 @@ function RowTable({ rows, source }: { rows: Row[]; source: ReportSource }) {
   );
 }
 
+/** A summary's reads, such as "10,000 reads between 10:00 and 11:00". A single delivery has no count. */
+function reads(item: Schemas["ObservationAssessment"]) {
+  if (!item.readCount) return "not summarized";
+  const count = `${item.readCount.toLocaleString("en")} ${item.readCount === 1 ? "read" : "reads"}`;
+  const period = item.reportedPeriods?.length === 1 ? item.reportedPeriods[0] : undefined;
+  return period ? `${count} between ${period.start} and ${period.end}` : count;
+}
+
 /** A row's classification, with a note of any claim that differs from it or can't be checked. */
 function classificationCell(row: Row) {
   const claims = row.classificationClaims ?? [];
@@ -378,6 +389,7 @@ export function EdgeDetail({ source }: { source: ReportSource }) {
         <dl className="facts">
           <Field label="Level">{coverage.level}</Field>
           <Field label="Reason">{coverage.reason}</Field>
+          {coverage.scopeId && <Field label="Scope">{coverage.scopeId}</Field>}
           {coverage.through && <Field label="Complete through">{coverage.through}</Field>}
           {coverage.pending && <Field label="Pending">{coverage.pending.start} to {coverage.pending.end}</Field>}
           {coverage.latestSignal && <Field label="Latest signal">{coverage.latestSignal}</Field>}
@@ -416,6 +428,7 @@ export function EdgeDetail({ source }: { source: ReportSource }) {
                 <th scope="col">Run</th>
                 <th scope="col">Authority</th>
                 <th scope="col">Claim</th>
+                <th scope="col">Reads</th>
                 <th scope="col">Evidence</th>
               </tr>
             </thead>
@@ -426,6 +439,7 @@ export function EdgeDetail({ source }: { source: ReportSource }) {
                   <td><code>{item.runId}</code></td>
                   <td>{item.authority}</td>
                   <td>{item.claimStatus}</td>
+                  <td data-reads={item.readCount ?? "none"}>{reads(item)}</td>
                   <td><Receipts ids={item.evidenceReceipts} /></td>
                 </tr>
               ))}

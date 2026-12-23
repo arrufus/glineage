@@ -54,7 +54,7 @@
       ]
     },
     "NoFindings": {
-      "description": "Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown when no selected row fails and a selected row's coverage isn't instrumented.",
+      "description": "Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown when no selected row fails and a selected row's coverage is neither instrumented nor harvested.",
       "required": ["codes"],
       "additionalProperties": false,
       "properties": {
@@ -65,12 +65,13 @@
       }
     },
     "EdgeCoverage": {
-      "description": "Fails when the share of the report's edges that are instrumented is below the minimum. Unknown when the report has no edges.",
+      "description": "Fails when the share of the report's edges whose coverage has one of the levels is below the minimum. Without levels, instrumented and harvested edges both count. Unknown when the report has no edges.",
       "required": ["minimum"],
       "additionalProperties": false,
       "properties": {
         "ruleId": true, "kind": true,
-        "minimum": { "type": "number", "minimum": 0, "maximum": 1 }
+        "minimum": { "type": "number", "minimum": 0, "maximum": 1 },
+        "levels": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["instrumented", "harvested"] } }
       }
     },
     "CurrentPins": {
@@ -83,7 +84,7 @@
       }
     },
     "OutboundAuthority": {
-      "description": "Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage isn't instrumented.",
+      "description": "Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage is neither instrumented nor harvested.",
       "additionalProperties": false,
       "properties": {
         "ruleId": true, "kind": true,

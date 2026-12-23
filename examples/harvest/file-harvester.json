@@ -1,0 +1,9 @@
+{
+  "kind": "file",
+  "scopeId": "warehouse-reads",
+  "namespace": "harvest://acme-analytics",
+  "start": "2026-11-23T08:00:00Z",
+  "state": "file-state.json",
+  "marginSeconds": 0,
+  "platform": {"path": "../../conformance/harvest-access.jsonl"}
+}

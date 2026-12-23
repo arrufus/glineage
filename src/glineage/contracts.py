@@ -12,16 +12,18 @@ from referencing import Registry, Resource
 SCHEMAS = files("glineage").joinpath("schemas")
 OPENLINEAGE_SCHEMA = json.loads(SCHEMAS.joinpath("vendor", "OpenLineage-2-0-2.json").read_text(encoding="utf-8"))
 RUN_SCHEMA_URL = f'{OPENLINEAGE_SCHEMA["$id"]}#/$defs/RunEvent'
-# Accepted facet schema versions, oldest first. Published versions are immutable. The last is current: the helper
-# emits it and new producers should use it. Earlier versions stay accepted during their stated transition, because
-# events already in ledgers carry them. See docs/m6-pilot-readiness.md for the transition policy.
-FACET_VERSIONS = ("0-1-0", "0-2-0")
+# Accepted facet schema versions, oldest first. Published versions are immutable. The last is current, and validation
+# errors name it. Earlier versions stay accepted during their stated transition, because events already in ledgers
+# carry them. See docs/m6-pilot-readiness.md for the transition policy. 0-3-0 adds only the share facet's read count,
+# so the SDK writes 0-2-0 unless a facet has one, and services from 0.2.x still accept what it writes.
+FACET_VERSIONS = ("0-1-0", "0-2-0", "0-3-0")
 FACET_SCHEMAS = {
     version: json.loads(SCHEMAS.joinpath(f"GLineageFacets-{version}.json").read_text(encoding="utf-8"))
     for version in FACET_VERSIONS
 }
 FACET_SCHEMA = FACET_SCHEMAS[FACET_VERSIONS[-1]]
 FACET_SCHEMA_URL = FACET_SCHEMA["$id"]
+COMPATIBLE_FACET_SCHEMA_URL = FACET_SCHEMAS["0-2-0"]["$id"]
 # Producers emit at most nanosecond precision. Event times index the graph, so precision is bounded.
 MAX_FRACTION_DIGITS = 9
 # Fixtures and producer payloads nest far less deeply. The bound keeps replay free of recursion limits.

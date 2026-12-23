@@ -37,6 +37,9 @@ DEFAULT_PERIOD_SECONDS = 604_800
 COMPLETE, INCOMPLETE = "complete", "lineage_incomplete"
 EVIDENCE_ORDER = (NO_COLUMN_EVIDENCE, LINEAGE_OMITS_DATASET, INCOMPLETE, COMPLETE)
 _Registered = namedtuple("_Registered", "version position receipt_id")
+# The fields of an observation that registers and impact analysis read. A period's observations are read with these
+# alone, as fetching and decoding the rest was a quarter of the time of the largest registers.
+OBSERVATION_FIELDS = ("eventTime", "volumeMeasurement", "transitPaths", "columnEvidence", "originDatasets")
 _SUBJECTS = {
     "provider": "provider_id = %(provider)s",
     "consumer": "consumer_id = %(consumer)s",
@@ -329,7 +332,7 @@ class Register:
     # Rows
 
     def period_observations(self, edges, strength="confirmed", condition=None, parameters=None):
-        """The period's observations of each edge, in event order."""
+        """The period's observations of each edge, in event order, each with the fields in OBSERVATION_FIELDS."""
         if not edges:
             return {}
         keys = {stable_key(*edge): edge for edge in edges}
@@ -340,13 +343,17 @@ class Register:
             where, values = f"{condition} AND edge_key = ANY(%(keys)s)", parameters
         found = defaultdict(list)
         for row in self.cursor.execute(
-            f"""SELECT edge_key, event_second, event_fraction, data FROM graph_observation
+            f"""SELECT edge_key, event_second, event_fraction,
+                       (SELECT jsonb_object_agg(field.key, field.value) FROM jsonb_each(data) field
+                         WHERE field.key = ANY(%(fields)s)) AS data
+                  FROM graph_observation
                  WHERE {where} AND strength = %(strength)s
                    AND (event_second, event_fraction) >= (%(since_second)s, %(since_fraction)s)
                    AND (event_second, event_fraction) < (%(at_second)s, %(at_fraction)s)
                  ORDER BY edge_key, event_second, event_fraction, run_key, delivery_key""",
             {**values, "keys": sorted(keys), "strength": strength, "since_second": self.since.second,
-             "since_fraction": self.since.fraction, "at_second": self.at.second, "at_fraction": self.at.fraction},
+             "since_fraction": self.since.fraction, "at_second": self.at.second, "at_fraction": self.at.fraction,
+             "fields": list(OBSERVATION_FIELDS)},
         ):
             found[keys[row["edge_key"]]].append(row)
         return found

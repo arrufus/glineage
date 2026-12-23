@@ -580,6 +580,8 @@ Use an address Airflow can reach. If Airflow runs in Docker Desktop on the same 
 
 You don't need to know your pipelines' namespaces and names in advance. Register the source with no scopes, let the pipeline run, and accept what `discover scopes` and `discover endpoints` suggest, as in steps 6 to 9.
 
+Not every consumer sends events. A dashboard that queries a warehouse sends none, but the warehouse records the query. A harvester reads that record, such as Snowflake's access history, and sends GLineage what it shows. An application that reads a dataset thousands of times an hour can count its reads with the SDK's `ReadSummary` instead of sending each. `docs/m16-harvesters.md` covers both.
+
 ### Stop or remove your setup
 
 | To | Run, from `my-glineage` |
@@ -631,6 +633,7 @@ These guides are in the `docs` folder of the repository:
 | Proposing, activating and registering in the browser | `docs/m13-stewardship.md` |
 | Who reads a dataset, the impact of a change, and what crosses the boundary | `docs/m14-registers-impact.md` |
 | Policies checked in CI and on a schedule, and the webhooks schedules send | `docs/m15-policy-checks.md` |
+| Consumers found in a warehouse's access history, and application read summaries | `docs/m16-harvesters.md` |
 | A guided demonstration for an audience | `docs/stakeholder-demo.md` |
 | What's in this release, and its known limits | `docs/release-0.2.1.md` |
 | The full design and rules | `GLineage Product Specification.md` |

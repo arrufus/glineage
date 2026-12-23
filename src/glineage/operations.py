@@ -42,7 +42,7 @@ def status(store, health=None):
         "projectionLag": head["position"] - checkpoint, "projectionGeneration": generation,
         "ingest": {"accepted": head["accepted_events"], "rejected": head["rejected_submissions"]},
         "monitoring": [
-            {"scopeId": scope.id, "sourceId": scope.source, "endpointId": scope.endpoint,
+            {"scopeId": scope.id, "sourceId": scope.source, "endpointId": scope.endpoint, "level": scope.level,
              "status": "live" if scope.active(now) else "silent" if scope.effective(now) else "inactive",
              "latestSignal": scope.latest_signal.isoformat() if scope.latest_signal else None,
              "invalidations": invalidations.get(scope.id, {})}

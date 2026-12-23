@@ -23,6 +23,10 @@ N, it registers a policy for the environment and times M15's checks N times each
 each beside the preview itself. Then it schedules the environment's report hourly, and times N scheduled runs, from claim
 to queued webhook, each beside issuing the same window by hand. With --browser too, it times a scheduled report's page,
 an issued report's page and a preview's page, each with its policies, the operations page and a schedule's runs.
+With --harvested N, before projection catches up, it registers a harvested scope over the environment's provider and N
+dashboards, each reading three of the workload's datasets every hour, and runs M16's harvester kit over every hour of
+the ledger, so the rebuild, the reads and the registers all carry harvested consumers. The last hour is a busy one, of
+--busy-reads recorded reads, 100,000 by default, and its poll is timed on its own against the harvester's 15 minutes.
 
 measure_m5 checks the profile's ingest, report and catch-up budgets. This tool checks the page-load and rebuild budgets,
 pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, and holds checks, M14's reads and M15's check of an
@@ -57,6 +61,7 @@ from check_m5 import headers_by_role
 from glineage import db
 from glineage.api import create_app
 from glineage.auth import AuthConfig, Authenticator
+from glineage.harvest import Config, Harvester, ObjectRead, Platform, Read
 from glineage.projection import project_batch, rebuild_projection
 from glineage.quickstart import SOURCE, _credentials
 from glineage.schedules import Runner
@@ -81,7 +86,106 @@ def tool_credentials():
     # Opens the operations page, which reads schedules under graph:read and deliveries under operator:read.
     result["principals"]["on-call"] = {"permissions": ["operator:read", "graph:read"]}
     result["tokens"][token_urlsafe(32)] = "on-call"
+    # M16's harvester sends and attests under a source of its own.
+    result["principals"]["harvester"] = {"permissions": ["ingest:write", "coverage:write"], "sourceId": HARVEST_SOURCE}
+    result["tokens"][token_urlsafe(32)] = "harvester"
     return result
+
+
+HARVEST_SOURCE, HARVEST_JOBS, HARVEST_SCOPE = "timing-harvest", "harvest://timing", "timing-harvest"
+
+
+class History(Platform):
+    """Access history the tool makes up: each dashboard reads three datasets once or more each hour. It is final
+    through `final` when that is set, and otherwise through the ledger's clock."""
+
+    kind, integration = "timing", "GLINEAGE_TIMING"
+
+    def __init__(self, reads, clock):
+        self.history, self.clock, self.final = reads, clock, None
+
+    def final_through(self, now):
+        return self.final or self.clock.at
+
+    def reads(self, start, end):
+        return [read for read in self.history if start <= read.at < end]
+
+
+def harvest_flows(client, headers, clock, environment, profile, start, hours, dashboards, busy_reads):
+    """Register a harvested scope over the environment's provider and `dashboards` dashboards, and harvest every hour
+    of the ledger. The dashboards read the first of the workload's datasets, which measure_m5 names crm.dataset-000
+    onwards. Returns how many requests the harvester sent and how long it took."""
+    def registry(kind, data):
+        response = client.post("/api/v1/registry/commands", headers=headers["operator"], json={
+            "version": 1, "kind": kind, "data": data, "commandId": f"harvest:{kind}:{uuid4().hex[:12]}"})
+        if response.status_code >= 300:
+            raise RuntimeError(f"{kind} returned {response.status_code}: {response.text[:300]}")
+
+    provider = f"store://{environment}"
+    datasets = [{"dataset_namespace": f"warehouse://{environment}", "dataset_name": f"crm.dataset-{index:03}"}
+                for index in range(min(9, profile["datasets"]))]
+    for index in range(dashboards):
+        endpoint = f"report://{environment}-dashboard-{index}"
+        registry("register_endpoint", {"endpointId": endpoint, "endpointType": "report", "environment": environment,
+                                       "partyId": "quickstart-crm"})
+        registry("register_mapping", {"entityKind": "job", "namespace": HARVEST_JOBS, "name": f"tag:dashboard-{index}",
+                                      "endpointId": endpoint})
+    registry("register_source", {"sourceId": HARVEST_SOURCE, "environment": environment,
+                                 "jobScopes": [{"namespace": HARVEST_JOBS, "name": "*"}],
+                                 "inputSchemaShowsColumnsRead": True})
+    # The heartbeat the M16 guide registers. A longer one lengthens every preview's horizon in the environment.
+    registry("register_scope", {"scopeId": HARVEST_SCOPE, "sourceId": HARVEST_SOURCE, "endpointId": provider,
+                                "direction": "outbound",
+                                "dataset": {"namespace": datasets[0]["dataset_namespace"], "name": "*"},
+                                "allCounterparties": True, "effectiveFrom": start.isoformat(),
+                                "heartbeatSeconds": 18000, "coverageLevel": "harvested"})
+    reads = []
+    for hour in range(hours - 1):
+        for index in range(dashboards):
+            for offset in range(3):
+                item = datasets[(index + offset) % len(datasets)]
+                for refresh in range(1 + (index + hour) % 3):
+                    at = start + timedelta(hours=hour, minutes=5 + 7 * offset + 17 * refresh, seconds=index)
+                    reads.append(Read(f"q-{hour}-{index}-{offset}-{refresh}", at, (ObjectRead(
+                        item["dataset_namespace"], item["dataset_name"], ("customer_id", f"column_{offset}")),),
+                        tag=f"dashboard-{index}"))
+    # The busy hour: every dashboard reads its three datasets, each query reading one, spread through the hour.
+    busy = start + timedelta(hours=hours - 1)
+    for number in range(busy_reads):
+        index, offset = number % dashboards, (number // dashboards) % 3
+        item = datasets[(index + offset) % len(datasets)]
+        reads.append(Read(f"busy-{number}", busy + timedelta(microseconds=number * 3_600_000_000 // busy_reads),
+                          (ObjectRead(item["dataset_namespace"], item["dataset_name"],
+                                      ("customer_id", f"column_{offset}")),), tag=f"dashboard-{index}"))
+    with TemporaryDirectory(prefix="glineage-harvest-") as folder:
+        config = Config.from_document({"kind": "timing", "scopeId": HARVEST_SCOPE, "namespace": HARVEST_JOBS,
+                                       "start": start.isoformat(), "state": "state.json", "marginSeconds": 0,
+                                       "maxPeriodsPerPoll": 10000}, base=Path(folder))
+        sent = []
+
+        def call(method, path, raw=None):
+            sent.append(path)
+            response = client.request(method, path, content=raw,
+                                      headers={**headers["harvester"], "Content-Type": "application/json"})
+            return response.status_code, response.json()
+        history = History(reads, clock)
+        harvester = Harvester(config, history, call, clock=clock)
+        began = time.perf_counter()
+        history.final = busy
+        state = harvester.poll()
+        seconds = time.perf_counter() - began
+        # The busy hour on its own, as one poll would read it once it is final.
+        history.final, before = None, len(sent)
+        began = time.perf_counter()
+        state = harvester.poll(state)
+        busy_seconds = time.perf_counter() - began
+    if state.gaps or state.cursor < start + timedelta(hours=hours):
+        raise RuntimeError(f"The harvest stopped at {state.cursor} with {len(state.gaps)} gaps")
+    return {"dashboards": dashboards, "reads": len(reads), "requests": len(sent),
+            "events": sum(path == LINEAGE for path in sent), "seconds": round(seconds, 1),
+            "busyHour": {"reads": busy_reads, "requests": len(sent) - before,
+                         "events": sum(path == LINEAGE for path in sent[before:]), "seconds": round(busy_seconds, 1),
+                         "pollSeconds": config.poll_seconds, "passed": busy_seconds <= config.poll_seconds}}
 
 
 class Clock:
@@ -262,8 +366,11 @@ def time_reads(client, headers, environments, report_end, samples):
         report_id = issued.json()["reportId"]
         read, reads = _timed(lambda: client.get(f"/api/v1/reports/{report_id}", headers=headers["reader"]), samples)
         document = read.json()
-        timings.append({"environment": environment, "documentBytes": len(read.content),
-                        "preview": _summary(previews, previewed.json()), "read": _summary(reads, document)})
+        # The report's edge coverage, which shows how many edges a harvester attests.
+        edges = {key: value for key, value in document["coverage"]["edges"].items() if key != "fractions"}
+        timings.append({"environment": environment, "documentBytes": len(read.content), "rows": len(document["rows"]),
+                        "edgeCoverage": edges, "preview": _summary(previews, previewed.json()),
+                        "read": _summary(reads, document)})
         busiest = max(document["rows"], key=lambda row: len(row["observations"]))["edge"]
         opened.append({"environment": environment, "reportId": report_id, "rows": len(document["rows"]),
                        "edge": {"provider": busiest["providerId"], "consumer": busiest["consumerId"],
@@ -667,6 +774,11 @@ def budget_checks(profile, result):
             ratio = round(timings[name]["p50Milliseconds"] / max(timings[beside]["p50Milliseconds"], 1), 3)
             checks.append({"budget": f"{name}Overhead", "limit": POLICY_OVERHEAD, "measured": ratio, "where": where,
                            "passed": ratio <= POLICY_OVERHEAD})
+    if result.get("harvested"):
+        # M16: a harvester sends a busy hour within one poll interval, so it keeps up.
+        busy = result["harvested"]["busyHour"]
+        checks.append({"budget": "harvestBusyHourSeconds", "limit": busy["pollSeconds"], "measured": busy["seconds"],
+                       "where": f"a busy hour of {busy['reads']:,} reads", "passed": busy["passed"]})
     if "rebuildSeconds" in budgets:
         seconds, period = result["rebuild"]["seconds"], profile.get("periodDays")
         full = period is not None and result["hours"] >= period * 24
@@ -696,6 +808,10 @@ def main():
                         help="Add a contract change and boundary flows, and time M14's reads this many times each")
     parser.add_argument("--policies", type=int, default=0,
                         help="Register a policy and a schedule, and time M15's checks and runs this many times each")
+    parser.add_argument("--harvested", type=int, default=0,
+                        help="Harvest this many dashboards' hourly reads over the whole ledger, before projection")
+    parser.add_argument("--busy-reads", type=int, default=100_000,
+                        help="With --harvested, the recorded reads in the harvest's last, busy hour")
     args = parser.parse_args()
     if not os.environ.get("GLINEAGE_TEST_DSN"):
         parser.error("Set GLINEAGE_TEST_DSN to a disposable PostgreSQL database")
@@ -713,9 +829,20 @@ def main():
             generated = generate(client, clock, headers, profile, args.hours, args.share, start, args.transit_share,
                                  args.discovery)
             ingest_seconds = time.perf_counter() - began
+            if args.harvested:
+                began = time.perf_counter()
+                harvested = harvest_flows(client, headers, clock, generated["environment"], profile, start, args.hours,
+                                          args.harvested, args.busy_reads)
+                ingest_seconds += time.perf_counter() - began
+                busy = harvested["busyHour"]
+                print(f"Harvested {harvested['reads']:,} reads by {args.harvested} dashboards as {harvested['events']:,} "
+                      f"events in {harvested['seconds']} s. The busy hour's {busy['reads']:,} reads took "
+                      f"{busy['seconds']} s, as {busy['events']} events.", file=sys.stderr)
         size = ledger_size(store)
         result = {"hours": args.hours, "share": args.share, "transitShare": args.transit_share, "ledgerEntries": size["n"], **generated,
                   "ingestSeconds": round(ingest_seconds, 1)}
+        if args.harvested:
+            result["harvested"] = harvested
         print(f"Ledger of {size['n']} entries after {args.hours} hours, ingested in {ingest_seconds:.0f} s", file=sys.stderr)
         if not args.skip_catch_up:
             result["catchUp"] = catch_up(store)
@@ -742,7 +869,8 @@ def main():
                 result["reads"], opened = time_reads(client, headers, environments, clock.at, max(args.reads, 1))
             for item in result["reads"]:
                 print(f"{item['environment']}: preview p95 {item['preview']['p95Milliseconds']} ms, read p95 "
-                      f"{item['read']['p95Milliseconds']} ms, {item['documentBytes']:,} bytes", file=sys.stderr)
+                      f"{item['read']['p95Milliseconds']} ms, {item['documentBytes']:,} bytes, {item['rows']} rows, "
+                      f"{item['edgeCoverage'].get('harvested', 0)} harvested edges", file=sys.stderr)
             if args.browser:
                 result["pages"] = time_pages(dsn, credentials, opened, args.browser)
         if args.discovery:

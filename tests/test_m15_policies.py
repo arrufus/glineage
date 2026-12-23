@@ -144,7 +144,8 @@ def test_the_policy_fails_on_the_classified_outbound_flow_with_no_agreement(serv
     assert [item["edge"]["consumerId"] for item in undeclared["items"]] == [ACME]
     assert undeclared["items"][0]["classification"] == "confidential" and len(undeclared["items"][0]["findingIds"]) == 1
     assert [item["edge"]["consumerId"] for item in rules["outbound-authority"]["items"]] == [ACME]
-    assert rules["edge-coverage"]["coverage"] == {"total": 3, "instrumented": 0, "silent": 0, "unobserved": 3, "share": 0}
+    assert rules["edge-coverage"]["coverage"] == {"total": 3, "instrumented": 0, "harvested": 0, "silent": 0, "unobserved": 3,
+                                                "share": 0}
     assert rules["current-pins"]["result"] == "pass"
 
 

@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import AfterValidator, Field, StringConstraints, ValidationError, model_validator
 
 from .classification import Label, label_key
+from .coverage import COVERED, LEVELS
 from .models import MAX_CHECKPOINT, Identifier, InputModel, Instant, ReportRequest, ServiceError, _postgres_text
 from .reconciliation import FINDING_ORDER, preview
 
@@ -54,9 +55,16 @@ class NoFindings(_Rule):
 
 
 class EdgeCoverage(_Rule):
-    """Fails when the share of the report's edges that are instrumented is below the minimum."""
+    """Fails when the share of the report's edges whose coverage has one of the levels is below the minimum."""
     kind: Literal["edge_coverage"]
     minimum: Annotated[float, Field(ge=0, le=1)]
+    # Without levels, instrumented and harvested coverage both count, since both meet CV-2.
+    levels: Annotated[list[Literal[COVERED]], Field(min_length=1)] | None = None
+
+    @model_validator(mode="after")
+    def distinct_levels(self):
+        _distinct(self.levels or [], "coverage level")
+        return self
 
 
 class CurrentPins(_Rule):
@@ -275,14 +283,15 @@ def _plural(count, one, many=None):
 
 
 def _uncovered(rule, rows, passed, none):
-    """A rule no selected row fails is unknown when a selected row isn't instrumented, since some of its movement
-    may not have reached GLineage. With no selected row, it passes: a flow GLineage never observed is in no rule,
-    which is what the edge coverage rule is for."""
-    uncovered = [_row_item(row) for row in rows if row["coverage"]["level"] != "instrumented"]
+    """A rule no selected row fails is unknown when a selected row is neither instrumented nor harvested, since some
+    of its movement may not have reached GLineage. With no selected row, it passes: a flow GLineage never observed is
+    in no rule, which is what the edge coverage rule is for."""
+    uncovered = [_row_item(row) for row in rows if row["coverage"]["level"] not in COVERED]
     if uncovered:
         lacks = "1 selected row lacks" if len(uncovered) == 1 else f"{len(uncovered)} selected rows lack"
         return _result(rule, "unknown", "incomplete_coverage",
-                       f"{lacks} instrumented coverage, so the rule can't pass", uncovered, selectedRows=len(rows))
+                       f"{lacks} instrumented or harvested coverage, so the rule can't pass", uncovered,
+                       selectedRows=len(rows))
     return _result(rule, "pass", passed[0], passed[1] if rows else none, [], selectedRows=len(rows))
 
 
@@ -313,20 +322,23 @@ def _no_findings(rule, context):
 
 def _edge_coverage(rule, context):
     counts = context.report["coverage"]["edges"]
-    coverage = {key: counts[key] for key in ("total", "instrumented", "silent", "unobserved")}
-    total, instrumented = counts["total"], counts["instrumented"]
+    # A report issued before M16 has no harvested count, which means none of its edges was harvested.
+    coverage = {key: counts.get(key, 0) for key in ("total", *LEVELS)}
+    levels = rule.get("levels", COVERED)
+    total, covered = coverage["total"], sum(coverage[level] for level in levels)
     if not total:
         return _result(rule, "unknown", "no_edges", "The report has no edges, so coverage has no share", [],
                        coverage=coverage)
-    coverage["share"] = instrumented / total
+    coverage["share"] = covered / total
+    words = " or ".join(level for level in COVERED if level in levels and coverage[level]) or levels[0]
     # The minimum compares as the decimal written in the policy, so 0.9 of ten edges needs nine.
-    if instrumented < Decimal(repr(rule["minimum"])) * total:
-        uncovered = [_row_item(row) for row in context.report["rows"] if row["coverage"]["level"] != "instrumented"]
+    if covered < Decimal(repr(rule["minimum"])) * total:
+        uncovered = [_row_item(row) for row in context.report["rows"] if row["coverage"]["level"] not in levels]
         return _result(rule, "fail", "coverage_below_minimum",
-                       f"{instrumented} of {_plural(total, 'edge')} instrumented, below the minimum of {rule['minimum']}",
+                       f"{covered} of {_plural(total, 'edge')} {words}, below the minimum of {rule['minimum']}",
                        uncovered, coverage=coverage)
     return _result(rule, "pass", "coverage_met",
-                   f"{instrumented} of {_plural(total, 'edge')} instrumented, meeting the minimum of {rule['minimum']}",
+                   f"{covered} of {_plural(total, 'edge')} {words}, meeting the minimum of {rule['minimum']}",
                    [], coverage=coverage)
 
 

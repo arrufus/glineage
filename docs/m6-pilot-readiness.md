@@ -363,8 +363,9 @@ issue() { uv run --locked --extra server python tools/token_issuer.py token "$PI
 | `pilot-monitor` | Posts checkpoints | 35 days (`--hours 840`) for the monitor | Part 7 |
 | `pilot-steward` | Proposes and activates agreements, and registers contracts, for the provider party | 12 hours | Part 6, for agreements |
 | `pilot-report-issuer` | Issues reports | 12 hours | When you issue reports |
+| `pilot-harvester` | Sends a warehouse harvester's run events, checkpoints and gaps, for the `pilot-harvest` source | 35 days (`--hours 840`) for the harvester | Part 7, with a harvester |
 
-Airflow and the monitor each hold one fixed token, so theirs last the whole pilot. Mint them once, give them to the pilot source team over a private channel, and note when they expire. Mint replacements a few days before then.
+Airflow, the monitor and a harvester each hold one fixed token, so theirs last the whole pilot. Mint them once, give them to the pilot source team over a private channel, and note when they expire. Mint replacements a few days before then.
 
 ### Rotate the key
 
@@ -686,6 +687,8 @@ Each checkpoint file needs its own `commandId`, the `scopeId` from `06-scope.jso
 
 Airflow's transport does not pass receipts back to the DAG, so step 1 needs a design of its own. Agree it with the pilot source team before the pilot starts. Part 8 shows whether it holds.
 
+A consumer that sends no events, such as a dashboard over a warehouse, can be covered by a harvester instead, which is a monitor GLineage includes. It reads the warehouse's access history under a principal of its own, as the [M16 guide](m16-harvesters.md) describes, and the [auth example](../examples/pilot-auth.example.json) has its principal, `pilot-harvester` once the token issuer writes it.
+
 ## Part 8 · Confirm readiness
 
 **Who** You. **Needs** A terminal set up as in part 6.
@@ -756,7 +759,7 @@ This part was done on 3 December 2026. The repository became public with `0.2.0`
    uv run --locked python tools/publish_schemas.py verify
    ```
 
-   It prints a `published` line for each of the two identities under the canonical host, facet schema `0-2-0` and the conformance case schema, and exits 0. `0-1-0` keeps its draft identity, so `verify` does not check it. Allow a few minutes after the first deployment. An `unpublished` line means the identity is not live yet.
+   It prints a `published` line for each identity under the canonical host that is live and unchanged, such as facet schema `0-2-0` and conformance case schema 1, and exits 0. `0-1-0` keeps its draft identity, so `verify` does not check it. Allow a few minutes after the first deployment. An `unpublished` line means the identity is not live yet. A version added since the last publication, such as facet schema `0-3-0` and case schema 2 from M16, is unpublished until this part runs again.
 
 **Package names.** Both are claimed. [`glineage`](https://pypi.org/project/glineage/) on PyPI was claimed by `0.2.0rc1`, and `ghcr.io/arrufus/glineage` by `0.2.0`. CI published both, through PyPI trusted publishing and the GitHub token.
 
@@ -814,7 +817,7 @@ Enterprise tokens usually last an hour, which breaks Airflow's fixed token in pa
 | `403 scope_forbidden` | The monitor's `sourceId` differs from the scope's | Make `sourceId` the same in the auth file and `06-scope.json`. |
 | `422 coverage_out_of_scope` | The checkpoint interval falls outside the scope's effective period | Start intervals at or after the scope's `effectiveFrom`. |
 | `413 payload_too_large` | An event exceeds `GLINEAGE_MAX_EVENT_BYTES` | Raise the limit if the pilot owner agrees. |
-| `422 invalid_facet` | A GLineage facet names an unknown schema version or breaks its schema | Use `0-2-0` or `0-1-0` facets. |
+| `422 invalid_facet` | A GLineage facet names an unknown schema version or breaks its schema | Use `0-3-0`, `0-2-0` or `0-1-0` facets. A read count needs `0-3-0`. |
 | `glineage: Invalid authentication configuration: Invalid JSON Web Key Set` at startup | The auth file's `jwks` holds no usable key. If you run your own issuer, something replaced the file after `init`, such as the template copy in [Use an enterprise issuer instead](#use-an-enterprise-issuer-instead). | Remove `signing-key.pem` and `auth.json` from `$PILOT_DIR`, run part 4 again, and mint every token again. Then remove the container with `docker rm -f glineage` and run the start step of your part 5 route again. |
 | `glineage: Invalid authentication configuration …` at startup | The auth file is invalid. The message names the field. | Correct the field, then repeat the part 4 check. |
 | `glineage: Cannot read GLINEAGE_AUTH_FILE: Permission denied` | User 10001 cannot read the mounted file | `chmod 644` the file. |
@@ -838,10 +841,11 @@ The facet schemas have a canonical identity on GitHub Pages under the repository
 
 | Version | Identity | Status |
 | --- | --- | --- |
-| `0-2-0` | `https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json` | Current. The Python helper emits it. |
+| `0-3-0` | `https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json` | Current, from M16. It adds the share facet's `readCount`. The Python helper emits it only for a facet with a read count. |
+| `0-2-0` | `https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json` | Current. The Python helper emits it for every facet without a read count, so its events are accepted by `0.2.x` services. |
 | `0-1-0` | `https://schemas.glineage.example/spec/facets/0-1-0/GLineageFacets.json` | Draft. Accepted at ingest throughout the 0.2.x releases. |
 
-`0-2-0` republishes the `0-1-0` definitions unchanged under the canonical identity. Events already in a ledger keep the draft identity, and replay never revalidates them. Ingest accepts both identities until at least 0.3.0, whose release notes will announce the end of the transition. A facet that names any other version is refused with `invalid_facet`.
+`0-3-0` is `0-2-0` with one more optional field, so a producer moves to it only when it sends a read count, and ingest accepts all three versions, in one event if need be. `0-2-0` republishes the `0-1-0` definitions unchanged under the canonical identity. Events already in a ledger keep the draft identity, and replay never revalidates them. Ingest accepts both identities until at least 0.3.0, whose release notes will announce the end of the transition. A facet that names any other version is refused with `invalid_facet`.
 
 The service serves every accepted version at `/spec/facets/{version}/GLineageFacets.json`. The conformance case schema moved to `https://arrufus.github.io/glineage/spec/conformance/1/Case.json`, since it had never been published under the placeholder host.
 

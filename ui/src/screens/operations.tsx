@@ -131,6 +131,7 @@ export function Operations() {
               <th scope="col">Source</th>
               <th scope="col">Endpoint</th>
               <th scope="col">Status</th>
+              <th scope="col">Level</th>
               <th scope="col">Latest signal</th>
               <th scope="col">Invalidations</th>
             </tr>
@@ -142,6 +143,7 @@ export function Operations() {
                 <td>{item.sourceId}</td>
                 <td>{item.endpointId}</td>
                 <td>{item.status}</td>
+                <td>{item.level}</td>
                 <td>{item.latestSignal ?? "none"}</td>
                 <td>{Object.entries(item.invalidations).map(([code, count]) => `${count} ${words(code)}`).join(", ") || "none"}</td>
               </tr>

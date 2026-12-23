@@ -14,7 +14,7 @@ The browser test reissues the report, which withdraws two findings and keeps the
 
 `seed_stewardship` seeds a service of its own for the M13 writes, so they change nothing the other tests read.
 `seed_registers` seeds one for the M14 registers, whose boundary endpoints and contract would change the others'
-reports. `seed_policies` seeds one for M15's policies and schedules, in process and before the service starts, because
+reports. Its dataset also has M16's harvested consumer, a dashboard that a file harvester finds in an access log. `seed_policies` seeds one for M15's policies and schedules, in process and before the service starts, because
 a schedule only runs after its registration.
 """
 
@@ -38,6 +38,8 @@ from check_m1 import CONFORMANCE, LINEAGE, ROOT
 from glineage.api import create_app
 from glineage.auth import AuthConfig, Authenticator
 from glineage.contracts import RUN_SCHEMA_URL
+from glineage.harvest import Config, Harvester
+from glineage.harvest.file import FilePlatform
 from glineage.projection import project_batch
 from glineage.schedules import Runner
 from glineage.sdk import share_facet
@@ -95,8 +97,13 @@ REGISTER_PRINCIPALS = {
     "crm-steward": {"permissions": ["agreement:write", "contract:write", "graph:read"], "partyIds": ["crm-team"]},
     "marketing-steward": {"permissions": ["agreement:write", "graph:read"], "partyIds": ["marketing-team"]},
     "issuer": {"permissions": ["graph:read", "report:issue"]},
+    # M16: the harvester sends what it reads and attests its periods, under its own source. The watcher reads the
+    # operations page's monitors.
+    "harvester": {"permissions": ["ingest:write", "coverage:write"], "sourceId": "crm-harvest"},
+    "watcher": {"permissions": ["operator:read", "graph:read"]},
 }
 CRM_DB, CUSTOMER_TABLE = "postgres://crm-db:5432", "crm.public.customer"
+DASHBOARD, HARVEST_JOBS, HARVEST_SCOPE = "report://finance-dashboard", "harvest://crm-db", "crm-reads"
 
 # M15: the policy case's actors, a governance principal who registers the policy and the schedules, an operator on call
 # who reads schedules and deliveries, and a watcher who reads only deliveries. Readers read the reports' policies.
@@ -490,6 +497,7 @@ def seed_registers(client, headers):
                  [lineage_output("loose", ["customer_id"], delivery="spare", dataset_level=True)]))
     producer(run("relay-b", now - timedelta(minutes=75), [dataset(WAREHOUSE, "loose", delivery="spare")],
                  [lineage_output("archive.csv", ["out_customer_id"], (WAREHOUSE, "loose"), delivery="kept")]))
+    harvested = harvest_dashboard(client, headers, registry, now, start)
     last = producer(run("billing", now - timedelta(minutes=30), [dataset(WAREHOUSE, "vendor.feed")]))
     deadline = time.monotonic() + 30
     body = {"reportEnd": stamp(now), "lookbackSeconds": 9 * 3600, "minCheckpoint": last["checkpoint"]}
@@ -505,7 +513,56 @@ def seed_registers(client, headers):
                          "toVersion": "2.2.0"},
             "agreement": "crm-billing", "billing": BILLING, "marketing": MARKETING, "gateway": GATEWAY,
             "relays": list(RELAYS), "analytics": STORE, "archive": ARCHIVE,
-            "landing": LANDING, "feed": {"namespace": WAREHOUSE, "name": "vendor.feed"}}
+            "landing": LANDING, "feed": {"namespace": WAREHOUSE, "name": "vendor.feed"}, **harvested}
+
+
+def harvest_dashboard(client, headers, registry, now, start):
+    """Register a harvested scope over the CRM database, and a finance dashboard under an agreement for two columns
+    that pins the contract's 2.1.0, then run the file harvester once over the last two whole hours of an access log.
+    The dashboard reads the permitted customer_id and address.city in the first hour, and email, which isn't
+    permitted, in the second. Returns what the browser tests open."""
+    registry("register_endpoint", {"endpointId": DASHBOARD, "endpointType": "report", "environment": "production",
+                                   "partyId": "finance-team"})
+    registry("register_mapping", {"entityKind": "job", "namespace": HARVEST_JOBS, "name": "tag:finance-dashboard",
+                                  "endpointId": DASHBOARD})
+    registry("register_source", {"sourceId": "crm-harvest", "environment": "production",
+                                 "jobScopes": [{"namespace": HARVEST_JOBS, "name": "*"}],
+                                 "inputSchemaShowsColumnsRead": True})
+    registry("register_scope", {"scopeId": HARVEST_SCOPE, "sourceId": "crm-harvest", "endpointId": CRM,
+                                "direction": "outbound", "dataset": {"namespace": CRM_DB, "name": "crm.public.*"},
+                                "allCounterparties": True, "effectiveFrom": stamp(start), "heartbeatSeconds": 86400,
+                                "coverageLevel": "harvested"})
+    registry("propose_agreement", {"agreementId": "crm-dashboard", "revisionId": "v1", "providerId": CRM,
+                                   "consumerId": DASHBOARD, "purpose": "Finance reporting", "validFrom": stamp(start),
+                                   "selectors": [{"namespace": CRM_DB, "name": CUSTOMER_TABLE}],
+                                   "permittedAttributes": ["customer_id", "address.city"], "cadenceSeconds": 3600,
+                                   "cadenceTolerance": 0,
+                                   "contractRefs": [{"type": CONTRACT[0], "id": CONTRACT[1], "version": "2.1.0"}]},
+             "crm-steward")
+    registry("activate_agreement", {"agreementId": "crm-dashboard", "revisionId": "v1", "effectiveAt": stamp(start)},
+             "crm-steward")
+    final = now.replace(minute=0, second=0) - timedelta(hours=1)
+    first = final - timedelta(hours=2)
+    reads = [(first + timedelta(minutes=5), ["customer_id", "address.city"]), (first + timedelta(minutes=35), ["customer_id"]),
+             (first + timedelta(minutes=65), ["customer_id", "email"])]
+    with TemporaryDirectory(prefix="glineage-harvest-") as folder:
+        log = Path(folder) / "access.jsonl"
+        lines = [{"queryId": f"q{index}", "at": stamp(at), "tag": "finance-dashboard", "user": "LOOKER_SVC",
+                  "objects": [{"namespace": CRM_DB, "name": CUSTOMER_TABLE, "columns": columns}]}
+                 for index, (at, columns) in enumerate(reads, 1)]
+        log.write_text("".join(json.dumps(line) + "\n" for line in [*lines, {"finalThrough": stamp(final)}]))
+        config = Config.from_document({"kind": "file", "scopeId": HARVEST_SCOPE, "namespace": HARVEST_JOBS,
+                                       "start": stamp(first), "state": "state.json", "marginSeconds": 0,
+                                       "platform": {"path": "access.jsonl"}}, base=Path(folder))
+
+        def call(method, path, raw=None):
+            response = client.request(method, path, content=raw,
+                                      headers={**headers["harvester"], "Content-Type": "application/json"})
+            return response.status_code, response.json()
+        state = Harvester(config, FilePlatform(config.platform, config.base), call).poll()
+    require(state.cursor == final and not state.gaps, f"the harvester stopped at {state.cursor} with {state.gaps}")
+    return {"dashboard": DASHBOARD, "harvestScope": HARVEST_SCOPE, "harvestedThrough": stamp(final),
+            "harvestedFrom": stamp(first)}
 
 
 class _Receiver:

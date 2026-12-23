@@ -12,7 +12,7 @@ async function expectWholeReport(page: Page, report: Report) {
   for (const group of ["endpoints", "edges"] as const) {
     const counts = report.coverage[group];
     await expect(page.locator(`tr[data-coverage="${group}"] td`)).toHaveText(
-      [counts.total, counts.instrumented, counts.silent, counts.unobserved].map(String));
+      [counts.total, counts.instrumented, counts.harvested ?? 0, counts.silent, counts.unobserved].map(String));
   }
   const counts = report.findingCounts!;
   const listed = FINDING_CODES.filter((code) => counts.byCode[code]);

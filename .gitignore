@@ -17,3 +17,6 @@ ui/node_modules/
 ui/test-results/
 ui/playwright-report/
 src/glineage/ui/
+# A harvester's private key and state stay where it runs.
+*.p8
+examples/harvest/*-state.json

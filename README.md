@@ -52,6 +52,7 @@ The service starts on port 8088 and issues a sample report showing governed, dor
 | `docs/m13-stewardship.md` | Registry writes in the browser: drafting, activating and ending agreements, superseding contract versions, overriding classifications and accepting discovery's suggestions, each checked first, with its command files for CI |
 | `docs/m14-registers-impact.md` | Who reads a dataset, what an endpoint provides and consumes, who a change to a dataset or contract would affect, and what crosses the enterprise's boundary, with exports of each register |
 | `docs/m15-policy-checks.md` | Policies a report must pass, checked in CI and on a schedule, and signed webhooks after each scheduled report |
+| `docs/m16-harvesters.md` | Harvesters that find consumers in a warehouse's access history, starting with Snowflake, and application read summaries that count reads by period |
 | `docs/stakeholder-demo.md` | A walk-through of the browser interface |
 | `docs/m0-contracts.md` | Conformance fixtures and Marquez compatibility |
 

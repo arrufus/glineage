@@ -163,6 +163,8 @@ class MonitoringScope(InputModel):
     effectiveFrom: Timestamp
     effectiveTo: Timestamp | None = None
     heartbeatSeconds: Annotated[int, Field(gt=0)] | None = None
+    # A harvester attests coverage from a platform's own history, which CV-2 ranks below instrumentation on a tie.
+    coverageLevel: Literal["instrumented", "harvested"] | None = None
 
     @model_validator(mode="after")
     def validate_scope(self):

@@ -19,7 +19,7 @@ from check_m1 import _container_service, await_value
 from check_m2 import cli, command_file
 from check_marquez import event_key
 from glineage.contract_adapters import contract_formats
-from glineage.contracts import FACET_SCHEMA_URL, FACET_VERSIONS, OPENLINEAGE_SCHEMA, validate_run_event
+from glineage.contracts import COMPATIBLE_FACET_SCHEMA_URL, FACET_VERSIONS, OPENLINEAGE_SCHEMA, validate_run_event
 from glineage.quickstart import AIRFLOW_SOURCE, BILLING, CRM, JOB, SOURCE, WAREHOUSE
 from glineage.sdk import AsyncSender, agreement_facet, endpoint_facet, run_event, share_facet
 
@@ -125,7 +125,8 @@ def facet_at(event, path):
 
 def compatibility(client, headers, marquee, plain):
     enriched, definitions = variants(plain)
-    result = {"schema": {"openLineage": OPENLINEAGE_SCHEMA["$id"], "glineage": FACET_SCHEMA_URL},
+    # The enriched events carry the facets the SDK writes, which need no field from a later schema.
+    result = {"schema": {"openLineage": OPENLINEAGE_SCHEMA["$id"], "glineage": COMPATIBLE_FACET_SCHEMA_URL},
               "payloadSha256": {}, "httpStatus": {"glineage": {}, "marquez": {}}, "preserved": {}}
     glineage_copy = None
     for label, events in (("plain", plain), ("enriched", enriched)):

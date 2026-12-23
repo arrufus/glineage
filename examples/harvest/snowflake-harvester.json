@@ -1,0 +1,15 @@
+{
+  "kind": "snowflake",
+  "scopeId": "warehouse-reads",
+  "namespace": "harvest://acme-analytics",
+  "start": "2026-11-23T00:00:00Z",
+  "state": "snowflake-state.json",
+  "platform": {
+    "account": "ACME-ANALYTICS",
+    "user": "GLINEAGE_HARVESTER",
+    "role": "GLINEAGE_HARVESTER",
+    "warehouse": "GLINEAGE_XS",
+    "privateKeyFile": "harvester.p8",
+    "privateKeyPassphraseEnv": "GLINEAGE_SNOWFLAKE_KEY_PASSPHRASE"
+  }
+}

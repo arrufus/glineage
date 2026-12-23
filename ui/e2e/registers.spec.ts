@@ -117,6 +117,46 @@ test("AC-33: the export buttons appear with the grant, and save the API's export
   await accessible(page);
 });
 
+test("AC-33: a harvested warehouse consumer shows its agreement, the columns it read and its coverage, and exports",
+  async ({ page, request, policyViolations }) => {
+    void policyViolations;
+    const register = await read<Register>(request, `/api/v1/consumers?${datasetQuery}`);
+    const item = register.items.find((row) => row.edge.consumerId === registers.dashboard)!;
+    expect(item.coverage.level).toBe("harvested");
+    expect(item.attributes.read.map((entry) => entry.name).sort()).toEqual(["address.city", "customer_id", "email"]);
+    await signInLocally(page, "reviewer", registersService);
+    await press(page, page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Datasets" }));
+    const form = page.getByRole("form", { name: "Open a dataset" });
+    await typeInto(page, form.getByLabel("Namespace"), dataset.namespace);
+    await typeInto(page, form.getByLabel("Name", { exact: true }), dataset.name);
+    await page.keyboard.press("Enter");
+    await typeInto(page, page.getByRole("form", { name: "Choose the time and period" }).getByLabel("At"), at);
+    await page.keyboard.press("Enter");
+    const row = page.locator(`tr[data-consumer="${registers.dashboard}"]`);
+    await expect(row).toHaveAttribute("data-evidence", item.evidence);
+    await expect(row).toContainText("crm-dashboard v1 active");
+    // The dashboard reads a pinned dataset: its agreement pins the contract's 2.1.0, as billing's does.
+    await expect(row).toContainText("ODCS crm-customer 2.1.0, current");
+    const { complete, total } = item.attributes.observations;
+    await expect(row.locator("td").nth(6)).toHaveText(
+      `${item.attributes.read.map((entry) => entry.name).join(", ")} (${complete} of ${total} with complete column evidence)`);
+    await expect(row.locator("td").nth(8)).toHaveText("harvested");
+    await accessible(page);
+    // The export says the same: the CSV's row for the dashboard, and the JSON's item.
+    const group = page.getByRole("group", { name: "Export this dataset's consumers" });
+    const csv = await save(page, group, "Export CSV");
+    const [header, ...lines] = csv.text.trimEnd().split("\r\n");
+    const columns = header.split(",");
+    const dashboard = lines.map((line) => line.split(",")).find((cells) => cells.includes(registers.dashboard))!;
+    expect(dashboard[columns.indexOf("coverage")]).toBe("harvested");
+    const json = await save(page, group, "Export JSON");
+    const exportedItem = (JSON.parse(json.text).items as Register["items"]).find(
+      (row) => row.edge.consumerId === registers.dashboard)!;
+    expect(exportedItem.coverage.level).toBe("harvested");
+    expect(exportedItem.attributes.read).toEqual(item.attributes.read);
+    await accessible(page);
+  });
+
 test("AC-33: an endpoint's page shows its record, what it provides and what it consumes", async ({ page, request, policyViolations }) => {
   void policyViolations;
   await signInLocally(page, "reader", registersService);

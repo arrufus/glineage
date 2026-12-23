@@ -1,10 +1,10 @@
 """Build OpenLineage run events and optionally deliver them asynchronously."""
 
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import Future
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 import json
 from math import isfinite
@@ -13,13 +13,18 @@ from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from .contracts import ContractError, FACET_SCHEMA_URL, RUN_SCHEMA_URL, parse_run_event, validate_facet, validate_run_event
+from .contracts import (
+    COMPATIBLE_FACET_SCHEMA_URL, ContractError, FACET_SCHEMA_URL, RUN_SCHEMA_URL, parse_run_event, validate_facet,
+    validate_run_event,
+)
 
 
 def _facet(name, producer, **values):
-    result = {"_producer": producer, "_schemaURL": f"{FACET_SCHEMA_URL}#/$defs/{name}",
+    # Only a read count needs facet schema 0-3-0. Anything else stays at 0-2-0, which 0.2.x services accept.
+    schema = FACET_SCHEMA_URL if values.get("readCount") is not None else COMPATIBLE_FACET_SCHEMA_URL
+    result = {"_producer": producer, "_schemaURL": f"{schema}#/$defs/{name}",
               **deepcopy({key: value for key, value in values.items() if value is not None})}
     validate_facet(name, result)
     return result
@@ -44,10 +49,15 @@ def agreement_facet(producer, direction, *, agreement_id, contract=None):
     return _dataset_facet("Agreement", producer, direction, agreementId=agreement_id, contract=contract)
 
 
-def share_facet(producer, direction, *, purpose=None, mechanism=None, counterpart_endpoint_id=None, period=None, delivery_id=None):
-    """Return a glineage_share facet for inputFacets or outputFacets."""
+def share_facet(producer, direction, *, purpose=None, mechanism=None, counterpart_endpoint_id=None, period=None,
+                delivery_id=None, read_count=None):
+    """Return a glineage_share facet for inputFacets or outputFacets.
+
+    A read count says how many reads a summary of the period stands for. It needs facet schema 0-3-0.
+    """
     return _dataset_facet("Share", producer, direction, purpose=purpose, mechanism=mechanism,
-                          counterpartEndpointId=counterpart_endpoint_id, period=period, deliveryId=delivery_id)
+                          counterpartEndpointId=counterpart_endpoint_id, period=period, deliveryId=delivery_id,
+                          readCount=read_count)
 
 
 def run_event(producer, *, event_type, event_time, run_id, job, inputs=(), outputs=(), run_facets=None):
@@ -91,6 +101,10 @@ class DeliveryTicket:
 
     def result(self, timeout=None):
         return self._future.result(timeout)
+
+    def add_done_callback(self, callback):
+        """Call callback with the DeliveryResult once the ticket resolves, at once if it already has."""
+        self._future.add_done_callback(lambda future: callback(future.result()))
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -251,3 +265,207 @@ class AsyncSender:
             except (URLError, OSError, HTTPException):
                 result = DeliveryResult(failure_code="transport_unavailable")
         return result
+
+
+SCHEMA_FACET_URL = "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet"
+INPUT_STATISTICS_FACET_URL = ("https://openlineage.io/spec/facets/1-0-2/InputStatisticsInputDatasetFacet.json"
+                              "#/$defs/InputStatisticsInputDatasetFacet")
+JOB_TYPE_FACET_URL = "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet"
+
+
+def _instant(moment):
+    moment = moment.astimezone(timezone.utc)
+    return moment.isoformat(timespec="microseconds" if moment.microsecond else "seconds").replace("+00:00", "Z")
+
+
+class ReadSummary:
+    """Count an application's reads by dataset and period, and send each period's counts as one RUNNING event.
+
+    The events belong to one long-running run, the application's, so each period gives one delivery and one
+    observation for each dataset read in it. A dataset's input carries the period and the read count in
+    glineage_share, the columns read in its schema facet, and the rows in inputStatistics when every read in the
+    period gave them. The source's inputSchemaShowsColumnsRead says the schema facet lists the columns read.
+
+    read() takes a lock and counts, so it is cheap from any number of threads. A period's event is sent when the period
+    ends, by a background thread, or by the next read or rollover() after it. Sending goes through an AsyncSender,
+    so a full queue, a closed sender or an unreachable service drops that period's summary. `dropped` counts the
+    summaries dropped and `dropped_reads` the reads in them, and `failures` each drop's code. A read of a dataset past
+    the period's dataset limit is dropped too, as too_many_datasets. Nothing about sending blocks the application or
+    raises into it.
+    close() sends the open period, ending at the time of the call. It doesn't close the sender.
+    """
+
+    def __init__(self, sender, *, producer, job, period_seconds=3600, run_id=None, max_datasets=500, clock=None,
+                 background=True):
+        if type(period_seconds) is not int or not 60 <= period_seconds <= 86400 or 86400 % period_seconds:
+            raise ValueError("A period is 60 to 86,400 seconds and divides a day, such as 900 or 3600")
+        if type(max_datasets) is not int or max_datasets <= 0:
+            raise ValueError("The dataset limit must be a positive integer")
+        if not isinstance(job, dict) or not all(isinstance(job.get(key), str) and job[key] for key in ("namespace", "name")):
+            raise ValueError("A job needs a namespace and a name")
+        self.run_id = str(UUID(str(run_id))) if run_id is not None else str(uuid4())
+        self._sender = sender
+        self._producer = producer
+        self._job = deepcopy(job)
+        # SERVICE makes the run long-running, so each period's event is a delivery of its own.
+        self._job.setdefault("facets", {})["jobType"] = {
+            "_producer": producer, "_schemaURL": JOB_TYPE_FACET_URL, "processingType": "SERVICE",
+            "integration": "GLINEAGE_SDK"}
+        self._period = timedelta(seconds=period_seconds)
+        self._max_datasets = max_datasets
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        # A first event, built and checked now, so a bad producer or job fails here and not in a period's send.
+        run_event(producer, event_type="RUNNING", event_time=_instant(self._clock()), run_id=self.run_id, job=self._job)
+        self._lock = Condition()
+        # Each open period's start, with each dataset's read count, columns, and rows (None once a read gave none).
+        self._open = {}
+        # The end of the last period sent. A read stamped before it, by a clock that stepped back, counts after it.
+        self._floor = None
+        self._closed = False
+        self.sent = 0
+        self.delivered = 0
+        self.dropped = 0
+        self.dropped_reads = 0
+        self.failures = Counter()
+        self._worker = None
+        if background:
+            self._worker = Thread(target=self._run, name="glineage-read-summary", daemon=True)
+            self._worker.start()
+
+    def _start(self, moment):
+        seconds = int(self._period.total_seconds())
+        return datetime.fromtimestamp(int(moment.timestamp()) // seconds * seconds, timezone.utc)
+
+    def read(self, namespace, name, *, columns=(), rows=None):
+        """Count one read of a dataset, with the columns it read and, if known, its rows."""
+        if not isinstance(namespace, str) or not namespace or not isinstance(name, str) or not name:
+            raise ValueError("A dataset needs a namespace and a name")
+        columns = tuple(columns)
+        if not all(isinstance(column, str) and column for column in columns):
+            raise ValueError("Columns must be nonempty strings")
+        if rows is not None and (type(rows) is not int or rows < 0):
+            raise ValueError("Rows must be a nonnegative integer")
+        with self._lock:
+            if self._closed:
+                self.dropped_reads += 1
+                return
+            now = self._clock()
+            if self._floor is not None and now < self._floor:
+                now = self._floor
+            datasets = self._open.setdefault(self._start(now), {})
+            entry = datasets.get((namespace, name))
+            if entry is None and len(datasets) >= self._max_datasets:
+                # The limit bounds both the memory a period holds and its event's size.
+                self.dropped_reads += 1
+                self.failures["too_many_datasets"] += 1
+            else:
+                if entry is None:
+                    entry = datasets[namespace, name] = [0, set(), 0]
+                entry[0] += 1
+                entry[1].update(columns)
+                entry[2] = None if rows is None or entry[2] is None else entry[2] + rows
+            due = self._due(now)
+        for item in due:
+            self._send(*item)
+
+    def rollover(self):
+        """Send every period that has ended. The background thread does this as each period ends."""
+        with self._lock:
+            due = self._due(self._clock())
+        for item in due:
+            self._send(*item)
+
+    def close(self, timeout=5.0):
+        """Send the open periods, the last ending now, and stop the background thread. Later reads are dropped."""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            now = self._clock()
+            if self._floor is not None and now < self._floor:
+                now = self._floor
+            due = [(start, min(start + self._period, max(now, start + timedelta(microseconds=1))), datasets)
+                   for start, datasets in sorted(self._open.items()) if datasets]
+            self._open = {}
+            self._lock.notify_all()
+        for item in due:
+            self._send(*item)
+        if self._worker is not None:
+            self._worker.join(timeout)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def _due(self, now):
+        """Take the periods that ended by now. Called with the lock held."""
+        due = []
+        for start in sorted(self._open):
+            end = start + self._period
+            if end > now:
+                break
+            datasets = self._open.pop(start)
+            self._floor = max(self._floor or end, end)
+            if datasets:
+                due.append((start, end, datasets))
+        return due
+
+    def _event(self, start, end, datasets):
+        period = {"start": _instant(start), "end": _instant(end)}
+        inputs = []
+        for (namespace, name), (count, columns, rows) in sorted(datasets.items()):
+            item = {"namespace": namespace, "name": name}
+            if columns:
+                item["facets"] = {"schema": {"_producer": self._producer, "_schemaURL": SCHEMA_FACET_URL,
+                                             "fields": [{"name": column} for column in sorted(columns)]}}
+            facets = {"glineage_share": share_facet(self._producer, "input", period=period, read_count=count)}
+            if rows is not None:
+                facets["inputStatistics"] = {"_producer": self._producer, "_schemaURL": INPUT_STATISTICS_FACET_URL,
+                                             "rowCount": rows}
+            item["inputFacets"] = facets
+            inputs.append(item)
+        # The event's time is the period's start, so a period sent twice is the same event, not a second one.
+        return run_event(self._producer, event_type="RUNNING", event_time=period["start"], run_id=self.run_id,
+                         job=self._job, inputs=inputs)
+
+    def _send(self, start, end, datasets):
+        reads = sum(entry[0] for entry in datasets.values())
+        # A summary that can't be built or queued is dropped and counted, never raised into the application.
+        try:
+            event = self._event(start, end, datasets)
+        except ContractError as error:
+            self._settle(DeliveryResult(failure_code=error.code), reads)
+            return
+        try:
+            ticket = self._sender.submit(event)
+        except Exception:  # noqa: BLE001
+            self._settle(DeliveryResult(failure_code="transport_error"), reads)
+            return
+        with self._lock:
+            self.sent += 1
+        ticket.add_done_callback(lambda result: self._settle(result, reads))
+
+    def _settle(self, result, reads):
+        with self._lock:
+            if result.delivered:
+                self.delivered += 1
+            else:
+                self.dropped += 1
+                self.dropped_reads += reads
+                self.failures[result.failure_code or "transport_error"] += 1
+
+    def _run(self):
+        while True:
+            with self._lock:
+                if self._closed:
+                    return
+                now = self._clock()
+                wait = (self._start(now) + self._period - now).total_seconds()
+                # Wake just after the period ends, or on close.
+                if self._lock.wait_for(lambda: self._closed, timeout=max(wait, 0) + 0.5):
+                    return
+                due = self._due(self._clock())
+            for item in due:
+                self._send(*item)

@@ -147,8 +147,8 @@ def test_an_issued_report_s_finding_ids_are_named_and_a_preview_s_are_absent():
 def test_edge_coverage_compares_the_instrumented_share_with_the_minimum_as_written():
     rows = [row(name=str(index), level="instrumented" if index < 9 else "unobserved") for index in range(10)]
     result = one({"kind": "edge_coverage", "minimum": 0.9}, report(*rows))
-    assert (result["result"], result["coverage"]) == ("pass", {"total": 10, "instrumented": 9, "silent": 0, "unobserved": 1,
-                                                               "share": 0.9})
+    assert (result["result"], result["coverage"]) == ("pass", {"total": 10, "instrumented": 9, "harvested": 0, "silent": 0,
+                                                               "unobserved": 1, "share": 0.9})
     result = one({"kind": "edge_coverage", "minimum": 0.91}, report(*rows))
     assert (result["result"], result["reasonCode"], result["itemCount"]) == ("fail", "coverage_below_minimum", 1)
     assert result["items"][0]["edge"]["dataset"]["name"] == "9"

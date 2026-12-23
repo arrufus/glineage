@@ -93,7 +93,7 @@ test.describe.serial("The stakeholder demonstration in the browser", () => {
     const edges = sample.coverage.edges;
     expect([edges.total, edges.instrumented]).toEqual([3, 1]);
     await expect(page.locator('tr[data-coverage="edges"] td')).toHaveText(
-      [edges.total, edges.instrumented, edges.silent, edges.unobserved].map(String));
+      [edges.total, edges.instrumented, edges.harvested ?? 0, edges.silent, edges.unobserved].map(String));
     await accessible(page);
 
     const renewals = rowOf(sample, "crm.renewals").coverage;

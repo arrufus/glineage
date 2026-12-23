@@ -1,6 +1,6 @@
 # GLineage Phase 3 Plan
 
-**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main. On 22 December 2026 the product owner made decision 9 and confirmed the [M14 plan](docs/m14-registers-impact-plan.md)'s design choices, and M14 started. M14 is complete, and CI passed on the merge to main. The same day, the product owner made decision 8 and confirmed the [M15 plan](docs/m15-policy-checks-plan.md)'s design choices, and M15 started. On 23 December 2026 the product owner kept the preview page's policy check as built. M15 is complete, and CI passed on the merge to main · 23 December 2026
+**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main. On 22 December 2026 the product owner made decision 9 and confirmed the [M14 plan](docs/m14-registers-impact-plan.md)'s design choices, and M14 started. M14 is complete, and CI passed on the merge to main. The same day, the product owner made decision 8 and confirmed the [M15 plan](docs/m15-policy-checks-plan.md)'s design choices, and M15 started. On 23 December 2026 the product owner kept the preview page's policy check as built. M15 is complete, and CI passed on the merge to main. The same day, the product owner made decision 7 and confirmed the [M16 plan](docs/m16-harvesters-plan.md)'s design choices, and M16 started. All eight of its steps are built, and it is complete once CI passes on the merge to main · 23 December 2026
 
 Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
 
@@ -227,10 +227,21 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
 
    A Python base class gives it a cursor, checkpoint and gap submission, and run IDs derived from the platform's own query IDs, so a re-read changes nothing. Harvesters run as their own process or container, so warehouse credentials never reach the service.
 2. **Harvested coverage.** Build the *harvested* level that CV-3 specifies. Count it alongside instrumented, silent and unobserved. Prefer instrumented coverage on a tie, as CV-2 says.
-3. **One warehouse harvester.** Read the chosen warehouse's access history ([decision 7](#decisions-needed)): which principal, role or query tag read which tables and columns, and when. Map principals and query tags to consumer endpoints with resolution rules, as job names are mapped now. Columns read become column evidence, so M8's attribute checks cover consumers that query the warehouse directly. Test against recorded fixtures in CI, and against the live warehouse when credentials are configured.
+3. **One warehouse harvester.** Read the chosen warehouse's access history ([decision 7](#decisions-made)): which principal, role or query tag read which tables and columns, and when. Map principals and query tags to consumer endpoints with resolution rules, as job names are mapped now. Columns read become column evidence, so M8's attribute checks cover consumers that query the warehouse directly. Test against recorded fixtures in CI, and against the live warehouse when credentials are configured.
 4. **A test harvester.** Add a second harvester to the conformance suite. It reads a file-based access log and passes the same kit tests, as the `GLINEAGE-TEST` adapter did for contracts.
 5. **Summarized application observations.** Add an SDK helper that counts an application's reads in process, by consumer, dataset and period. It sends one observation per period, with the period in `glineage_share` and the count in a standard statistics facet. It fails open, as the sender does.
 6. **Guide.** Document how to run a harvester, its least-privilege grants in the warehouse, and how harvested coverage appears in a report.
+
+**Plan, 23 December 2026.** The [M16 plan](docs/m16-harvesters-plan.md) sets out the work in eight steps. On 23 December 2026 the product owner made decision 7, for Snowflake, and confirmed its nineteen design choices, and the build started. It departs from the steps above in two places. A harvester summarizes reads by consumer and period, so its run IDs derive from the period, not from query IDs. The read count is a new field of the `glineage_share` facet, because no standard facet counts reads. M16 closes AC-38 and AC-39, and the rest of AC-33.
+
+**Progress, 23 December 2026.** All eight steps of M16 are built. M16 is complete once CI passes on the merge to main.
+- A scope can be harvested. CV-2 prefers the latest proof, and instrumented coverage on a tie. Reports count harvested edges apart from instrumented ones, and a policy's `edge_coverage` rule can name the levels it counts.
+- The harvester kit, `glineage.harvest`, reads each final period once and sends one event for each consumer, then checkpoints the period. A failure, lost history and changed history each become a gap, which a later complete read repairs where it can. `glineage harvest run` runs a harvester, and `glineage harvest check` prints what one period would send.
+- The `file` harvester reads JSON Lines. The Snowflake harvester reads `ACCESS_HISTORY` under the `GOVERNANCE_VIEWER` database role, signing in with a key pair. Both pass the same tests, the Snowflake harvester on recorded rows.
+- Facet schema `0-3-0` adds a read count to `glineage_share`. The SDK's `ReadSummary` sends one observation for each dataset and period.
+- The report, edge, register and operations pages show harvested coverage, read counts and each monitor's level.
+
+[check_m16](tools/check_m16.py) runs AC-38 with both harvesters, AC-39 with the SDK, and AC-33's harvested consumer in the browser, the CLI and the exports. It passed locally, as did every earlier check run locally. CI hasn't run it yet. On the 28-day ledger with 50 harvested dashboards, a rebuild took 680 s and an issued report 958 ms at p95, and every register read and page meets its budget. The harvester sends a busy hour of 100,000 reads in 0.5 s. A preview of the busiest environment takes 3,554 ms at p95, over the report budget of 2,000 ms, because it reads every observation of the last 7 days, and the dashboards add 25,200. On 23 December 2026 the product owner accepted this, and a preview that reads each edge over its own horizon goes to Phase 4. The [M16 plan](docs/m16-harvesters-plan.md#work-plan) records the choices made in the build, and the [M16 guide](docs/m16-harvesters.md) covers harvesters and application summaries. M16 adds facet schema `0-3-0`, so `0.3.0` publishes it as current, not `0-2-0` as M17's step 5 allowed for.
 
 ### M17 · Validation with users and release 0.3.0
 
@@ -265,7 +276,7 @@ Phase 3 adds these criteria to AC-01 to AC-28. Those must keep passing, apart fr
 
 ## Decisions made
 
-The product owner made these decisions on 20 December 2026, apart from decision 4, made on 21 December 2026, and decisions 8 and 9, made on 22 December 2026.
+The product owner made these decisions on 20 December 2026, apart from decision 4, made on 21 December 2026, decisions 8 and 9, made on 22 December 2026, and decision 7, made on 23 December 2026.
 
 | # | Decision | Choice |
 | --- | --- | --- |
@@ -275,6 +286,7 @@ The product owner made these decisions on 20 December 2026, apart from decision 
 | 4 | Registry writes in the browser | Allow them, reversing Phase 2's read-first scope. Each write is the registry command the CLI sends, under the person's own grants, and is offered as a file for CI. Made on 21 December 2026. |
 | 5 | How much evidence a drafted term needs | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise the term is left out. |
 | 6 | Import formats and versions | Data Usage Agreement Specification and Open Data Product Standard files, at the versions current at kickoff, which the [M12 plan](docs/m12-discovery-onboarding-plan.md) pins. Imports only propose, and never activate. |
+| 7 | The first warehouse | Snowflake, read from its access and query history, which need Enterprise edition or higher. Access history may lag by up to 3 hours, so harvested coverage trails the present by about 4.5 hours. Made on 23 December 2026. |
 | 8 | Policy file format | JSON with a published schema. A policy file is the data of a `register_policy` registry command, so the registry's validation and the CLI's command IDs apply to it. Made on 22 December 2026. |
 | 9 | Who may export registers | A separate grant, `register:export`, so operators decide who can take a copy of the graph before Phase 5's read controls arrive. Reading a register needs only `graph:read`. Made on 22 December 2026. |
 
@@ -282,7 +294,6 @@ The product owner made these decisions on 20 December 2026, apart from decision 
 
 | # | Decision | Recommendation | Owner | Needed before |
 | --- | --- | --- | --- | --- |
-| 7 | The first warehouse | The warehouse that the feedback's author or the pilot uses. If neither uses one, Snowflake, whose access history records the columns each query read. Confirm the edition and latency it needs at kickoff. | Product owner, with the first adopter | M16 step 3 |
 | 10 | Task sessions | Four to six people across the four roles, 45 minutes each. The target: four in five participants complete each task unaided. Shorter sessions after M12 and M14. | Product owner | M17 |
 | 11 | Whether `0.3.0` waits for the pilot | No, as `0.2.0` didn't. The release notes say whether the pilot has run, and AC-23 stays open until it does. | Product owner | M17 step 5 |
 
@@ -319,7 +330,7 @@ flowchart LR
 
 | Phase | Scope | Entry condition |
 | --- | --- | --- |
-| 4 · Boundary harvester and catalogue export | The transfer-gateway harvester. Catalogue export of runtime observations, and an optional declared-lineage export that is off by default. The views that M17's sessions ask for. | Release `0.3.0`, and a boundary interface with a readable transfer log |
+| 4 · Boundary harvester and catalogue export | The transfer-gateway harvester. Catalogue export of runtime observations, and an optional declared-lineage export that is off by default. Previews that read each edge over its own horizon, as M16's harvested consumers need. The views that M17's sessions ask for. | Release `0.3.0`, and a boundary interface with a readable transfer log |
 | 5 · Read controls, audit and history | As in the Phase 2 plan. Read auditing now also covers exports and registers. | A deployment with more than one reader community |
 | 6 · Adapters, import connectors and scale-out | Custom contract adapters, agreement import from marketplace and ticketing APIs, and scale-out | As in the Phase 2 plan |
 

@@ -33,7 +33,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/spec/facets/0-2-0/GLineageFacets.json": {
+    "/spec/facets/0-3-0/GLineageFacets.json": {
         parameters: {
             query?: never;
             header?: never;
@@ -41,6 +41,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["readFacetSchema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spec/facets/0-2-0/GLineageFacets.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["readCompatibleFacetSchema"];
         put?: never;
         post?: never;
         delete?: never;
@@ -843,6 +859,11 @@ export interface components {
                 scopeId: string;
                 sourceId: string;
                 endpointId: string;
+                /**
+                 * @description The coverage the scope's monitor gives while live, as its registration declares it.
+                 * @enum {unknown}
+                 */
+                level: "instrumented" | "harvested";
                 /** @enum {unknown} */
                 status: "live" | "silent" | "inactive";
                 /** Format: date-time */
@@ -1532,6 +1553,11 @@ export interface components {
             /** Format: date-time */
             effectiveTo?: string;
             heartbeatSeconds?: number;
+            /**
+             * @description The level the scope's checkpoints attest. A harvester's scope is harvested. Omitted means instrumented.
+             * @enum {unknown}
+             */
+            coverageLevel?: "instrumented" | "harvested";
         } & (unknown | unknown);
         EventCorrection: {
             commandId: string;
@@ -1579,6 +1605,8 @@ export interface components {
             transitPaths?: Record<string, never>[];
             reportedPeriods?: components["schemas"]["Interval"][];
             rowCount?: number;
+            /** @description The reads a summary of its reported period counts, from a harvester or an application's read summary. The share facet carries it, from facet schema 0-3-0. */
+            readCount?: number;
             columnEvidence?: components["schemas"]["ColumnEvidence"];
             /** @description On a report's inferred candidates, the classification of the candidate's dataset. */
             classification?: components["schemas"]["Classification"];
@@ -2116,21 +2144,24 @@ export interface components {
         };
         /** @enum {string} */
         FindingCode: "claim_mismatch" | "expired_but_flowing" | "undeclared_flow" | "out_of_scope_attributes" | "drift" | "version_lag" | "dormant_agreement" | "unverified_agreement" | "governed_flow";
+        /** @description Reports issued before M16 have no harvested count, which means none was harvested. */
         CoverageCounts: {
             total: number;
             instrumented: number;
+            harvested?: number;
             silent: number;
             unobserved: number;
             /** @description Counts divided by total, or all null for an empty denominator. */
             fractions: {
                 instrumented: number | null;
+                harvested?: number | null;
                 silent: number | null;
                 unobserved: number | null;
             };
         };
         EdgeCoverage: {
             /** @enum {unknown} */
-            level: "instrumented" | "silent" | "unobserved";
+            level: "instrumented" | "harvested" | "silent" | "unobserved";
             reason: string;
             reasonCode?: string;
             /** Format: date-time */
@@ -2372,6 +2403,10 @@ export interface components {
             agreement?: components["schemas"]["AgreementReference"];
             claim?: Record<string, never>;
             evidenceReceipts: string[];
+            reportedPeriods?: components["schemas"]["Interval"][];
+            rowCount?: number;
+            /** @description The reads a summary of its reported period counts, as the observation carries it. */
+            readCount?: number;
         };
         Report: {
             /**
@@ -2493,7 +2528,7 @@ export interface components {
             /** @enum {unknown} */
             kind: "no_findings" | "edge_coverage" | "current_pins" | "outbound_authority";
         } & (unknown & unknown & unknown & unknown);
-        /** @description Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown when no selected row fails and a selected row's coverage isn't instrumented. */
+        /** @description Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown when no selected row fails and a selected row's coverage is neither instrumented nor harvested. */
         PolicyNoFindings: {
             ruleId?: unknown;
             kind?: unknown;
@@ -2502,11 +2537,12 @@ export interface components {
             /** @enum {unknown} */
             boundary?: "outbound" | "inbound";
         };
-        /** @description Fails when the share of the report's edges that are instrumented is below the minimum. Unknown when the report has no edges. */
+        /** @description Fails when the share of the report's edges whose coverage has one of the levels is below the minimum. Without levels, instrumented and harvested edges both count. Unknown when the report has no edges. */
         PolicyEdgeCoverage: {
             ruleId?: unknown;
             kind?: unknown;
             minimum: number;
+            levels?: ("instrumented" | "harvested")[];
         };
         /** @description Fails when an agreement in the report pins a contract version superseded more than maxDays before the report end. Never unknown. */
         PolicyCurrentPins: {
@@ -2514,7 +2550,7 @@ export interface components {
             kind?: unknown;
             maxDays: number;
         };
-        /** @description Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage isn't instrumented. */
+        /** @description Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage is neither instrumented nor harvested. */
         PolicyOutboundAuthority: {
             ruleId?: unknown;
             kind?: unknown;
@@ -2603,6 +2639,7 @@ export interface components {
             coverage?: {
                 total: number;
                 instrumented: number;
+                harvested?: number;
                 silent: number;
                 unobserved: number;
                 share?: number;
@@ -2618,7 +2655,7 @@ export interface components {
             primary: components["schemas"]["FindingCode"] | null;
             coverage: {
                 /** @enum {unknown} */
-                level: "instrumented" | "silent" | "unobserved";
+                level: "instrumented" | "harvested" | "silent" | "unobserved";
                 reasonCode?: string;
             };
             classification?: string;
@@ -3161,7 +3198,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The current GLineage facet schema. Its canonical identity is https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json and its content is immutable. */
+            /** @description The current GLineage facet schema. Its canonical identity is https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json and its content is immutable. It adds the share facet's readCount to 0-2-0. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readCompatibleFacetSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The GLineage facet schema the SDK writes unless a facet needs 0-3-0, so that 0.2.x services accept it. Its canonical identity is https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json and its content is immutable. */
             200: {
                 headers: {
                     [name: string]: unknown;

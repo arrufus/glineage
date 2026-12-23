@@ -64,10 +64,10 @@ A policy without `environments` applies to every environment. It has up to 50 ru
 
 | Kind | Fails when | *Unknown* when |
 | --- | --- | --- |
-| `no_findings` | A selected row has one of the rule's `codes`. `minimumClassification` selects rows whose dataset ranks at or above a label on the classification list. `boundary`, `outbound` or `inbound`, selects rows whose consumer or provider is a boundary endpoint of that direction. Agreement-level findings count only when the rule selects by neither, because they name no dataset. | No selected row fails, and a selected row's coverage isn't instrumented |
-| `edge_coverage` | The share of the report's edges that are instrumented is below `minimum`, from 0 to 1 | The report has no edges |
+| `no_findings` | A selected row has one of the rule's `codes`. `minimumClassification` selects rows whose dataset ranks at or above a label on the classification list. `boundary`, `outbound` or `inbound`, selects rows whose consumer or provider is a boundary endpoint of that direction. Agreement-level findings count only when the rule selects by neither, because they name no dataset. | No selected row fails, and a selected row's coverage is neither instrumented nor harvested |
+| `edge_coverage` | The share of the report's edges that are instrumented or harvested is below `minimum`, from 0 to 1. From M16, `levels` names the levels that count, such as `["instrumented"]`. | The report has no edges |
 | `current_pins` | An agreement in the report pins a contract version superseded more than `maxDays` before the report end, as its `version_lag` finding records | Never |
-| `outbound_authority` | A row whose consumer is an outbound boundary endpoint has no active agreement at the report end. `minimumClassification` can select the rows too. | No selected row fails, and a selected row's coverage isn't instrumented |
+| `outbound_authority` | A row whose consumer is an outbound boundary endpoint has no active agreement at the report end. `minimumClassification` can select the rows too. | No selected row fails, and a selected row's coverage is neither instrumented nor harvested |
 
 A rule that reads rows can only judge the edges GLineage observes. So a selected row whose coverage is silent or unobserved makes a passing rule *unknown*, because some of its movement may not have reached GLineage. A flow GLineage never observed is in no rule, which is why a policy should pair its rules with an `edge_coverage` rule. A label that the classification list doesn't hold makes its rule fail, with the reason, so a renamed label can't quietly pass.
 
@@ -287,5 +287,5 @@ A rebuild took 561 s, within the proposed 30 minutes. The report, edge detail an
 
 ## What later milestones add
 
-- **M16** harvests warehouse query history, and adds the harvested coverage level. Until then, the edge coverage rule counts instrumented edges.
+- **M16** harvests warehouse query history, and adds the harvested coverage level. The edge coverage rule counts harvested edges too, and the row rules treat a harvested row as covered. The [M16 guide](m16-harvesters.md#policies) covers both.
 - Rules over registers outside one report, such as the transfer register across environments, can follow when they are needed.

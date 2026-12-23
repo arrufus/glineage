@@ -24,6 +24,8 @@ server = [
     "semver==3.0.4",
     "uvicorn==0.38.0",
 ]
+# The Snowflake harvester's driver. The core install, and the service, need no warehouse driver.
+snowflake = ["snowflake-connector-python==5.4.0"]
 
 [dependency-groups]
 dev = [

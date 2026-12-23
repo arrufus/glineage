@@ -17,7 +17,7 @@ from xml.etree import ElementTree
 
 from glineage import imports
 from glineage.contract_adapters import odcs
-from glineage.contracts import FACET_SCHEMA_URL, OPENLINEAGE_SCHEMA
+from glineage.contracts import FACET_SCHEMA_URL, FACET_VERSIONS, OPENLINEAGE_SCHEMA
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,7 +85,7 @@ def export(directory, image, compatibility, workload, tests):
         files.append(name)
     pinned_paths = ("uv.lock", "Dockerfile", "compose.quickstart.yaml", "compose.yaml", "tools/airflow-lock.txt",
                     "ui/package-lock.json", "ui/.nvmrc", "contracts/openapi.yaml",
-                    "src/glineage/schemas/GLineageFacets-0-1-0.json", "src/glineage/schemas/GLineageFacets-0-2-0.json",
+                    *(f"src/glineage/schemas/GLineageFacets-{version}.json" for version in FACET_VERSIONS),
                     "src/glineage/schemas/vendor/OpenLineage-2-0-2.json",
                     *(f"src/glineage/schemas/vendor/{name}" for name, _ in odcs.SCHEMA_REVISIONS.values()),
                     *(f"src/glineage/schemas/vendor/{name}" for name, _ in imports.SCHEMA_REVISIONS.values()))

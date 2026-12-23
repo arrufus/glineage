@@ -1,0 +1,5 @@
+{"queryId": "01b2c3d4-0001", "at": "2026-11-23T08:05:00Z", "user": "LOOKER_SVC", "tag": "finance-dashboard", "objects": [{"namespace": "snowflake://acme-analytics", "name": "CRM.PUBLIC.CUSTOMER", "columns": ["ID", "SEGMENT"]}]}
+{"queryId": "01b2c3d4-0002", "at": "2026-11-23T08:30:00Z", "user": "LOOKER_SVC", "tag": "finance-dashboard", "objects": [{"namespace": "snowflake://acme-analytics", "name": "CRM.PUBLIC.CUSTOMER", "columns": ["ID"]}, {"namespace": "snowflake://acme-analytics", "name": "CRM.PUBLIC.ORDERS", "columns": ["TOTAL"]}]}
+{"queryId": "01b2c3d4-0003", "at": "2026-11-23T09:10:00Z", "user": "LOOKER_SVC", "tag": "finance-dashboard", "objects": [{"namespace": "snowflake://acme-analytics", "name": "CRM.PUBLIC.CUSTOMER", "columns": ["ID", "EMAIL"]}]}
+{"queryId": "01b2c3d4-0004", "at": "2026-11-23T09:20:00Z", "user": "ANALYST", "objects": [{"namespace": "snowflake://acme-analytics", "name": "CRM.PUBLIC.CUSTOMER", "columns": ["ID"]}]}
+{"finalThrough": "2026-11-23T10:00:00Z"}

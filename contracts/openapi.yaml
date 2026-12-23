@@ -31,7 +31,7 @@ paths:
                   status: { enum: [starting, projection_failing] }
                   lastError: { type: string }
                   failingSince: { type: string, format: date-time }
-  /spec/facets/0-2-0/GLineageFacets.json:
+  /spec/facets/0-3-0/GLineageFacets.json:
     get:
       operationId: readFacetSchema
       security: []
@@ -39,7 +39,18 @@ paths:
         '200':
           description: >-
             The current GLineage facet schema. Its canonical identity is
-            https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json and its content is immutable.
+            https://arrufus.github.io/glineage/spec/facets/0-3-0/GLineageFacets.json and its content is immutable. It
+            adds the share facet's readCount to 0-2-0.
+  /spec/facets/0-2-0/GLineageFacets.json:
+    get:
+      operationId: readCompatibleFacetSchema
+      security: []
+      responses:
+        '200':
+          description: >-
+            The GLineage facet schema the SDK writes unless a facet needs 0-3-0, so that 0.2.x services accept it.
+            Its canonical identity is https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json and its
+            content is immutable.
   /spec/facets/0-1-0/GLineageFacets.json:
     get:
       operationId: readDraftFacetSchema
@@ -1326,11 +1337,14 @@ components:
           type: array
           items:
             type: object
-            required: [scopeId, sourceId, endpointId, status, latestSignal, invalidations]
+            required: [scopeId, sourceId, endpointId, level, status, latestSignal, invalidations]
             properties:
               scopeId: { type: string }
               sourceId: { type: string }
               endpointId: { type: string }
+              level:
+                description: The coverage the scope's monitor gives while live, as its registration declares it.
+                enum: [instrumented, harvested]
               status: { enum: [live, silent, inactive] }
               latestSignal: { type: [string, 'null'], format: date-time }
               invalidations:
@@ -2418,6 +2432,9 @@ components:
         effectiveFrom: { type: string, format: date-time }
         effectiveTo: { type: string, format: date-time }
         heartbeatSeconds: { type: integer, minimum: 1 }
+        coverageLevel:
+          description: The level the scope's checkpoints attest. A harvester's scope is harvested. Omitted means instrumented.
+          enum: [instrumented, harvested]
     EventCorrection:
       type: object
       required: [commandId, supersedesReceiptId, reason, action]
@@ -2487,6 +2504,12 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Interval' }
         rowCount: { type: integer, minimum: 0 }
+        readCount:
+          description: >-
+            The reads a summary of its reported period counts, from a harvester or an application's read summary. The
+            share facet carries it, from facet schema 0-3-0.
+          type: integer
+          minimum: 1
         columnEvidence: { $ref: '#/components/schemas/ColumnEvidence' }
         classification:
           description: On a report's inferred candidates, the classification of the candidate's dataset.
@@ -3262,11 +3285,13 @@ components:
       x-precedence: true
       enum: [claim_mismatch, expired_but_flowing, undeclared_flow, out_of_scope_attributes, drift, version_lag, dormant_agreement, unverified_agreement, governed_flow]
     CoverageCounts:
+      description: Reports issued before M16 have no harvested count, which means none was harvested.
       type: object
       required: [total, instrumented, silent, unobserved, fractions]
       properties:
         total: { type: integer, minimum: 0 }
         instrumented: { type: integer, minimum: 0 }
+        harvested: { type: integer, minimum: 0 }
         silent: { type: integer, minimum: 0 }
         unobserved: { type: integer, minimum: 0 }
         fractions:
@@ -3275,13 +3300,14 @@ components:
           required: [instrumented, silent, unobserved]
           properties:
             instrumented: { type: [number, 'null'], minimum: 0, maximum: 1 }
+            harvested: { type: [number, 'null'], minimum: 0, maximum: 1 }
             silent: { type: [number, 'null'], minimum: 0, maximum: 1 }
             unobserved: { type: [number, 'null'], minimum: 0, maximum: 1 }
     EdgeCoverage:
       type: object
       required: [level, reason]
       properties:
-        level: { enum: [instrumented, silent, unobserved] }
+        level: { enum: [instrumented, harvested, silent, unobserved] }
         reason: { type: string }
         reasonCode: { type: string }
         through: { type: string, format: date-time }
@@ -3586,6 +3612,14 @@ components:
         evidenceReceipts:
           type: array
           items: { type: string, format: uuid }
+        reportedPeriods:
+          type: array
+          items: { $ref: '#/components/schemas/Interval' }
+        rowCount: { type: integer, minimum: 0 }
+        readCount:
+          description: The reads a summary of its reported period counts, as the observation carries it.
+          type: integer
+          minimum: 1
     Report:
       type: object
       required: [reportEnd, checkpoint, ruleVersion, request, settings, coverage, rows]
@@ -3828,7 +3862,7 @@ components:
     PolicyNoFindings:
       description: Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary
         endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown
-        when no selected row fails and a selected row's coverage isn't instrumented.
+        when no selected row fails and a selected row's coverage is neither instrumented nor harvested.
       required: [codes]
       additionalProperties: false
       properties:
@@ -3842,14 +3876,19 @@ components:
         minimumClassification: {$ref: '#/components/schemas/PolicyLabel'}
         boundary: {enum: [outbound, inbound]}
     PolicyEdgeCoverage:
-      description: Fails when the share of the report's edges that are instrumented is below the minimum. Unknown when the
-        report has no edges.
+      description: Fails when the share of the report's edges whose coverage has one of the levels is below the minimum.
+        Without levels, instrumented and harvested edges both count. Unknown when the report has no edges.
       required: [minimum]
       additionalProperties: false
       properties:
         ruleId: true
         kind: true
         minimum: {type: number, minimum: 0, maximum: 1}
+        levels:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {enum: [instrumented, harvested]}
     PolicyCurrentPins:
       description: Fails when an agreement in the report pins a contract version superseded more than maxDays before the report
         end. Never unknown.
@@ -3862,7 +3901,7 @@ components:
     PolicyOutboundAuthority:
       description: Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report
         end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage
-        isn't instrumented.
+        is neither instrumented nor harvested.
       additionalProperties: false
       properties:
         ruleId: true
@@ -3988,6 +4027,7 @@ components:
           properties:
             total: { type: integer, minimum: 0 }
             instrumented: { type: integer, minimum: 0 }
+            harvested: { type: integer, minimum: 0 }
             silent: { type: integer, minimum: 0 }
             unobserved: { type: integer, minimum: 0 }
             share: { type: number, minimum: 0, maximum: 1 }
@@ -4013,7 +4053,7 @@ components:
               type: object
               required: [level]
               properties:
-                level: { enum: [instrumented, silent, unobserved] }
+                level: { enum: [instrumented, harvested, silent, unobserved] }
                 reasonCode: { type: string }
             classification: { type: string }
             codes:

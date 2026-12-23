@@ -9,7 +9,7 @@ from .aliases import canonical, load_aliases
 from .attribute_checks import attribute_check, evidence_receipts
 from .classification import check_claim, label_key, load_classification_resolver
 from .contract_join import load_catalog
-from .coverage import EARLIEST, Interval, coverage_counts, edge_completeness, edge_document, load_coverage
+from .coverage import EARLIEST, Interval, coverage_counts, covered_share, edge_completeness, edge_document, load_coverage
 from .models import Instant, ServiceError, selector_matches
 from .movement_checks import cadence_window, evaluate_checks
 from .query import _OBSERVATIONS, _snapshot
@@ -206,6 +206,8 @@ def _assessed_observation(row, revisions):
             result["claims"] = claims
     if "rowCount" in data:
         result["rowCount"] = data["rowCount"]
+    if "readCount" in data:
+        result["readCount"] = data["readCount"]
     if periods := data.get("reportedPeriods"):
         result["reportedPeriods"] = periods
         if changes := _authority_changes(periods, revisions):
@@ -493,8 +495,10 @@ def evaluate(store, scope):
 
     def endpoint_level(endpoint):
         monitors = [monitor for monitor in scopes.values() if monitor.endpoint == endpoint and monitor.effective(scope.end)]
-        if any(monitor.active(scope.end) for monitor in monitors):
-            return "instrumented"
+        live = {monitor.level for monitor in monitors if monitor.active(scope.end)}
+        if live:
+            # CV-3: an endpoint whose only live monitors are harvesters is harvested.
+            return "instrumented" if "instrumented" in live else "harvested"
         return "silent" if monitors else "unobserved"
 
     edge_counts = coverage_counts(row["coverage"]["level"] for row in rows)
@@ -511,7 +515,7 @@ def evaluate(store, scope):
         "coverage": {
             "endpoints": coverage_counts(endpoint_level(key) for key, row in endpoints.items()
                                          if row["environment"] == scope.environment and (row["registered"] or key in used_endpoints)),
-            "edges": edge_counts, "lowEdgeCoverage": (edge_counts["fractions"]["instrumented"] < scope.settings["lowCoverageThreshold"]
+            "edges": edge_counts, "lowEdgeCoverage": (covered_share(edge_counts) < scope.settings["lowCoverageThreshold"]
                                                      if edge_counts["total"] else None),
         },
         "rows": rows, "unmatchedSelectors": unmatched, "inferredCandidates": inferred_candidates,

@@ -6,6 +6,7 @@
   "principals": {
     "REPLACE with the producer client subject": {"permissions": ["ingest:write"], "sourceId": "pilot-source"},
     "REPLACE with the monitor client subject": {"permissions": ["coverage:write"], "sourceId": "pilot-source"},
+    "REPLACE with the harvester client subject": {"permissions": ["ingest:write", "coverage:write"], "sourceId": "pilot-harvest"},
     "REPLACE with the operator subject": {
       "permissions": ["registry:write", "diagnostics:read", "operator:read", "evidence:correct", "evidence:retain", "projection:rebuild"]
     },

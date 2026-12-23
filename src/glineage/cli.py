@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from . import cli_backfill, cli_onboarding as onboarding, cli_policies, cli_registers, cli_registry
+from .harvest import cli as cli_harvest
 
 
 _REGISTRY = "/api/v1/registry/commands"
@@ -353,6 +354,7 @@ def _parser():
     imported.set_defaults(prepare=onboarding.import_command)
     onboarding.add_parsers(groups, Path)
     cli_backfill.add_parsers(groups)
+    cli_harvest.add_parsers(groups, Path)
     cli_registry.add_parsers(groups, Path)
     cli_registers.add_parsers(groups)
     cli_policies.add_parsers(groups, Path, operator)
@@ -608,7 +610,9 @@ def _show(result):
                 total = counts["total"]
                 if total:
                     suffix = " · low coverage" if label == "edges" and coverage["lowEdgeCoverage"] else ""
-                    print(f"{label.title()}  {counts['instrumented']}/{total} instrumented · "
+                    # Reports from M16 count harvested coverage. Earlier reports have no such count.
+                    harvested = f"{counts['harvested']} harvested · " if counts.get("harvested") else ""
+                    print(f"{label.title()}  {counts['instrumented']}/{total} instrumented · {harvested}"
                           f"{counts['silent']} silent · {counts['unobserved']} unobserved{suffix}")
                 else:
                     print(f"{label.title()}  coverage unavailable")

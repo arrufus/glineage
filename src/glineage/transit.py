@@ -318,6 +318,9 @@ def observations(movements):
         if strength == "confirmed" and len(forms) == 1 and len(owners[(*final.delivery_key, final.passage)]) == 1:
             if final.form.direction == "outputs" and final.form.row_count is not None:
                 result["rowCount"] = final.form.row_count
+            # A summary of a period's reads counts them in its share facet, from facet schema 0-3-0.
+            if final.form.direction == "inputs" and final.form.read_count is not None:
+                result["readCount"] = final.form.read_count
             if measurement := final.form.volume_measurement(final.delivery.cumulative_statistics):
                 result["volumeMeasurement"] = measurement
         yield (run_key, stable_key(provider, consumer, namespace, name), delivery_key, provider, consumer,
