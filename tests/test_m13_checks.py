@@ -214,8 +214,11 @@ def test_each_command_needs_the_permission_sending_it_needs(service):
     assert [entry["outcome"] for entry in result["outcomes"]] == ["accepted", "refused"]
     assert result["outcomes"][1]["refusal"] == {"status": 403, "code": "forbidden",
                                                 "message": "The principal lacks the required command permission"}
-    for actor in ("reader", "issuer", "producer"):
+    for actor in ("reader", "producer"):
         assert check(service, [item("register_endpoint", endpoint("store://x"))], actor, 403)["code"] == "forbidden"
+    # Since M15 an issuer registers schedules, so it may check commands, and a command it may not send is refused.
+    refused = check(service, [item("register_endpoint", endpoint("store://x"))], "issuer")["outcomes"][0]
+    assert (refused["outcome"], refused["refusal"]["code"]) == ("refused", "forbidden")
     response = service.client.post(CHECKS, json={"commands": [item("register_endpoint", endpoint("store://x"))]})
     assert response.status_code == 401
 

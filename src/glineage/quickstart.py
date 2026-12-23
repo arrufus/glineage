@@ -42,8 +42,9 @@ def _credentials():
     grants = {
         "operator": {"permissions": ["registry:write", "operator:read"]},
         "reader": {"permissions": ["graph:read"]},
-        # Reads the registers, and may take a copy of them as a file.
-        "reviewer": {"permissions": ["graph:read", "register:export"]},
+        # Reads the registers, and may take a copy of them as a file. Writes policies, and schedules reports that
+        # check them.
+        "reviewer": {"permissions": ["graph:read", "register:export", "policy:write", "report:issue"]},
         "producer": {"permissions": ["ingest:write"], "sourceId": SOURCE},
         "airflow": {"permissions": ["ingest:write"], "sourceId": AIRFLOW_SOURCE},
         "monitor": {"permissions": ["coverage:write"], "sourceId": SOURCE},

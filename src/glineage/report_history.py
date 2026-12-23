@@ -59,9 +59,22 @@ def _revisions(report, report_id, prior):
     return changes, links
 
 
+def series_key(scope):
+    """The series a report belongs to: its rule version, settings and request. Each issue of a series records the
+    findings that changed since the last."""
+    return stable_key("report-series", scope.rule_version, _canonical(scope.settings), _canonical(scope.request))
+
+
 def issue_report(store, actor, request, default_environment):
+    status, body, _ = issue(store, actor, request, default_environment)
+    return status, body
+
+
+def issue(store, actor, request, default_environment):
+    """Issue a report, and return what was stored with it: its document, issuer and issue time. A series that already
+    holds a report at the evaluated checkpoint stores nothing, so that gives None."""
     scope = report_slice(store, request, default_environment, issuing=True)
-    series = stable_key("report-series", scope.rule_version, _canonical(scope.settings), _canonical(scope.request))
+    series = series_key(scope)
     lock_id = int.from_bytes(bytes.fromhex(series)[:8], "big", signed=True)
 
     # Take the series lock before opening the independent, consistent projection snapshot. The lock holder
@@ -75,7 +88,7 @@ def issue_report(store, actor, request, default_environment):
             (series,),
         ).fetchone()
         if last and last["checkpoint"] == checkpoint:
-            return 200, {"reportId": str(last["id"]), "checkpoint": checkpoint}
+            return 200, {"reportId": str(last["id"]), "checkpoint": checkpoint}, None
         if last and last["checkpoint"] > checkpoint:
             raise ServiceError(409, "stale_report_checkpoint", "The evaluated checkpoint precedes the latest issuance")
 
@@ -107,7 +120,8 @@ def issue_report(store, actor, request, default_environment):
             "INSERT INTO report_finding (report_id, finding_key, finding_id) VALUES (%s, %s, %s)",
             [(report_id, key, finding_id) for key, finding_id in links.items()],
         )
-        return 201, {"reportId": str(report_id), "checkpoint": checkpoint}
+        stored = {"id": report_id, "data": snapshot, "issued_by": actor.subject, "issued_at": issued_at}
+        return 201, {"reportId": str(report_id), "checkpoint": checkpoint}, stored
 
 
 def read_report(store, report_id, finding):

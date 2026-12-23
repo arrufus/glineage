@@ -14,18 +14,35 @@ The browser test reissues the report, which withdraws two findings and keeps the
 
 `seed_stewardship` seeds a service of its own for the M13 writes, so they change nothing the other tests read.
 `seed_registers` seeds one for the M14 registers, whose boundary endpoints and contract would change the others'
-reports.
+reports. `seed_policies` seeds one for M15's policies and schedules, in process and before the service starts, because
+a schedule only runs after its registration.
 """
 
+from base64 import b64decode, b64encode
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import count
 import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
 import time
 from uuid import uuid4
 
-from check_m1 import CONFORMANCE, LINEAGE
+from fastapi.testclient import TestClient
+
+from check_m1 import CONFORMANCE, LINEAGE, ROOT
+from glineage.api import create_app
+from glineage.auth import AuthConfig, Authenticator
 from glineage.contracts import RUN_SCHEMA_URL
+from glineage.projection import project_batch
+from glineage.schedules import Runner
 from glineage.sdk import share_facet
+from glineage.storage import Store
+from glineage.webhooks import Sender, load_targets, queue
 from measure_m5 import fixture, handoffs, load_profile, updates
 
 
@@ -74,12 +91,26 @@ CONTRACT = ("ODCS", "crm-customer")
 
 # The M14 registers' readers: one who may export them, and one who may only read them.
 REGISTER_PRINCIPALS = {
-    "reviewer": {"permissions": ["graph:read", "register:export"]},
+    "reviewer": {"permissions": ["graph:read", "register:export", "policy:write", "report:issue"]},
     "crm-steward": {"permissions": ["agreement:write", "contract:write", "graph:read"], "partyIds": ["crm-team"]},
     "marketing-steward": {"permissions": ["agreement:write", "graph:read"], "partyIds": ["marketing-team"]},
     "issuer": {"permissions": ["graph:read", "report:issue"]},
 }
 CRM_DB, CUSTOMER_TABLE = "postgres://crm-db:5432", "crm.public.customer"
+
+# M15: the policy case's actors, a governance principal who registers the policy and the schedules, an operator on call
+# who reads schedules and deliveries, and a watcher who reads only deliveries. Readers read the reports' policies.
+POLICY_PRINCIPALS = {
+    "provider": {"permissions": ["agreement:write"], "partyIds": ["crm-team"]},
+    "classifier": {"permissions": ["classification:write"]},
+    "issuer": {"permissions": ["graph:read", "report:issue"]},
+    "monitor": {"permissions": ["coverage:write"], "sourceId": "crm-monitor"},
+    "governance": {"permissions": ["policy:write", "report:issue", "graph:read"]},
+    "on-call": {"permissions": ["operator:read", "graph:read"]},
+    "watcher": {"permissions": ["operator:read"]},
+}
+POLICY_CASE_PATHS = {"registry": "/api/v1/registry/commands", "ingest": LINEAGE, "coverage": "/api/v1/coverage/commands",
+                     "issue": "/api/v1/reports"}
 MARKETING, GATEWAY, LANDING = "app://marketing", "boundary://acme-sftp", "boundary://vendor-landing"
 RELAYS, STORE, ARCHIVE = ("app://relay-a", "app://relay-b"), "store://analytics", "store://archive"
 COLUMN_LINEAGE = "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json"
@@ -475,3 +506,143 @@ def seed_registers(client, headers):
             "agreement": "crm-billing", "billing": BILLING, "marketing": MARKETING, "gateway": GATEWAY,
             "relays": list(RELAYS), "analytics": STORE, "archive": ARCHIVE,
             "landing": LANDING, "feed": {"namespace": WAREHOUSE, "name": "vendor.feed"}}
+
+
+class _Receiver:
+    """A webhook target on loopback, which answers each delivery with the next scripted status."""
+
+    def __init__(self, answers):
+        self.answers, self.received = list(answers), []
+        receiver = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                receiver.received.append(({key.lower(): value for key, value in self.headers.items()}, body))
+                self.send_response(receiver.answers.pop(0) if receiver.answers else 204)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *arguments):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/glineage"
+        Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def signed(secret, headers, body):
+    """Whether a webhook's signature verifies, as Standard Webhooks 1.0.0 specifies it: written here from the
+    specification, not taken from the service's code."""
+    key = b64decode(secret.removeprefix("whsec_"))
+    content = f"{headers['webhook-id']}.{headers['webhook-timestamp']}.{body.decode('utf-8')}".encode("utf-8")
+    expected = b64encode(hmac.new(key, content, sha256).digest()).decode("ascii")
+    return any(hmac.compare_digest(expected, item.split(",", 1)[1])
+               for item in headers["webhook-signature"].split(" ") if item.startswith("v1,"))
+
+
+def seed_policies(dsn, auth_file, headers):
+    """Seed M15's policies and schedules into a schema, in process, before its service starts.
+
+    A schedule runs only after its registration, so a service on the real clock would run a schedule seeded now an
+    interval later. So the seed runs the service's app in process, on a clock it sets, as the Python tests do. It
+    replays the policy case at the case's times, with the example policy and an hourly schedule:
+
+    - The 11:00 run issues a report that passes, and its webhook is delivered.
+    - The scheduler doesn't run at 12:05, so the 12:00 run is missed. An issuer issues that hour's report by hand, and it
+      fails, for an undeclared outbound flow of personal data.
+    - The 13:00 run is issued late, at 13:20. Its report fails, because no monitor covers the orders it reads. The
+      receiver refuses the first attempt and accepts the second.
+    - Each run also notifies a target the configuration lacks, which fails.
+
+    The hourly schedule is then closed, and a weekly one starts long after any test, so the service's own scheduler and
+    sender have nothing to do while the tests read.
+    """
+    case = json.loads((CONFORMANCE / "policy-checks.case.json").read_text(encoding="utf-8"))
+    policy = json.loads((ROOT / "examples" / "ci" / "policies" / "personal-data-outbound.json").read_text(encoding="utf-8"))
+    clock = [datetime(2026, 11, 23, 8, 55, tzinfo=timezone.utc)]
+
+    def at(text):
+        clock[0] = datetime.fromisoformat(f"2026-11-23T{text}:00+00:00")
+
+    store = Store(dsn, clock=lambda: clock[0])
+    auth = Authenticator(AuthConfig.model_validate_json(Path(auth_file).read_bytes()))
+    receiver = _Receiver([204, 503, 204])
+    with TemporaryDirectory(prefix="glineage-webhooks-") as folder:
+        secret = Path(folder, "governance.secret")
+        secret.write_text("whsec_" + b64encode(os.urandom(32)).decode("ascii"), encoding="ascii")
+        targets_file = Path(folder, "webhooks.json")
+        targets_file.write_text(json.dumps({"targets": [
+            {"name": "governance", "url": receiver.url, "secretFile": str(secret)}]}), encoding="utf-8")
+        targets = load_targets(targets_file)
+        runner = Runner(store, "production", worker="interface-seed", queue=queue(targets, store.clock))
+        sender = Sender(store, targets, timeout=5, jitter=lambda: 1)
+        app = create_app(dsn, auth, run_projector=False, clock=lambda: clock[0])
+        try:
+            with TestClient(app) as client:
+                def post(path, actor, body, expected=None):
+                    response = client.post(path, headers=headers[actor], json=body)
+                    require(expected is None or response.status_code == expected,
+                            f"policies: {path} gave {response.status_code} {response.text[:300]}")
+                    return response.json()
+
+                def command(kind, data):
+                    return post("/api/v1/registry/commands", "governance",
+                                {"version": 1, "commandId": str(uuid4()), "kind": kind, "data": data}, 201)
+
+                def advance():
+                    while project_batch(store, 64):
+                        pass
+
+                steps = case["steps"]
+
+                def replay(until, issue_at=None):
+                    issued = None
+                    while steps and steps[0]["at"] <= f"2026-11-23T{until}:00Z":
+                        step = steps.pop(0)
+                        clock[0] = datetime.fromisoformat(step["at"])
+                        if step["op"] == "issue":
+                            if step["at"][11:16] != issue_at:
+                                continue
+                            advance()
+                        body = post(POLICY_CASE_PATHS[step["op"]], step["actor"], step["payload"], step["expect"]["status"])
+                        issued = body.get("reportId", issued)
+                    at(until)
+                    advance()
+                    return issued
+
+                command("register_policy", policy)
+                command("register_schedule", {
+                    "scheduleId": "hourly", "revision": 1, "environment": "production", "lookbackSeconds": 3600,
+                    "startsAt": "2026-11-23T11:00:00Z", "intervalSeconds": 3600, "settleSeconds": 300,
+                    "policies": [policy["policyId"]], "notify": ["governance", "security"]})
+                command("register_schedule", {
+                    "scheduleId": "weekly", "revision": 1, "environment": "production", "lookbackSeconds": 604800,
+                    "startsAt": "2099-01-05T06:00:00Z", "intervalSeconds": 604800, "settleSeconds": 900,
+                    "policies": [policy["policyId"]], "notify": ["governance"]})
+                replay("11:05")
+                require(runner.run_due() == 1 and sender.deliver_due() == 1, "policies: the 11:00 run")
+                by_hand = replay("12:05", issue_at="12:05")
+                replay("13:20")
+                require(runner.run_due() == 1 and sender.deliver_due() == 1, "policies: the 13:00 run")
+                at("13:20")
+                clock[0] += timedelta(seconds=5)
+                require(sender.deliver_due() == 1, "policies: the retried delivery")
+                at("13:30")
+                command("close_schedule", {"scheduleId": "hourly", "reason": "Replaced by a daily schedule"})
+                runs = client.get("/api/v1/schedules/hourly/runs", headers=headers["reader"]).raise_for_status().json()
+        finally:
+            receiver.close()
+        key = secret.read_text(encoding="ascii")
+    reports = {run["runAt"][11:16]: run.get("reportId") for run in runs["items"]}
+    require(set(reports) == {"11:00", "12:00", "13:00"} and reports["12:00"] is None and len(receiver.received) == 3,
+            f"policies: runs {reports}")
+    received = [{"deliveryId": headers["webhook-id"], "runAt": json.loads(body)["data"]["runAt"],
+                 "signed": signed(key, headers, body)} for headers, body in receiver.received]
+    return {"policy": policy["policyId"], "schedule": "hourly", "later": "weekly", "passing": reports["11:00"],
+            "scheduled": reports["13:00"], "byHand": by_hand, "received": received, "preview": {
+                "reportEnd": "2026-11-23T12:00:00Z", "environment": "production", "lookbackSeconds": "3600"}}

@@ -28,6 +28,7 @@ def documents():
     """Return (identity, packaged bytes) for every schema published under the canonical site."""
     sources = [SCHEMAS.joinpath(f"GLineageFacets-{version}.json") for version in FACET_VERSIONS]
     sources.append(ROOT / "conformance" / "case-v1.schema.json")
+    sources.append(SCHEMAS.joinpath("Policy-1.json"))
     result = []
     for source in sources:
         body = source.read_bytes()

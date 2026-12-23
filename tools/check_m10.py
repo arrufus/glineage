@@ -22,7 +22,7 @@ SCENES = (
     ("3. The graph, coloured by primary finding, and its timing on the reference workload (AC-27)",
      ["graph.spec.ts", "timing.spec.ts"]),
     ("4. Contract checks, classification and adoption, from the M8 and M9 conformance cases", ["contracts.spec.ts"]),
-    ("5. The stakeholder demonstration's five scenes (AC-28)", ["demonstration.spec.ts"]),
+    ("5. The stakeholder demonstration's six scenes (AC-28)", ["demonstration.spec.ts"]),
 )
 
 

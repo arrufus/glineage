@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from . import cli_backfill, cli_onboarding as onboarding, cli_registers, cli_registry
+from . import cli_backfill, cli_onboarding as onboarding, cli_policies, cli_registers, cli_registry
 
 
 _REGISTRY = "/api/v1/registry/commands"
@@ -355,6 +355,7 @@ def _parser():
     cli_backfill.add_parsers(groups)
     cli_registry.add_parsers(groups, Path)
     cli_registers.add_parsers(groups)
+    cli_policies.add_parsers(groups, Path, operator)
 
     register = contract.add_parser("register", help="Register a contract version from a command file and its document")
     register.add_argument("file", type=Path, help="A register_contract command file without document and mediaType")
@@ -669,6 +670,9 @@ def main(argv=None):
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        # A command that needs no service, such as validating policy files.
+        if (offline := getattr(args, "offline", None)) is not None:
+            return offline(args)
         url = urlsplit(args.url)
         if url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.query or url.fragment:
             raise ValueError("Expected an HTTP or HTTPS base URL")
@@ -699,7 +703,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(result, ensure_ascii=False))
     else:
-        _show(result)
+        getattr(args, "show", _show)(result)
     return 0
 
 

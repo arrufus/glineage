@@ -164,7 +164,8 @@ def test_ordered_conformance_examples_match_contracts(path, openapi_contract):
             # A repeat returns the original receipt.
             assert expect["checkpoint"] <= checkpoint
             continue
-        stated = checkpoint + 1 if expect["status"] == 201 else checkpoint
+        # Issuing a report records it, and appends nothing to the ledger.
+        stated = checkpoint + 1 if expect["status"] == 201 and step["op"] != "issue" else checkpoint
         assert expect["checkpoint"] == stated or after_import and expect["checkpoint"] > stated
         checkpoint, after_import = expect["checkpoint"], kind == "import_agreements" and expect["status"] == 201
         if "report" not in expect:

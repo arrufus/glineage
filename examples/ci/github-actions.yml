@@ -1,0 +1,60 @@
+# Checks this repository's GLineage policies against a schedule's newest report, and fails when one fails.
+#
+# To use it, copy this file to .github/workflows/glineage-policies.yml and keep the policies in policies/. Then set:
+#   - the secret GLINEAGE_URL: the service's address
+#   - the secret GLINEAGE_TOKEN: a token whose principal has graph:read
+#   - the variable GLINEAGE_SCHEDULE: the schedule whose newest report the policies are checked against
+#
+# Each policy is checked as the file holds it, so a pull request's change to a policy is checked before it's
+# registered. The job summary shows each result, and the JSON and JUnit files are kept as an artifact, also when a
+# check fails. A failed check and an error both fail the job. An error, such as a service that can't be reached,
+# writes no result files.
+name: GLineage policies
+
+on:
+  pull_request:
+    paths: ["policies/**"]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GLINEAGE_URL: ${{ secrets.GLINEAGE_URL }}
+      GLINEAGE_TOKEN: ${{ secrets.GLINEAGE_TOKEN }}
+      GLINEAGE_SCHEDULE: ${{ vars.GLINEAGE_SCHEDULE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install GLineage
+        # glineage policy came after 0.2.1.
+        run: pip install "glineage>0.2.1"
+      - name: Validate the policies
+        run: glineage policy validate policies/*.json
+      - name: Check the policies
+        run: |
+          mkdir -p policy-results
+          status=0
+          for file in policies/*.json; do
+            name=$(basename "$file" .json)
+            glineage policy check --file "$file" --schedule "$GLINEAGE_SCHEDULE" \
+              --json-output "policy-results/$name.json" --junit "policy-results/$name.xml" \
+              --summary "$GITHUB_STEP_SUMMARY" || status=1
+          done
+          exit "$status"
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: policy-results
+          path: policy-results/
+          if-no-files-found: ignore

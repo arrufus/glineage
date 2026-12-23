@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arrufus.github.io/glineage/spec/policy/1/Policy.json",
+  "title": "GLineage policy",
+  "description": "A policy's rules over one report. A policy file is the data of a register_policy registry command. A check reports whether a report meets the policy, and never blocks a data flow. Rule IDs and environments each appear once, and each rule's codes once, which the registry also checks.",
+  "type": "object",
+  "required": ["policyId", "policyVersion", "title", "unknown", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "policyId": { "$ref": "#/$defs/Identifier" },
+    "policyVersion": {
+      "description": "A version means one document. The newest version is the policy, and a new version follows every registered one.",
+      "type": "integer", "minimum": 1, "maximum": 2147483647
+    },
+    "title": { "$ref": "#/$defs/Text", "maxLength": 200 },
+    "description": { "$ref": "#/$defs/Text", "maxLength": 4096 },
+    "environments": {
+      "description": "The environments whose reports the policy applies to. Without it, the policy applies to every environment.",
+      "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/Identifier" }
+    },
+    "unknown": {
+      "description": "What a rule the evidence can't decide counts as. With fail, an unknown rule fails the policy. With pass, the policy passes and lists its unknown rules.",
+      "enum": ["fail", "pass"]
+    },
+    "rules": {
+      "type": "array", "minItems": 1, "maxItems": 50,
+      "items": { "$ref": "#/$defs/Rule" }
+    }
+  },
+  "$defs": {
+    "Text": { "type": "string", "minLength": 1, "pattern": "^[^\\u0000]*$" },
+    "Identifier": { "$ref": "#/$defs/Text", "maxLength": 512 },
+    "Label": {
+      "description": "A label on the report's classification list, compared ignoring case and surrounding spaces. A label the list doesn't hold fails the rule.",
+      "$ref": "#/$defs/Text", "maxLength": 512, "pattern": "\\S"
+    },
+    "FindingCode": {
+      "enum": ["claim_mismatch", "expired_but_flowing", "undeclared_flow", "out_of_scope_attributes", "drift",
+               "version_lag", "dormant_agreement", "unverified_agreement", "governed_flow"]
+    },
+    "Rule": {
+      "type": "object",
+      "required": ["ruleId", "kind"],
+      "properties": {
+        "ruleId": { "$ref": "#/$defs/Identifier" },
+        "kind": { "enum": ["no_findings", "edge_coverage", "current_pins", "outbound_authority"] }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "no_findings" } } }, "then": { "$ref": "#/$defs/NoFindings" } },
+        { "if": { "properties": { "kind": { "const": "edge_coverage" } } }, "then": { "$ref": "#/$defs/EdgeCoverage" } },
+        { "if": { "properties": { "kind": { "const": "current_pins" } } }, "then": { "$ref": "#/$defs/CurrentPins" } },
+        { "if": { "properties": { "kind": { "const": "outbound_authority" } } }, "then": { "$ref": "#/$defs/OutboundAuthority" } }
+      ]
+    },
+    "NoFindings": {
+      "description": "Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown when no selected row fails and a selected row's coverage isn't instrumented.",
+      "required": ["codes"],
+      "additionalProperties": false,
+      "properties": {
+        "ruleId": true, "kind": true,
+        "codes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/FindingCode" } },
+        "minimumClassification": { "$ref": "#/$defs/Label" },
+        "boundary": { "enum": ["outbound", "inbound"] }
+      }
+    },
+    "EdgeCoverage": {
+      "description": "Fails when the share of the report's edges that are instrumented is below the minimum. Unknown when the report has no edges.",
+      "required": ["minimum"],
+      "additionalProperties": false,
+      "properties": {
+        "ruleId": true, "kind": true,
+        "minimum": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "CurrentPins": {
+      "description": "Fails when an agreement in the report pins a contract version superseded more than maxDays before the report end. Never unknown.",
+      "required": ["maxDays"],
+      "additionalProperties": false,
+      "properties": {
+        "ruleId": true, "kind": true,
+        "maxDays": { "type": "integer", "minimum": 0, "maximum": 36500 }
+      }
+    },
+    "OutboundAuthority": {
+      "description": "Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage isn't instrumented.",
+      "additionalProperties": false,
+      "properties": {
+        "ruleId": true, "kind": true,
+        "minimumClassification": { "$ref": "#/$defs/Label" }
+      }
+    }
+  }
+}

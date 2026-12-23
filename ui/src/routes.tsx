@@ -2,6 +2,7 @@ import { AdoptionView, ClassificationView, ContractList } from "./screens/contra
 import { AgreementHistory, AgreementList, Diagnostics, IssueReport, Operations } from "./screens/operations";
 import { Discovery } from "./screens/discovery";
 import { Datasets, Endpoints, ImpactView, Transfers } from "./screens/registers";
+import { ScheduleRuns } from "./screens/policies";
 import { Awaiting } from "./screens/stewardship";
 import { lazy, Suspense } from "react";
 import { Loading } from "./components";
@@ -79,6 +80,8 @@ export const ROUTES: Route[] = [
     render: () => <IssueReport /> },
   { path: "/operations", title: "Operations", permission: "operator:read", section: "/operations", nav: "Operations",
     render: () => <Operations /> },
+  { path: /^\/schedules\/([^/]+)$/, title: "Schedule runs", permission: "graph:read", section: "/operations",
+    render: ([id]) => <ScheduleRuns key={id} scheduleId={decodeURIComponent(id)} /> },
   { path: "/discovery", title: "Discovery", permission: "registry:write", section: "/discovery", nav: "Discovery",
     render: () => <Discovery /> },
   { path: "/diagnostics", title: "Diagnostics", permission: "diagnostics:read", section: "/diagnostics", nav: "Diagnostics",

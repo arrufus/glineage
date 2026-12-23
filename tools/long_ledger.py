@@ -18,11 +18,16 @@ registers two versions of a contract for the busiest dataset, which its agreemen
 hour, and times M14's reads N times each: the consumer register for the busiest dataset and for its provider and
 consumer, impact between the two versions and of an attribute change, the transfer register, and exports of the
 dataset's register, the provider's and the consumer's, which are the largest, and the transfer register. With
---browser too, it times the dataset page, an endpoint's page, the impact view and the transfer register.
+--browser too, it times the dataset page, an endpoint's page, the impact view and the transfer register. With --policies
+N, it registers a policy for the environment and times M15's checks N times each: of an issued report and of a preview,
+each beside the preview itself. Then it schedules the environment's report hourly, and times N scheduled runs, from claim
+to queued webhook, each beside issuing the same window by hand. With --browser too, it times a scheduled report's page,
+an issued report's page and a preview's page, each with its policies, the operations page and a schedule's runs.
 
 measure_m5 checks the profile's ingest, report and catch-up budgets. This tool checks the page-load and rebuild budgets,
-pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, and holds checks and M14's reads to
-reportP95Milliseconds, for those the profile sets. It exits 1 when one is missed. Only a ledger as long as the
+pageP95Milliseconds, pageFirstOpenMilliseconds and rebuildSeconds, and holds checks, M14's reads and M15's check of an
+issued report to reportP95Milliseconds, for those the profile sets. A check of a preview and a scheduled run may each add
+at most 10% to the median of what they stand beside. It exits 1 when one is missed. Only a ledger as long as the
 profile's period can show that a rebuild meets its budget.
 
 An hour carries a share of the profile's peak hour, a tenth by default. At that share, 672 hours, 28 days, give about
@@ -54,8 +59,10 @@ from glineage.api import create_app
 from glineage.auth import AuthConfig, Authenticator
 from glineage.projection import project_batch, rebuild_projection
 from glineage.quickstart import SOURCE, _credentials
+from glineage.schedules import Runner
 from glineage.sdk import run_event, share_facet
 from glineage.storage import Store
+from glineage.webhooks import queue
 from measure_m5 import EMITTER, LINEAGE, fixture, load_profile, percentile, updates
 
 
@@ -71,6 +78,9 @@ def tool_credentials():
         "partyIds": ["quickstart-crm"],
     }
     result["tokens"][token_urlsafe(32)] = "checker"
+    # Opens the operations page, which reads schedules under graph:read and deliveries under operator:read.
+    result["principals"]["on-call"] = {"permissions": ["operator:read", "graph:read"]}
+    result["tokens"][token_urlsafe(32)] = "on-call"
     return result
 
 
@@ -511,6 +521,113 @@ def time_pages(dsn, credentials, opened, samples, pages=()):
         return json.loads(output.read_text())
 
 
+POLICY_ID, SCHEDULE_ID = "timing-policy", "timing-hourly"
+CHECKS, PREVIEW = "/api/v1/policy-checks", "/api/v1/reports/preview"
+# A scheduled run's report reads the default period, a week. The report issued beside it reads a second more, so it is
+# a series of its own and is issued afresh, not returned as the run's.
+WEEK = 604_800
+
+
+def _times(times):
+    return {"samples": len(times), "p50Milliseconds": round(percentile(times, 0.5)),
+            "p95Milliseconds": round(percentile(times, 0.95)), "maxMilliseconds": round(max(times))}
+
+
+def time_policies(client, headers, store, clock, environment, samples):
+    """Register a policy for the environment with each kind of rule, every row selected, and time M15's checks and
+    scheduled runs `samples` times each. Returns the timings, and what the browser opens."""
+    def post(path, role, body):
+        response = client.post(path, headers=headers[role], json=body)
+        if response.status_code >= 300:
+            raise RuntimeError(f"{path} returned {response.status_code}: {response.text[:300]}")
+        return response.json()
+
+    def registry(kind, data):
+        return post("/api/v1/registry/commands", "reviewer", {"version": 1, "kind": kind, "data": data,
+                                                              "commandId": f"policies:{kind}:{uuid4().hex[:12]}"})
+
+    def once(action):
+        began = time.perf_counter()
+        value = action()
+        return value, (time.perf_counter() - began) * 1000
+
+    registry("register_policy", {
+        "policyId": POLICY_ID, "policyVersion": 1, "title": "Timing policy", "unknown": "fail",
+        "environments": [environment], "rules": [
+            {"ruleId": "no-undeclared", "kind": "no_findings", "codes": ["undeclared_flow", "expired_but_flowing"]},
+            {"ruleId": "edge-coverage", "kind": "edge_coverage", "minimum": 0.5},
+            {"ruleId": "current-pins", "kind": "current_pins", "maxDays": 30},
+            {"ruleId": "outbound-authority", "kind": "outbound_authority"}]})
+    catch_up(store)
+    end = clock.at.replace(microsecond=0)
+    scope = {"environment": environment, "reportEnd": end.isoformat()}
+    report = post("/api/v1/reports", "reviewer", scope)["reportId"]
+    checked, issued_checks = _timed(lambda: client.post(CHECKS, headers=headers["reader"],
+                                                        json={"policyId": POLICY_ID, "reportId": report}), samples)
+    rules = {rule["ruleId"]: rule["result"] for rule in checked.json()["rules"]}
+    # A preview and its check, side by side, so both see the same caches.
+    previews, preview_checks = [], []
+    for _ in range(samples):
+        previews.append(once(lambda: client.post(PREVIEW, headers=headers["reader"], json=scope))[1])
+        preview_checks.append(once(lambda: client.post(CHECKS, headers=headers["reader"],
+                                                       json={"policyId": POLICY_ID, "preview": scope}))[1])
+    # An hourly schedule from the next hour. Each run is timed when it falls due, beside issuing its window by hand.
+    start = end.replace(minute=0, second=0) + timedelta(hours=1)
+    registry("register_schedule", {"scheduleId": SCHEDULE_ID, "revision": 1, "environment": environment,
+                                   "lookbackSeconds": WEEK, "startsAt": start.isoformat(), "intervalSeconds": 3600,
+                                   "settleSeconds": 60, "policies": [POLICY_ID], "notify": ["timing"]})
+    runner = Runner(store, environment, worker="long-ledger", queue=queue({}, store.clock))
+    runs, issues, by_hand_report = [], [], None
+    for index in range(samples):
+        run_at = start + timedelta(hours=index)
+        clock.at = run_at + timedelta(seconds=61)
+        catch_up(store)
+        by_hand = {"environment": environment, "reportEnd": run_at.isoformat(), "lookbackSeconds": WEEK + 1}
+        # Whichever goes second finds the window's pages cached, so the order alternates.
+        steps = [("run", runner.run_due), ("issue", lambda: post("/api/v1/reports", "reviewer", by_hand))]
+        for name, action in (steps if index % 2 == 0 else steps[::-1]):
+            value, took = once(action)
+            if name == "run" and value != 1:
+                raise RuntimeError(f"The scheduled run at {run_at} wasn't issued")
+            if name == "issue":
+                by_hand_report = value["reportId"]
+            (runs if name == "run" else issues).append(took)
+    # Closed, so a service started on the ledger to time pages has no run to issue on the real clock.
+    registry("close_schedule", {"scheduleId": SCHEDULE_ID, "reason": "The timing is done"})
+    with store.connect() as connection:
+        newest = connection.execute(
+            "SELECT report_id FROM schedule_run WHERE schedule_id = %s AND status = 'issued' ORDER BY run_at DESC LIMIT 1",
+            (SCHEDULE_ID,)).fetchone()["report_id"]
+    timings = {"issuedCheck": _times(issued_checks), "preview": _times(previews), "previewCheck": _times(preview_checks),
+               "scheduledRun": _times(runs), "issue": _times(issues)}
+    opened = {"environment": environment, "checked": report, "scheduled": str(newest), "byHand": by_hand_report,
+              "preview": scope}
+    return {"rules": rules, "timings": timings}, opened
+
+
+def policy_pages(opened):
+    """M15's pages the browser times, and the marks each sets when it has shown its documents."""
+    environment = opened["environment"]
+    report = ["glineage:report-shown", "glineage:policies-shown"]
+    return [
+        {"environment": environment, "page": "scheduled report page", "marks": report,
+         "path": f"/reports/{opened['scheduled']}"},
+        # The newest run's window issued by hand, so the scheduled page's time can be told from its report's size.
+        {"environment": environment, "page": "its window issued by hand", "marks": report,
+         "path": f"/reports/{opened['byHand']}"},
+        {"environment": environment, "page": "issued report page", "marks": report, "path": f"/reports/{opened['checked']}"},
+        {"environment": environment, "page": "preview page", "marks": report, "path": f"/preview?{urlencode(opened['preview'])}"},
+        {"environment": environment, "page": "operations page", "subject": "on-call",
+         "marks": ["glineage:schedules-shown", "glineage:deliveries-shown"], "path": "/operations"},
+        {"environment": environment, "page": "schedule runs", "marks": ["glineage:runs-shown"],
+         "path": f"/schedules/{SCHEDULE_ID}"},
+    ]
+
+
+# A check of a preview, or a scheduled run, may add this much to the median of what it stands beside.
+POLICY_OVERHEAD = 1.10
+
+
 def budget_checks(profile, result):
     """Compare a run with the page-load and rebuild budgets the profile sets. Each check passes, fails, or is None when
     the run can't show it: pages that weren't timed, or a rebuild of a ledger shorter than the profile's period, which
@@ -538,6 +655,18 @@ def budget_checks(profile, result):
         checks.append({"budget": "reportP95Milliseconds", "limit": budgets["reportP95Milliseconds"],
                        "measured": worst["p95Milliseconds"], "where": f"the {name} read",
                        "passed": worst["p95Milliseconds"] <= budgets["reportP95Milliseconds"]})
+    if result.get("policies"):
+        timings = result["policies"]["timings"]
+        if "reportP95Milliseconds" in budgets:
+            measured = timings["issuedCheck"]["p95Milliseconds"]
+            checks.append({"budget": "reportP95Milliseconds", "limit": budgets["reportP95Milliseconds"],
+                           "measured": measured, "where": "the check of an issued report",
+                           "passed": measured <= budgets["reportP95Milliseconds"]})
+        for name, beside, where in (("previewCheck", "preview", "a preview's check beside the preview"),
+                                    ("scheduledRun", "issue", "a scheduled run beside issuing its window")):
+            ratio = round(timings[name]["p50Milliseconds"] / max(timings[beside]["p50Milliseconds"], 1), 3)
+            checks.append({"budget": f"{name}Overhead", "limit": POLICY_OVERHEAD, "measured": ratio, "where": where,
+                           "passed": ratio <= POLICY_OVERHEAD})
     if "rebuildSeconds" in budgets:
         seconds, period = result["rebuild"]["seconds"], profile.get("periodDays")
         full = period is not None and result["hours"] >= period * 24
@@ -565,6 +694,8 @@ def main():
                         help="Time a rebuild without M14's indexes, and creating them as migration 0014 does")
     parser.add_argument("--registers", type=int, default=0,
                         help="Add a contract change and boundary flows, and time M14's reads this many times each")
+    parser.add_argument("--policies", type=int, default=0,
+                        help="Register a policy and a schedule, and time M15's checks and runs this many times each")
     args = parser.parse_args()
     if not os.environ.get("GLINEAGE_TEST_DSN"):
         parser.error("Set GLINEAGE_TEST_DSN to a disposable PostgreSQL database")
@@ -639,6 +770,15 @@ def main():
             if args.browser:
                 result["pages"] = [*result.get("pages", []),
                                    *time_pages(dsn, credentials, [], args.browser, register_pages(subjects))]
+        if args.policies:
+            with TestClient(create_app(dsn, auth, run_projector=False, clock=clock)) as client:
+                result["policies"], opened = time_policies(client, headers, store, clock, generated["environment"],
+                                                           args.policies)
+            for name, item in result["policies"]["timings"].items():
+                print(f"{name}: p50 {item['p50Milliseconds']} ms, p95 {item['p95Milliseconds']} ms", file=sys.stderr)
+            if args.browser:
+                result["pages"] = [*result.get("pages", []),
+                                   *time_pages(dsn, credentials, [], args.browser, policy_pages(opened))]
     result["budgets"] = budget_checks(profile, result)
     for check in result["budgets"]:
         shown = "not measured" if check["measured"] is None else f"{check['measured']} at {check['where']}"

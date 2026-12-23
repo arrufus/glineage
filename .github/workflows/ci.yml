@@ -63,6 +63,7 @@ jobs:
       - run: .venv/bin/python tools/check_m10.py
       - run: .venv/bin/python tools/check_m13.py
       - run: .venv/bin/python tools/check_m14.py
+      - run: .venv/bin/python tools/check_m15.py
       # On a version tag, the release job publishes the wheel and source archive this job qualified, and counts the tests
       # that passed. An artifact of several paths keeps them under their common folder, so they go up from one folder.
       - if: startsWith(github.ref, 'refs/tags/v')
@@ -163,6 +164,7 @@ jobs:
       - run: .venv/bin/python tools/check_m10.py
       - run: .venv/bin/python tools/check_m13.py
       - run: .venv/bin/python tools/check_m14.py
+      - run: .venv/bin/python tools/check_m15.py
       - run: >-
           .venv/bin/python tools/check_m5.py --project glineage-release --airflow-python .venv-airflow/bin/python
           --marquez-url http://127.0.0.1:55000 --results "$RUNNER_TEMP/compatibility.json"

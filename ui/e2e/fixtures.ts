@@ -30,6 +30,14 @@ export const registers: { report: string; reportEnd: string; dataset: Dataset & 
   relays: string[]; analytics: string; archive: string } =
   JSON.parse(required("GLINEAGE_REGISTERS"));
 
+/** A service of its own for M15: the example policy, an hourly schedule whose 12:00 run was missed and whose 13:00 run
+ * was late, a report issued by hand, the schedules' webhook deliveries, and a weekly schedule not yet started. */
+export const policiesService = required("GLINEAGE_POLICIES_UI");
+export const policies: { policy: string; schedule: string; later: string; passing: string; scheduled: string;
+  byHand: string; received: { deliveryId: string; runAt: string; signed: boolean }[];
+  preview: { reportEnd: string; environment: string; lookbackSeconds: string } } =
+  JSON.parse(required("GLINEAGE_POLICIES"));
+
 /** A service seeded as the quickstart seeds itself, with the sample report the demonstration starts from. */
 export const demoService = required("GLINEAGE_DEMO_UI");
 export const demo: { sample: string } = JSON.parse(required("GLINEAGE_DEMO"));

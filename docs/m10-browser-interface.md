@@ -26,7 +26,7 @@ The check starts a test identity provider, [navikt's mock-oauth2-server](https:/
 2. **Reports (AC-25, AC-26).** An issued report's figures equal the API's, and its filters change the rows and leave coverage alone. A finding leads to its observations, evidence, agreement revision, coverage interruptions and history. A reissue after a withdrawal leaves the first report as issued.
 3. **The graph (AC-27).** Lines are coloured by primary finding, inferred candidates are dashed and uncounted, and a large environment opens as a neighbourhood. The graph is timed on the local reference workload.
 4. **Contract views.** The M8 and M9 conformance cases are shown in the browser: schema drift, out-of-scope attributes, classification and adoption.
-5. **The demonstration (AC-28).** The stakeholder demonstration's five scenes run in order on a service seeded as the quickstart seeds itself.
+5. **The demonstration (AC-28).** The stakeholder demonstration's six scenes run in order on a service seeded as the quickstart seeds itself.
 6. **The API contract.** Every API exchange the pages made is checked against the OpenAPI contract: a documented operation, declared query parameters and status, and request and response bodies that validate.
 
 Every browser test also fails if a page breaks the Content Security Policy. Each one runs axe's WCAG 2.2 AA rules on every screen it opens and moves by keyboard alone.

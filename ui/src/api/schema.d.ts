@@ -705,6 +705,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Each registered policy at its newest version, with its registration and every version. With policyId, that policy alone, at policyVersion when given. With environment, the policies that apply to its reports. */
+        get: operations["listPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policy-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Check a policy against a report, and record nothing. A failing policy is a 200 result. A policy that doesn't apply to the report's environment is refused with 422 policy_not_applicable. Each rule reads the report, and the registrations of the boundary endpoints its rows name, so a check of the same report gives the same result whenever it runs. A preview may be pending until the projection reaches its minimum checkpoint. */
+        post: operations["checkPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{id}/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** @description An issued report's policy results. For a report a schedule issued, the results its run stored and sent. For any other issued report, the results of every policy that applies to its environment, each at its newest version, checked now. */
+        get: operations["readReportPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every schedule at its newest revision, with its next run, its last run, and how many of its runs were missed, failed or late. */
+        get: operations["listSchedules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{scheduleId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduleId: string;
+            };
+            cookie?: never;
+        };
+        /** @description A schedule's runs, newest first, 100 a page. The cursor is the run time the next page starts before. Each issued run summarises its policy results and changes. The report's policies give them in full. */
+        get: operations["listScheduleRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Webhook deliveries, newest first, 100 a page. Each names its target, never the target's URL or secret, and lists its attempts. A pending delivery gives its next attempt. A delivery is delivered on a 2xx response, gone on a 410, and failed once its retries, about three days of them, run out, or when its target isn't configured. */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -784,10 +890,10 @@ export interface components {
             version: 1;
             commandId: string;
             /** @enum {unknown} */
-            kind: "register_endpoint" | "register_mapping" | "register_source" | "register_scope" | "close_scope" | "set_alias" | "propose_agreement" | "activate_agreement" | "amend_agreement" | "suspend_agreement" | "terminate_agreement" | "supersede_contract_version" | "register_contract" | "set_classification_scale" | "set_dataset_classification" | "import_agreements";
+            kind: "register_endpoint" | "register_mapping" | "register_source" | "register_scope" | "close_scope" | "set_alias" | "propose_agreement" | "activate_agreement" | "amend_agreement" | "suspend_agreement" | "terminate_agreement" | "supersede_contract_version" | "register_contract" | "set_classification_scale" | "set_dataset_classification" | "import_agreements" | "register_policy" | "register_schedule" | "close_schedule";
             /** @description Command-specific fields in the M0 contract guide. */
             data: Record<string, never>;
-        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
         /** @description Register an endpoint. The same ID with the same attributes returns a new receipt, and different attributes return endpoint_conflict. Only a boundary has a direction and a counterparty, and it must have both. */
         EndpointRegistration: {
             endpointId: string;
@@ -2360,6 +2466,437 @@ export interface components {
                 selector: components["schemas"]["Dataset"];
             })[];
         };
+        /** @description A policy's rules over one report. A policy file is the data of a register_policy registry command. A check reports whether a report meets the policy, and never blocks a data flow. Rule IDs and environments each appear once, and each rule's codes once, which the registry also checks. */
+        PolicyDocument: {
+            policyId: components["schemas"]["PolicyIdentifier"];
+            /** @description A version means one document. The newest version is the policy, and a new version follows every registered one. */
+            policyVersion: number;
+            title: components["schemas"]["PolicyText"];
+            description?: components["schemas"]["PolicyText"];
+            /** @description The environments whose reports the policy applies to. Without it, the policy applies to every environment. */
+            environments?: components["schemas"]["PolicyIdentifier"][];
+            /**
+             * @description What a rule the evidence can't decide counts as. With fail, an unknown rule fails the policy. With pass, the policy passes and lists its unknown rules.
+             * @enum {unknown}
+             */
+            unknown: "fail" | "pass";
+            rules: components["schemas"]["PolicyRule"][];
+        };
+        PolicyText: string;
+        PolicyIdentifier: components["schemas"]["PolicyText"];
+        /** @description A label on the report's classification list, compared ignoring case and surrounding spaces. A label the list doesn't hold fails the rule. */
+        PolicyLabel: components["schemas"]["PolicyText"];
+        /** @enum {unknown} */
+        PolicyFindingCode: "claim_mismatch" | "expired_but_flowing" | "undeclared_flow" | "out_of_scope_attributes" | "drift" | "version_lag" | "dormant_agreement" | "unverified_agreement" | "governed_flow";
+        PolicyRule: {
+            ruleId: components["schemas"]["PolicyIdentifier"];
+            /** @enum {unknown} */
+            kind: "no_findings" | "edge_coverage" | "current_pins" | "outbound_authority";
+        } & (unknown & unknown & unknown & unknown);
+        /** @description Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown when no selected row fails and a selected row's coverage isn't instrumented. */
+        PolicyNoFindings: {
+            ruleId?: unknown;
+            kind?: unknown;
+            codes: components["schemas"]["PolicyFindingCode"][];
+            minimumClassification?: components["schemas"]["PolicyLabel"];
+            /** @enum {unknown} */
+            boundary?: "outbound" | "inbound";
+        };
+        /** @description Fails when the share of the report's edges that are instrumented is below the minimum. Unknown when the report has no edges. */
+        PolicyEdgeCoverage: {
+            ruleId?: unknown;
+            kind?: unknown;
+            minimum: number;
+        };
+        /** @description Fails when an agreement in the report pins a contract version superseded more than maxDays before the report end. Never unknown. */
+        PolicyCurrentPins: {
+            ruleId?: unknown;
+            kind?: unknown;
+            maxDays: number;
+        };
+        /** @description Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage isn't instrumented. */
+        PolicyOutboundAuthority: {
+            ruleId?: unknown;
+            kind?: unknown;
+            minimumClassification?: components["schemas"]["PolicyLabel"];
+        };
+        /** @description The receipt that recorded a registry command, and the principal that sent it. */
+        RegistrationRecord: {
+            /** Format: uuid */
+            receiptId: string;
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            receivedAt: string;
+            subject: string;
+        };
+        PolicyList: {
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            items: {
+                document: components["schemas"]["PolicyDocument"];
+                registration: components["schemas"]["RegistrationRecord"];
+                /** @description Every registered version, oldest first. */
+                versions: number[];
+            }[];
+        };
+        /** @description A registered policy, at its newest version or the one named, or a whole policy document, which is validated as register_policy validates it. And one report: an issued report, a schedule's newest report, or a preview's request. */
+        PolicyCheckRequest: {
+            policyId?: string;
+            policyVersion?: number;
+            policy?: components["schemas"]["PolicyDocument"];
+            /** Format: uuid */
+            reportId?: string;
+            scheduleId?: string;
+            preview?: components["schemas"]["ReportRequest"];
+        } & ((unknown | unknown) & (unknown | unknown | unknown) & unknown);
+        /** @description A policy's result against one report. The policy fails when a rule fails, or when a rule is unknown and the policy counts unknown as a failure. */
+        PolicyCheckResult: {
+            policy: {
+                policyId: string;
+                policyVersion: number;
+                title: string;
+                /** @enum {unknown} */
+                unknown: "fail" | "pass";
+                /** @enum {unknown} */
+                source: "registered" | "inline";
+                registration?: components["schemas"]["RegistrationRecord"];
+            };
+            report: components["schemas"]["PolicyReportSummary"];
+            /** @enum {unknown} */
+            outcome: "pass" | "fail";
+            counts: {
+                pass: number;
+                fail: number;
+                unknown: number;
+            };
+            rules: components["schemas"]["PolicyRuleResult"][];
+        };
+        /** @description The report a result read. A preview has no report ID. A schedule's report names the schedule as its issuer. */
+        PolicyReportSummary: {
+            /** Format: uuid */
+            reportId?: string;
+            /** Format: date-time */
+            issuedAt?: string;
+            issuedBy?: string;
+            checkpoint: components["schemas"]["CheckpointPosition"];
+            /** Format: date-time */
+            reportEnd: string;
+            ruleVersion: string;
+            environment: string;
+            /** @constant */
+            provisional?: true;
+        };
+        /** @description One rule's result, with the rows, agreements or pins behind it: at most 100, and itemCount gives them all. A rule that reads rows says how many it selected. */
+        PolicyRuleResult: {
+            ruleId: string;
+            /** @enum {unknown} */
+            kind: "no_findings" | "edge_coverage" | "current_pins" | "outbound_authority";
+            rule: components["schemas"]["PolicyRule"];
+            /** @enum {unknown} */
+            result: "pass" | "fail" | "unknown";
+            /** @enum {unknown} */
+            reasonCode: "finding_present" | "incomplete_coverage" | "no_finding" | "coverage_below_minimum" | "no_edges" | "coverage_met" | "superseded_pin" | "pins_current" | "outbound_without_agreement" | "outbound_authorized" | "unknown_label";
+            reason: string;
+            items: components["schemas"]["PolicyResultItem"][];
+            itemCount: number;
+            selectedRows?: number;
+            supersededPins?: number;
+            coverage?: {
+                total: number;
+                instrumented: number;
+                silent: number;
+                unobserved: number;
+                share?: number;
+            };
+        };
+        /** @description A report row, an agreement-level result or an agreement's pin of a superseded contract version. */
+        PolicyResultItem: {
+            edge: {
+                providerId: string;
+                consumerId: string;
+                dataset: components["schemas"]["Dataset"];
+            };
+            primary: components["schemas"]["FindingCode"] | null;
+            coverage: {
+                /** @enum {unknown} */
+                level: "instrumented" | "silent" | "unobserved";
+                reasonCode?: string;
+            };
+            classification?: string;
+            codes?: components["schemas"]["FindingCode"][];
+            /** @description The findings' IDs in an issued report. A preview's findings have none. */
+            findingIds?: string[];
+        } | {
+            agreement: components["schemas"]["AgreementReference"];
+            codes: components["schemas"]["FindingCode"][];
+            findingIds?: string[];
+        } | {
+            agreement: components["schemas"]["AgreementReference"];
+            contract: {
+                providerId: string;
+                type: string;
+                id: string;
+                version: string;
+            };
+            /** Format: date-time */
+            supersededAt: string;
+            daysSuperseded: number;
+        };
+        /** @description A schedule runs at startsAt, a whole UTC second, and every intervalSeconds after. Each run issues the report whose end is the run's time, once settleSeconds have passed, checks the named policies at their newest versions, and notifies the named targets, which the service's configuration sets. A new revision replaces the old from its registration. Policies and targets each appear once. */
+        ScheduleDocument: {
+            scheduleId: string;
+            revision: number;
+            environment: string;
+            lookbackSeconds?: number;
+            /** Format: date-time */
+            startsAt: string;
+            intervalSeconds: number;
+            /** @description Below intervalSeconds. 900 when absent. */
+            settleSeconds?: number;
+            policies?: string[];
+            notify?: string[];
+        };
+        /** @description Ends a schedule at effectiveAt, or when received. Runs at or after it don't happen. */
+        ScheduleClosure: {
+            scheduleId: string;
+            /** Format: date-time */
+            effectiveAt?: string;
+            reason?: string;
+        };
+        ScheduleList: {
+            items: {
+                schedule: components["schemas"]["ScheduleDocument"];
+                registration: components["schemas"]["RegistrationRecord"];
+                revisions: number[];
+                /** @description The closure, as registered with its effective time, and its registration. */
+                closed: null | {
+                    scheduleId: string;
+                    /** Format: date-time */
+                    effectiveAt: string;
+                    reason?: string;
+                    registration: components["schemas"]["RegistrationRecord"];
+                };
+                /** @description Null once the schedule is closed before its next run. */
+                nextRunAt: string | null;
+                lastRun: components["schemas"]["ScheduleRun"] | null;
+                runCounts: {
+                    missed: number;
+                    failed: number;
+                    late: number;
+                };
+            }[];
+        };
+        /** @description One run. A claimed run is being issued under a lease. An issued run names its report, its delay after it fell due, and whether it was late: issued more than another settle time after it fell due. A missed run was due when a newer run was, or its worker stopped. A failed run is tried again while it is the newest due. */
+        ScheduleRun: {
+            scheduleId: string;
+            /** Format: date-time */
+            runAt: string;
+            revision: number;
+            /** Format: date-time */
+            dueAt: string;
+            /** @enum {unknown} */
+            status: "claimed" | "issued" | "missed" | "failed";
+            /** Format: date-time */
+            recordedAt: string;
+            attempts: number;
+            /** Format: date-time */
+            leaseUntil?: string;
+            /** Format: date-time */
+            issuedAt?: string;
+            /** Format: uuid */
+            reportId?: string;
+            previousReportId?: string | null;
+            delaySeconds?: number;
+            late?: boolean;
+            error?: {
+                code: string;
+                message: string;
+            };
+            policies?: {
+                policyId: string;
+                policyVersion?: number;
+                /** @enum {unknown} */
+                outcome?: "pass" | "fail";
+                counts?: {
+                    pass: number;
+                    fail: number;
+                    unknown: number;
+                };
+                error?: components["schemas"]["ServiceProblem"];
+            }[];
+            changes?: {
+                new: number;
+                changed: number;
+                withdrawn: number;
+            };
+            missedRuns?: number;
+            lateRuns?: number;
+        };
+        ScheduleRunPage: {
+            items: components["schemas"]["ScheduleRun"][];
+            /** Format: date-time */
+            cursor?: string;
+        };
+        ServiceProblem: {
+            code: string;
+            message: string;
+        };
+        ReportPolicyResults: {
+            /** @enum {unknown} */
+            source: "schedule" | "checked";
+            scheduleId?: string;
+            /** Format: date-time */
+            runAt?: string;
+            /** @description For checked results, the ledger position the policies were read at. */
+            checkpoint?: components["schemas"]["CheckpointPosition"];
+            results: (components["schemas"]["PolicyCheckResult"] | {
+                policyId: string;
+                policyVersion?: number;
+                error: components["schemas"]["ServiceProblem"];
+            })[];
+        };
+        WebhookDeliveryPage: {
+            items: components["schemas"]["WebhookDelivery"][];
+            cursor?: string;
+        };
+        WebhookDelivery: {
+            /**
+             * Format: uuid
+             * @description The webhook-id header, the same on every attempt.
+             */
+            deliveryId: string;
+            scheduleId: string;
+            /** Format: date-time */
+            runAt: string;
+            target: string;
+            /** @enum {unknown} */
+            status: "pending" | "delivered" | "failed" | "gone";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            nextAttemptAt?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            attempts: {
+                /** Format: date-time */
+                at: string;
+                durationMs?: number;
+                status?: number;
+                error?: components["schemas"]["ServiceProblem"];
+            }[];
+        };
+        /** @description The body of the webhook a scheduled run sends, signed as Standard Webhooks 1.0.0 specifies: the webhook-id, webhook-timestamp and webhook-signature headers, the signature being v1 and the Base64 HMAC-SHA256 of the ID, the timestamp and this body, joined by full stops. During a secret's rotation, it carries two signatures. The body links to the report rather than copying its evidence, and lists at most 20 of each kind of item. */
+        WebhookScheduleRun: {
+            /** @constant */
+            type: "glineage.schedule.run";
+            /**
+             * Format: date-time
+             * @description When the run's report was issued.
+             */
+            timestamp: string;
+            data: {
+                scheduleId: string;
+                revision: number;
+                environment: string;
+                /** Format: date-time */
+                runAt: string;
+                report: {
+                    /** Format: uuid */
+                    reportId: string;
+                    /** Format: date-time */
+                    reportEnd: string;
+                    checkpoint: components["schemas"]["CheckpointPosition"];
+                    /** Format: date-time */
+                    issuedAt: string;
+                    /** @description The report's page, relative to the service's address. */
+                    path: string;
+                    apiPath: string;
+                };
+                previousReportId: string | null;
+                missedRuns: {
+                    count: number;
+                    items: {
+                        /** Format: date-time */
+                        runAt: string;
+                        /** @enum {unknown} */
+                        status: "missed" | "failed";
+                    }[];
+                };
+                lateRuns: {
+                    count: number;
+                    items: {
+                        /** Format: date-time */
+                        runAt: string;
+                        delaySeconds: number;
+                    }[];
+                };
+                policies: ({
+                    policyId: string;
+                    policyVersion: number;
+                    title: string;
+                    /** @enum {unknown} */
+                    unknown: "fail" | "pass";
+                    /** @enum {unknown} */
+                    outcome: "pass" | "fail";
+                    counts: {
+                        pass: number;
+                        fail: number;
+                        unknown: number;
+                    };
+                    /** @description The failed and unknown rules. */
+                    rules: {
+                        ruleId: string;
+                        /** @enum {unknown} */
+                        kind: "no_findings" | "edge_coverage" | "current_pins" | "outbound_authority";
+                        /** @enum {unknown} */
+                        result: "fail" | "unknown";
+                        reasonCode: string;
+                        reason: string;
+                        itemCount: number;
+                        items: components["schemas"]["PolicyResultItem"][];
+                    }[];
+                } | {
+                    policyId: string;
+                    policyVersion?: number;
+                    error: components["schemas"]["ServiceProblem"];
+                })[];
+                findings: {
+                    new: components["schemas"]["FindingChanges"];
+                    changed: components["schemas"]["FindingChanges"];
+                    withdrawn: components["schemas"]["FindingChanges"];
+                };
+                summary: string[];
+            };
+        };
+        FindingChanges: {
+            count: number;
+            items: components["schemas"]["FindingChange"][];
+        };
+        /** @description A finding by its subject, an edge or an agreement, and its code. A changed finding gives its previous reason and agreement. A withdrawn edge finding says whether its edge is still in the report. */
+        FindingChange: {
+            edge?: {
+                providerId: string;
+                consumerId: string;
+                dataset: components["schemas"]["Dataset"];
+            };
+            agreement?: {
+                agreementId: string;
+                revisionId: string;
+            };
+            code: components["schemas"]["FindingCode"];
+            reason: string;
+            reasonCode?: string;
+            /** Format: uuid */
+            findingId?: string;
+            edgeInReport?: boolean;
+            previous?: {
+                reason?: string;
+                reasonCode?: string;
+                agreement?: {
+                    agreementId: string;
+                    revisionId: string;
+                };
+            };
+        };
         BaseEvent: {
             /**
              * Format: date-time
@@ -3847,6 +4384,166 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    listPolicies: {
+        parameters: {
+            query?: {
+                policyId?: string;
+                policyVersion?: number;
+                environment?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policies. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    checkPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description The policy's result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyCheckResult"];
+                };
+            };
+            202: components["responses"]["Pending"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    readReportPolicies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report's policy results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPolicyResults"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listSchedules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The schedules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    listScheduleRuns: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                scheduleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleRunPage"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                status?: "pending" | "delivered" | "failed" | "gone";
+                scheduleId?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of deliveries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryPage"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
 }

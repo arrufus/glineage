@@ -1,10 +1,10 @@
 # GLineage stakeholder demonstration in the browser
 
-GLineage shows which data shares between teams are covered by an agreement. It works from the OpenLineage events that pipelines already emit, and it says when the evidence is strong enough to conclude that an agreed share has stopped moving. This guide runs a 30-minute demonstration on one laptop, with stakeholders watching the browser interface.
+GLineage shows which data shares between teams are covered by an agreement. It works from the OpenLineage events that pipelines already emit, and it says when the evidence is strong enough to conclude that an agreed share has stopped moving. This guide runs a 35-minute demonstration on one laptop, with stakeholders watching the browser interface.
 
 The packaged quickstart runs the service in Docker. Pipelines, monitors and stewards still act from scripts, as they would in practice, so you send their events and commands from your terminal. Everything stakeholders read, they read in the browser. All data is fictional: a CRM store supplies datasets to a Billing application.
 
-The browser tests run these five scenes against the packaged image in CI. They send the same requests through the API that the scripts here send through the CLI. The [MVP demonstration](mvp-stakeholder-demo.md) is the terminal version this guide replaces.
+The browser tests run these six scenes against the packaged image in CI. They send the same requests through the API that the scripts here send through the CLI. The [MVP demonstration](mvp-stakeholder-demo.md) is the terminal version this guide replaces.
 
 ## Run of show
 
@@ -15,9 +15,10 @@ The browser tests run these five scenes against the packaged image in CI. They s
 | [3](#scene-3--an-ordinary-pipeline-run-becomes-evidence) | 6 | An ordinary OpenLineage run appears as an undeclared flow, traced to the run. Retries are recognised, and the pipeline's credential reads nothing. | AC-01, AC-07, AC-08, AC-24 |
 | [4](#scene-4--recording-the-agreement-after-the-fact) | 6 | A backdated agreement turns the flow *governed*. Both reports remain, and the agreement shows who recorded it. | AC-02, AC-15, AC-26 |
 | [5](#scene-5--operating-it) | 5 | Status, a quarantined submission, raw retention and a rebuild that reproduces the graph. | AC-07 |
+| [6](#scene-6--a-policy-checked-in-ci-and-on-a-schedule) | 5 | A policy fails the sample report from the terminal, as a CI job would, and every report shows the policy's result. A schedule issues a report on time and keeps that result with it. | AC-36 and AC-37, in part |
 | Questions | 4 | [Common questions](#questions-stakeholders-ask) and [limits](#limits-and-decisions-before-the-pilot). | |
 
-AC-01 to AC-15 are in the [product specification](../GLineage%20Product%20Specification.md#acceptance-criteria), and AC-24 to AC-28 in the [Phase 2 plan](../GLineage%20Phase%202%20Plan.md).
+AC-01 to AC-15 are in the [product specification](../GLineage%20Product%20Specification.md#acceptance-criteria), AC-24 to AC-28 in the [Phase 2 plan](../GLineage%20Phase%202%20Plan.md), and AC-36 and AC-37 in the [Phase 3 plan](../GLineage%20Phase%203%20Plan.md#acceptance-criteria).
 
 ## How GLineage works
 
@@ -97,7 +98,7 @@ Run every step from the project folder. The quickstart uses ports 8088 and 55450
     chmod 600 .glineage-local/demo/auth.json
     ```
 
-3. Install the CLI from this project folder into its own Python 3.12 environment. You only need to do this once.
+3. Install the CLI from this project folder into its own Python 3.12 environment. Do this once, and again after you update the project, so the CLI has the newest commands.
 
     ```sh
     uv venv --python 3.12 .glineage-local/venv
@@ -139,17 +140,20 @@ The quickstart created one credential per role. Each step names the role it acts
 
 | Role | Can do | Sees in the browser |
 | --- | --- | --- |
-| `reader` | Read the graph, agreements, evidence and reports | Reports, Graph, Agreements, Contracts |
+| `reader` | Read the graph, agreements, contracts, evidence, registers and reports | Reports, Graph, Agreements, Contracts, Datasets, Transfers |
+| `reviewer` | Read what `reader` reads, export the registers, register policies, and issue reports and schedules | What `reader` sees, Issue a report, and **Export CSV** and **Export JSON** on the registers |
 | `issuer` | Issue immutable reports, and not read them | Issue a report |
-| `operator` | Register endpoints, mappings, sources and scopes, and read operational status | Operations |
+| `operator` | Register endpoints, mappings, sources and scopes, accept what discovery suggests, and read operational status | Operations, Discovery |
 | `maintainer` | Read quarantine diagnostics, correct evidence, rebuild the projection and remove raw payloads | Diagnostics |
 | `producer` | Send run events for the billing pipeline's source, and nothing else | Nothing to show |
+| `airflow` | Send run events for a second source, `quickstart-airflow`, which the [M5 release check](m5-release.md#reproduce-release-qualification) registers for a live Airflow run. The demonstration doesn't use it. | Nothing to show |
 | `monitor` | Send heartbeats, checkpoints, gaps and repairs for the CRM scopes | Nothing to show |
-| `steward` | Propose and activate agreements for the CRM team | Nothing to show |
+| `steward` | Act for the CRM team: draft, propose, activate, amend, suspend and terminate its agreements, supersede its contract versions, and override classification | What `reader` sees, Awaiting, and each of those actions where it applies |
+| `billing-steward` | Act for the Billing team: draft and propose agreements, which only the CRM team can activate | What `reader` sees, Awaiting, and **Draft an agreement** and **Propose a revision** |
 
 The browser holds its sign-in in memory only. Reloading a page, or typing an address, signs in again and then returns to that page.
 
-**Rehearse from a fresh start.** Scene 4 uses fixed command IDs, so a second run on the same data receives a conflict. To reset, delete the quickstart's data and the demo files, then repeat steps 1, 2, 4 and 5. The CLI environment from step 3 stays. IDs and times will differ from those here.
+**Rehearse from a fresh start.** Scenes 4 and 6 use fixed command IDs, so a second run on the same data receives a conflict. To reset, delete the quickstart's data and the demo files, then repeat steps 1, 2, 4 and 5. The CLI environment from step 3 stays. IDs and times will differ from those here.
 
 ```sh
 docker compose -f compose.quickstart.yaml -p "${GLINEAGE_QUICKSTART_PROJECT:-glineage-quickstart}" down -v
@@ -333,13 +337,67 @@ In the browser, choose **Reports** and then the browser's **Back** button, which
 - "Even after removal, a retry of the same event is still recognised."
 - "A rebuild from the ledger reproduced the live graph exactly."
 
-To finish, run the reset commands from [Prepare](#prepare).
+## Scene 6 · A policy checked in CI and on a schedule
+
+A governance team writes down the rules every report must pass, and wants to hear on time when one fails. GLineage still blocks nothing.
+
+**In the terminal**, the reviewer writes a policy with two rules: no CRM data reaches Billing without an agreement, and no agreement is left unverified. They validate it, register it, and check it against the sample report from scene 1, as a CI job would:
+
+```sh
+cat > "$DEMO/policy.json" <<'EOF'
+{"policyId": "crm-billing-shares", "policyVersion": 1,
+ "title": "CRM data reaches Billing only under an agreement, and an idle agreement is proven idle",
+ "environments": ["production"], "unknown": "fail",
+ "rules": [
+  {"ruleId": "no-undeclared", "kind": "no_findings", "codes": ["undeclared_flow", "expired_but_flowing"]},
+  {"ruleId": "no-unverified", "kind": "no_findings", "codes": ["unverified_agreement"]}]}
+EOF
+lineage reviewer policy validate "$DEMO/policy.json"
+lineage reviewer policy register "$DEMO/policy.json"
+lineage reviewer policy check crm-billing-shares --report "$SAMPLE"; echo "Exit status $?"
+```
+
+The policy fails, and the check exits with status 1:
+
+- `no-unverified` fails on `crm.invoices`, the unverified agreement.
+- `no-undeclared` is *unknown*. No monitor covers `crm.customers`, and `crm.invoices` had a gap, so nothing shows that no undeclared data moved on them. The policy says an unknown rule fails it.
+
+**In the terminal**, the reviewer schedules a report every two minutes that checks the policy. The first run is a minute from now. Each run waits 15 seconds for late events, then issues its report.
+
+```sh
+START=$(ago -1)   # a minute from now
+cat > "$DEMO/schedule.json" <<EOF
+{"version": 1, "commandId": "demo-schedule-register", "kind": "register_schedule",
+ "data": {"scheduleId": "crm-billing-every-2m", "revision": 1, "environment": "production",
+          "startsAt": "$START", "intervalSeconds": 120, "settleSeconds": 15, "policies": ["crm-billing-shares"]}}
+EOF
+lineage reviewer registry send "$DEMO/schedule.json"
+lineage reviewer schedule show crm-billing-every-2m
+```
+
+**In the browser**, as `reader`:
+
+1. Open the sample report from **Reports**. Its **Policies** section checked the policy when the page opened. It gives the same two results, and lists the rows behind each.
+2. Open the newest report issued by `issuer`, from scene 4. The repair and the agreement cleared the failure. Both rules are now *unknown*, because no monitor covers `crm.customers` or `crm.payments`, so the policy still fails.
+3. About 75 seconds after you registered the schedule, its first run has issued a report. Choose **Reports** again. The newest report was issued by `schedule:crm-billing-every-2m`. Open it. Its **Policies** section names the schedule and shows the results the run stored with the report.
+4. Choose the schedule's name. **Schedule runs** lists the run. It was issued a few seconds after it fell due, the policy fails, and every finding is new, because there was no previous report. Another run follows every two minutes.
+
+**Say:**
+
+- "A policy is a versioned file of rules, kept in version control like the registry's other files. GLineage checks it against any issued report or preview, from the CLI, a CI job or the browser."
+- "The check exited with status 1, so a CI job that runs it fails the build. GLineage itself still blocks nothing."
+- "*Unknown* isn't a pass. Where no monitor covers an edge, GLineage can't prove that nothing undeclared moved on it. This policy counts that as a failure. Another policy could let it pass, and still list it."
+- "The repair and the agreement cleared the failures. What's left is coverage: to pass, the CRM team would monitor customers and payments."
+- "A schedule issues an ordinary, immutable report at fixed UTC times, under its own name, and keeps the policy's results with it. It records every run, including any it missed or issued late."
+- "In a deployment, each run also sends a signed webhook with the results and what changed since the previous report. The quickstart has no receiver, so the [M15 check](m15-policy-checks.md#run-the-end-to-end-check) shows the webhooks, their retries and a missed run."
+
+To finish, run the reset commands from [Prepare](#prepare). Until then, the schedule issues a report every two minutes.
 
 ## Evidence behind the demo
 
 | Check | Result |
 | --- | --- |
-| The scenes | The browser tests run all five scenes against the packaged image in CI, on a service seeded by the quickstart's own seeding. |
+| The scenes | The browser tests run all six scenes against the packaged image in CI, on a service seeded by the quickstart's own seeding. |
 | Accessibility | Every screen passes axe's WCAG 2.2 AA rules, and every journey in the browser tests is made by keyboard alone. |
 | Figures | Every count, finding and reason a screen shows is compared with the API document it came from. |
 | Graph timing | On the local reference workload, on a laptop, the graph opens in 76 ms at p95, against the pilot profile's 2,000 ms report budget. |
@@ -350,7 +408,7 @@ The [M10 plan](m10-browser-interface-plan.md) records the browser interface's de
 
 **Do our pipelines need to change?** No. Airflow and other OpenLineage producers point their existing HTTP transport at GLineage. Optional GLineage facets add agreement claims, delivery IDs and endpoint identity where teams want them.
 
-**Does GLineage block unapproved data movement?** No. It records approvals made elsewhere and reports where observed movement and agreements disagree. Access enforcement and approval workflows stay in existing tools.
+**Does GLineage block unapproved data movement?** No. It records approvals made elsewhere and reports where observed movement and agreements disagree. A policy check can fail a CI build, and a schedule's webhook can raise an alarm, but access enforcement and approval workflows stay in existing tools.
 
 **Why is a feed "unverified" rather than "dormant"?** Absence needs proof. GLineage reports *dormant* only when a monitor attests complete delivery evidence for the whole period. Otherwise it says what is missing.
 
@@ -366,7 +424,7 @@ The [M10 plan](m10-browser-interface-plan.md) records the browser interface's de
 
 These are deliberate boundaries:
 
-- The interface reads, previews and issues. Events, registry commands and coverage still come from pipelines, monitors and scripts, as in practice.
+- The interface reads, previews and issues reports. Since [M13](m13-stewardship.md), stewards also draft, revise, activate, amend, suspend and terminate agreements in it, supersede contract versions and override classifications, and operators accept discovery's suggestions. Run events and coverage still come from pipelines and monitors, and policies, schedules and the rest of the registry from scripts or CI, as in practice.
 - Reader access covers the whole enterprise graph. Field-level read controls and read auditing follow later phases.
 - Access enforcement, approval workflows, catalogues and cross-enterprise federation are out of scope.
 

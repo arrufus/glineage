@@ -21,6 +21,8 @@ from .coverage_notices import project_notices
 from .deliveries import Update, assemble
 from .models import REGISTRY_MODELS, ServiceError, stable_key
 from .passages import index_transit_legs, transit_scope
+from .policies import POLICY_MODELS
+from .schedules import SCHEDULE_MODELS
 from .signals import project_signals
 from .storage import _mapping_rule, _registered_endpoint
 from .transit import derive, observations
@@ -31,8 +33,9 @@ _TABLES = ("graph_endpoint", "graph_observation", "projection_diagnostic", "proj
            "projection_transit_leg", "projection_scope_signal", "projection_contract", "projection_contract_dataset")
 # Classification commands change no projected record. Reports read them from the ledger at their checkpoint.
 # An imported document changes no projected record. Its proposals are ordinary propose_agreement entries.
+# Policies and schedules change no projected record either. Checks and the scheduler read them from the ledger.
 _KINDS = (set(REGISTRY_MODELS) | set(AGREEMENT_MODELS) | set(CONTRACT_MODELS) | set(CLASSIFICATION_MODELS)
-          | set(IMPORT_MODELS) | {
+          | set(IMPORT_MODELS) | set(POLICY_MODELS) | set(SCHEDULE_MODELS) | {
     "run_event", "event_correction", "diagnostic", "coverage_gap", "coverage_command",
 })
 _FAILING_AFTER = 3

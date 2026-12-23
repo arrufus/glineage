@@ -3,9 +3,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 // tools/long_ledger.py --browser starts a service on a long ledger, issues a report for each environment, and passes the
 // service's address, the reports to open, and the file for the timings. Nothing else runs this file.
-// With --registers, it passes M14's pages too, each with the marks it sets once it has shown its documents.
+// With --registers or --policies, it passes M14's or M15's pages too, each with the marks it sets once it has shown its
+// documents, and the principal who opens it if not the reader.
 type Opened = { environment: string; reportId: string; rows: number; edge: Record<string, string> };
-type Timed = { environment: string; page: string; path: string; marks: string[]; rows?: number };
+type Timed = { environment: string; page: string; path: string; marks: string[]; rows?: number; subject?: string };
 const service = process.env.GLINEAGE_SCALE_UI ?? "";
 const scale: { reports: Opened[]; pages?: Timed[]; samples: number; output: string } = service
   ? JSON.parse(process.env.GLINEAGE_SCALE ?? "")
@@ -64,11 +65,12 @@ test("Reports, edge detail, the graph and the registers open on a long ledger", 
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(`${service}/ui/`);
-    const button = page.getByRole("button", { name: "Sign in as reader", exact: true });
+    const subject = item.subject ?? "reader";
+    const button = page.getByRole("button", { name: `Sign in as ${subject}`, exact: true });
     await button.waitFor();
     const loaded = await page.evaluate(() => performance.now());
     await button.click();
-    await expect(page.getByRole("banner")).toContainText("Signed in as reader");
+    await expect(page.getByRole("banner")).toContainText(`Signed in as ${subject}`);
     const first = await open(page, item.path, item.marks);
     const times = [];
     for (let sample = 0; sample < scale.samples; sample += 1) {

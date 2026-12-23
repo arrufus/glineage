@@ -1,6 +1,6 @@
 # GLineage Phase 3 Plan
 
-**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main. On 22 December 2026 the product owner made decision 9 and confirmed the [M14 plan](docs/m14-registers-impact-plan.md)'s design choices, and M14 started. M14 is complete, and CI passed on the merge to main · 22 December 2026
+**Status** In progress. On 20 December 2026 the product owner closed Phase 2 and confirmed decisions 1, 2, 3, 5 and 6. The product owner confirmed the [M12 plan](docs/m12-discovery-onboarding-plan.md)'s design choices the same day. M12 is complete, and CI passed on the merge to main. On 21 December 2026 the product owner confirmed the two choices made in its build, made decision 4, and confirmed the [M13 plan](docs/m13-stewardship-browser-plan.md)'s design choices. M13 is complete, and CI passed on the merge to main. On 22 December 2026 the product owner made decision 9 and confirmed the [M14 plan](docs/m14-registers-impact-plan.md)'s design choices, and M14 started. M14 is complete, and CI passed on the merge to main. The same day, the product owner made decision 8 and confirmed the [M15 plan](docs/m15-policy-checks-plan.md)'s design choices, and M15 started. M15 is built, and waits for CI on the merge to main · 22 December 2026
 
 Phase 3 makes GLineage useful from day to day. Phase 2 left a product that answers one question well: does observed movement match the agreements registered for it? Early feedback says that is not enough to adopt it: "the application is still too light in terms of utility." Phase 3 responds in five ways:
 
@@ -191,7 +191,7 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
 
 ### M15 · Policy checks, scheduled reports and notifications
 
-1. **Policy files.** Define a versioned policy document whose rules read a report's findings and coverage, and M14's registers ([decision 8](#decisions-needed)). The first rules:
+1. **Policy files.** Define a versioned policy document whose rules read a report's findings and coverage, and M14's registers ([decision 8](#decisions-made)). The first rules:
     - no finding with the chosen codes on datasets at or above a classification, optionally only through an outbound boundary
     - edge coverage of at least a set share in an environment
     - no consumer pinning a superseded contract version for more than a set number of days
@@ -206,6 +206,17 @@ M12, M14 and M16 can start together. M13 builds on M12's drafts, and M15 on M14'
    Each scheduled report is an ordinary immutable report. A missed run is recorded, never skipped silently. Only one service instance issues each run.
 4. **Notifications.** After each scheduled report, send a signed JSON webhook. It lists the new, changed and withdrawn findings since the previous scheduled report, and the rules that failed, with a short text summary. Deliveries retry with backoff, and operators see them in the interface. Webhook addresses and signing secrets are configuration, never ledger records.
 5. **Screens.** Show policy results on the report overview, and schedules and deliveries on the operations screen.
+
+**Plan, 22 December 2026.** The [M15 plan](docs/m15-policy-checks-plan.md) sets out the work in eight steps. On 22 December 2026 the product owner made decision 8, for JSON policy files with a published schema, and confirmed its eighteen design choices, and the build started. M15 closes AC-36 and AC-37.
+
+**Progress, 22 December 2026.** M15 is built, and waits for CI on the merge to main. All eight steps are built.
+- A policy is a versioned JSON document with a published schema. Its rules are the four above, each built in, and each says why it failed. A rule is *unknown* when a row it reads isn't instrumented.
+- `glineage policy check` checks a policy against an issued report, a schedule's newest report or a preview. It exits 1 on a failure, and writes JSON, JUnit XML and Markdown. Tests run the GitHub Actions and GitLab CI examples' commands against a service.
+- A schedule issues its reports under its own principal, checks its policies, and records missed and late runs. One worker issues each run.
+- Each run sends a webhook signed as Standard Webhooks specify, with the findings changed since the last report and the rules that failed. Deliveries retry for about three days. Targets and secrets stay in configuration.
+- The report overview shows policy results, and the operations screen shows schedules and deliveries.
+
+[check_m15](tools/check_m15.py) runs AC-36 with the CLI, and AC-37 from the runs, the deliveries and the receiver's signature checks, and in the browser. It passed locally, as did every earlier check run locally, and CI runs it in both jobs. On the 28-day ledger, a check of an issued report took 6 ms at p95. A preview's check took 0.97 times the preview, and a run 1.02 times issuing its window, so each meets its budget. Two pages miss the proposed 2 s at p95, though each opens within 4 s the first time. A report with a stated week's window is 72 MB, and takes about 2.7 s to read. A preview's page checks its policies, which evaluates the preview again. On 23 December 2026 the product owner kept that check on opening the page, as built. The [M15 plan](docs/m15-policy-checks-plan.md#work-plan) records the choices made in the build, and the [M15 guide](docs/m15-policy-checks.md) covers policies, checks, schedules and webhooks.
 
 ### M16 · Warehouse harvester and application observations
 
@@ -254,7 +265,7 @@ Phase 3 adds these criteria to AC-01 to AC-28. Those must keep passing, apart fr
 
 ## Decisions made
 
-The product owner made these decisions on 20 December 2026, apart from decision 4, made on 21 December 2026, and decision 9, made on 22 December 2026.
+The product owner made these decisions on 20 December 2026, apart from decision 4, made on 21 December 2026, and decisions 8 and 9, made on 22 December 2026.
 
 | # | Decision | Choice |
 | --- | --- | --- |
@@ -264,6 +275,7 @@ The product owner made these decisions on 20 December 2026, apart from decision 
 | 4 | Registry writes in the browser | Allow them, reversing Phase 2's read-first scope. Each write is the registry command the CLI sends, under the person's own grants, and is offered as a file for CI. Made on 21 December 2026. |
 | 5 | How much evidence a drafted term needs | Cadence and volume from at least five observations. Attributes from any column lineage. A contract only through a registered mapping. Otherwise the term is left out. |
 | 6 | Import formats and versions | Data Usage Agreement Specification and Open Data Product Standard files, at the versions current at kickoff, which the [M12 plan](docs/m12-discovery-onboarding-plan.md) pins. Imports only propose, and never activate. |
+| 8 | Policy file format | JSON with a published schema. A policy file is the data of a `register_policy` registry command, so the registry's validation and the CLI's command IDs apply to it. Made on 22 December 2026. |
 | 9 | Who may export registers | A separate grant, `register:export`, so operators decide who can take a copy of the graph before Phase 5's read controls arrive. Reading a register needs only `graph:read`. Made on 22 December 2026. |
 
 ## Decisions needed
@@ -271,7 +283,6 @@ The product owner made these decisions on 20 December 2026, apart from decision 
 | # | Decision | Recommendation | Owner | Needed before |
 | --- | --- | --- | --- | --- |
 | 7 | The first warehouse | The warehouse that the feedback's author or the pilot uses. If neither uses one, Snowflake, whose access history records the columns each query read. Confirm the edition and latency it needs at kickoff. | Product owner, with the first adopter | M16 step 3 |
-| 8 | Policy file format | JSON with a published schema, like registration files, so the same validation and command IDs apply | Product owner | M15 |
 | 10 | Task sessions | Four to six people across the four roles, 45 minutes each. The target: four in five participants complete each task unaided. Shorter sessions after M12 and M14. | Product owner | M17 |
 | 11 | Whether `0.3.0` waits for the pilot | No, as `0.2.0` didn't. The release notes say whether the pilot has run, and AC-23 stays open until it does. | Product owner | M17 step 5 |
 

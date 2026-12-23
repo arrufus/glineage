@@ -14,7 +14,7 @@ MIGRATIONS = ["0001_ledger.sql", "0002_ingest_projection.sql", "0003_agreements_
               "0005_coverage.sql", "0006_review_fixes.sql", "0007_contract_registry.sql",
               "0008_contract_projection.sql", "0009_column_evidence.sql", "0010_source_registrations.sql",
               "0011_classification.sql", "0012_transit_keys.sql", "0013_discovery.sql",
-              "0014_register_indexes.sql"]
+              "0014_register_indexes.sql", "0015_policies_schedules.sql"]
 
 
 def test_clean_postgres_install_and_idempotent_retry(empty_schema):

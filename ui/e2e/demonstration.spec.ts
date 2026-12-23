@@ -9,9 +9,20 @@ import {
 // in the browser, by keyboard.
 
 type Report = Schemas["Report"];
+type PolicyResult = Schemas["PolicyCheckResult"];
 const service = demoService;
 const PIPELINE = { namespace: "glineage-quickstart", name: "billing" };
 const RUN_SCHEMA = "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent";
+// Scene 6's policy, as the guide writes it to policy.json, and its schedule.
+const POLICY = {
+  policyId: "crm-billing-shares", policyVersion: 1,
+  title: "CRM data reaches Billing only under an agreement, and an idle agreement is proven idle",
+  environments: ["production"], unknown: "fail",
+  rules: [
+    { ruleId: "no-undeclared", kind: "no_findings", codes: ["undeclared_flow", "expired_but_flowing"] },
+    { ruleId: "no-unverified", kind: "no_findings", codes: ["unverified_agreement"] }],
+};
+const SCHEDULE = "crm-billing-every-2m";
 
 const stamp = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
 const rowOf = (report: Report, dataset: string) => report.rows.find((row) => row.edge.dataset.name === dataset)!;
@@ -65,6 +76,7 @@ test.describe.serial("The stakeholder demonstration in the browser", () => {
   let finish: Record<string, unknown>;
   let complete: { receiptId: string; checkpoint: number };
   let reportEnd: string;
+  let governed: string;
 
   test("Scene 1: the sample report tells governed, dormant and unverified apart", async ({ page, request, policyViolations }) => {
     void policyViolations;
@@ -182,6 +194,7 @@ test.describe.serial("The stakeholder demonstration in the browser", () => {
       await caughtUp(request, activated.checkpoint);
 
       const second = await issue(page, reportEnd);
+      governed = second;
       await signInLocally(page, "reader", service);
       await visit(page, `/reports/${second}`);
       await heading(page, "Report");
@@ -258,4 +271,70 @@ test.describe.serial("The stakeholder demonstration in the browser", () => {
       const rebuilt = await send<{ matchesActive: boolean }>(request, "maintainer", "/api/v1/operator/projection/rebuild", {});
       expect(rebuilt.matchesActive).toBe(true);
     });
+
+  test("Scene 6: a policy checked in CI and on a schedule", async ({ page, request, policyViolations }) => {
+    void policyViolations;
+    // Terminal: the reviewer registers the policy, then checks the sample report as a CI job would.
+    await send(request, "reviewer", "/api/v1/registry/commands",
+      { version: 1, commandId: "demo-policy-register", kind: "register_policy", data: POLICY });
+    const check = (reportId: string) => readApi<PolicyResult>(request, "/api/v1/policy-checks",
+      { policyId: POLICY.policyId, reportId }, "reviewer", service);
+    const results = (result: PolicyResult) => Object.fromEntries(result.rules.map((rule) => [rule.ruleId, rule.result]));
+    const atSample = await check(demo.sample);
+    expect([atSample.outcome, results(atSample)]).toEqual(
+      ["fail", { "no-undeclared": "unknown", "no-unverified": "fail" }]);
+    const atGoverned = await check(governed);
+    expect([atGoverned.outcome, results(atGoverned)]).toEqual(
+      ["fail", { "no-undeclared": "unknown", "no-unverified": "unknown" }]);
+
+    // Terminal: a schedule every two minutes that checks the policy. The guide starts it a minute from now, to leave
+    // time to talk, and this a few seconds from now. Each waits the guide's 15 seconds for late events. That is longer
+    // than the scheduler's 5-second poll, so the run isn't issued late.
+    const startsAt = new Date((Math.floor(Date.now() / 1000) + 5) * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+    await send(request, "reviewer", "/api/v1/registry/commands", { version: 1, commandId: "demo-schedule-register",
+      kind: "register_schedule", data: { scheduleId: SCHEDULE, revision: 1, environment: "production", startsAt,
+        intervalSeconds: 120, settleSeconds: 15, policies: [POLICY.policyId] } });
+
+    // Browser: each report the reader opens checks the policy when it opens.
+    await signInLocally(page, "reader", service);
+    for (const [reportId, result] of [[demo.sample, atSample], [governed, atGoverned]] as const) {
+      await visit(page, `/reports/${reportId}`);
+      await heading(page, "Report");
+      const section = page.getByTestId("policies");
+      await expect(section.getByTestId("policy-source")).toContainText("No schedule issued this report");
+      const policy = section.locator(`section[data-policy="${POLICY.policyId}"]`);
+      await expect(policy).toHaveAttribute("data-outcome", result.outcome);
+      for (const rule of result.rules) {
+        await expect(policy.locator(`tr[data-rule="${rule.ruleId}"]`)).toHaveAttribute("data-result", rule.result);
+      }
+      await accessible(page);
+    }
+    await visit(page, `/reports/${demo.sample}`);
+    await expect(page.locator('[data-items="no-unverified"]')).toContainText("crm.invoices: unverified agreement");
+
+    // Browser: the schedule's first run issued a report, which shows the results the run stored, and links to its runs.
+    const runs = () => readApi<Schemas["ScheduleRunPage"]>(request, `/api/v1/schedules/${SCHEDULE}/runs`, undefined,
+      "reader", service);
+    await expect.poll(async () => (await runs()).items[0]?.status, { timeout: 60_000 }).toBe("issued");
+    const run = (await runs()).items[0];
+    expect(run.policies!.map((item) => [item.policyId, item.outcome])).toEqual([[POLICY.policyId, "fail"]]);
+    await visit(page, "/reports");
+    await heading(page, "Reports");
+    await expect(page.locator(`tr:has(a[href="/ui/reports/${run.reportId}"])`)).toContainText(`by schedule:${SCHEDULE}`);
+    await tabTo(page, page.locator(`a[href="/ui/reports/${run.reportId}"]`));
+    await page.keyboard.press("Enter");
+    await heading(page, "Report");
+    const source = page.getByTestId("policy-source");
+    await expect(source).toContainText(`Schedule ${SCHEDULE} issued this report for its run at ${run.runAt}`);
+    await expect(page.locator(`section[data-policy="${POLICY.policyId}"]`)).toHaveAttribute("data-outcome", "fail");
+    await accessible(page);
+    await tabTo(page, source.getByRole("link", { name: SCHEDULE }));
+    await page.keyboard.press("Enter");
+    await heading(page, "Schedule runs");
+    const row = page.locator(`tr[data-run="${run.runAt}"]`);
+    await expect(row).toHaveAttribute("data-status", "issued");
+    await expect(row).toContainText(`${POLICY.policyId} fails`);
+    await expect(row).toContainText(`${run.changes!.new} new, 0 changed and 0 withdrawn findings. 0 runs missed and 0 late.`);
+    await accessible(page);
+  });
 });

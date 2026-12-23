@@ -6,10 +6,11 @@ import { AttributeChecks, ClassificationSection, classificationLabel, SchemaChec
 import { Link, query, useNavigate, withQuery } from "../routing";
 import { DatasetLink, EndpointLink } from "./registers";
 import { DraftAgreement } from "./stewardship";
+import { PolicySection } from "./policies";
 
 export type Report = Schemas["Report"];
 export type Row = Report["rows"][number];
-type ReportSource = { kind: "issued"; reportId: string } | { kind: "preview"; request: Record<string, string> };
+export type ReportSource = { kind: "issued"; reportId: string } | { kind: "preview"; request: Record<string, string> };
 
 export function edgeLabel(edge: Row["edge"]) {
   return `${edge.providerId} → ${edge.consumerId}`;
@@ -225,6 +226,7 @@ export function ReportOverview({ source }: { source: ReportSource }) {
           </table>
         </section>
       )}
+      <PolicySection source={source} report={data} />
       <section aria-labelledby="rows-heading" aria-busy={refreshing ? "true" : "false"}>
         <h2 id="rows-heading">Edges</h2>
         <div className="filters">
@@ -263,8 +265,17 @@ export function ReportOverview({ source }: { source: ReportSource }) {
   );
 }
 
-export function edgeQuery(edge: Row["edge"]) {
+type EdgeName = Pick<Row["edge"], "providerId" | "consumerId" | "dataset">;
+
+export function edgeQuery(edge: EdgeName) {
   return { provider: edge.providerId, consumer: edge.consumerId, namespace: edge.dataset.namespace, name: edge.dataset.name };
+}
+
+/** The page of one edge in a report, with its findings. */
+export function edgeLink(source: ReportSource, edge: EdgeName) {
+  return withQuery(reportPath(source, "/edge").split("?")[0], {
+    ...(source.kind === "preview" ? source.request : {}), ...edgeQuery(edge),
+  });
 }
 
 function RowTable({ rows, source }: { rows: Row[]; source: ReportSource }) {
@@ -284,12 +295,9 @@ function RowTable({ rows, source }: { rows: Row[]; source: ReportSource }) {
       </thead>
       <tbody>
         {rows.map((row) => {
-          const target = withQuery(reportPath(source, "/edge").split("?")[0], {
-            ...(source.kind === "preview" ? source.request : {}), ...edgeQuery(row.edge),
-          });
           return (
             <tr key={`${edgeLabel(row.edge)} ${row.edge.dataset.namespace} ${row.edge.dataset.name}`} data-primary={row.primary ?? "none"}>
-              <td><Link to={target}>{edgeLabel(row.edge)}</Link></td>
+              <td><Link to={edgeLink(source, row.edge)}>{edgeLabel(row.edge)}</Link></td>
               <td>{row.edge.dataset.namespace} / {row.edge.dataset.name}</td>
               <td>{words(row.primary)}</td>
               <td>{row.findingDetails?.find((detail) => detail.code === row.primary)?.reason ?? ""}</td>

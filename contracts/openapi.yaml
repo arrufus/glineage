@@ -1062,6 +1062,129 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /api/v1/policies:
+    get:
+      operationId: listPolicies
+      x-permission: graph:read
+      description: >-
+        Each registered policy at its newest version, with its registration and every version. With policyId, that
+        policy alone, at policyVersion when given. With environment, the policies that apply to its reports.
+      parameters:
+        - { in: query, name: policyId, schema: { type: string, minLength: 1 } }
+        - { in: query, name: policyVersion, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+        - { in: query, name: environment, schema: { type: string, minLength: 1 } }
+      responses:
+        '200':
+          description: The policies.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyList' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/policy-checks:
+    post:
+      operationId: checkPolicy
+      x-permission: graph:read
+      description: >-
+        Check a policy against a report, and record nothing. A failing policy is a 200 result. A policy that doesn't
+        apply to the report's environment is refused with 422 policy_not_applicable. Each rule reads the report, and
+        the registrations of the boundary endpoints its rows name, so a check of the same report gives the same result
+        whenever it runs. A preview may be pending until the projection reaches its minimum checkpoint.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PolicyCheckRequest' }
+      responses:
+        '200':
+          description: The policy's result.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyCheckResult' }
+        '202': { $ref: '#/components/responses/Pending' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/reports/{id}/policies:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    get:
+      operationId: readReportPolicies
+      x-permission: graph:read
+      description: >-
+        An issued report's policy results. For a report a schedule issued, the results its run stored and sent. For
+        any other issued report, the results of every policy that applies to its environment, each at its newest
+        version, checked now.
+      responses:
+        '200':
+          description: The report's policy results.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportPolicyResults' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/v1/schedules:
+    get:
+      operationId: listSchedules
+      x-permission: graph:read
+      description: >-
+        Every schedule at its newest revision, with its next run, its last run, and how many of its runs were missed,
+        failed or late.
+      responses:
+        '200':
+          description: The schedules.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleList' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/v1/schedules/{scheduleId}/runs:
+    parameters:
+      - { in: path, name: scheduleId, required: true, schema: { type: string, minLength: 1 } }
+    get:
+      operationId: listScheduleRuns
+      x-permission: graph:read
+      description: >-
+        A schedule's runs, newest first, 100 a page. The cursor is the run time the next page starts before. Each
+        issued run summarises its policy results and changes. The report's policies give them in full.
+      parameters:
+        - { in: query, name: cursor, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: A page of runs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScheduleRunPage' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/v1/operator/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      x-permission: operator:read
+      description: >-
+        Webhook deliveries, newest first, 100 a page. Each names its target, never the target's URL or secret, and
+        lists its attempts. A pending delivery gives its next attempt. A delivery is delivered on a 2xx response, gone
+        on a 410, and failed once its retries, about three days of them, run out, or when its target isn't configured.
+      parameters:
+        - { in: query, name: status, schema: { enum: [pending, delivered, failed, gone] } }
+        - { in: query, name: scheduleId, schema: { type: string, minLength: 1 } }
+        - { in: query, name: cursor, schema: { type: string, minLength: 1, maxLength: 512 } }
+      responses:
+        '200':
+          description: A page of deliveries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookDeliveryPage' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearer:
@@ -1256,7 +1379,7 @@ components:
         version: { const: 1 }
         commandId: { type: string, minLength: 1 }
         kind:
-          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version, register_contract, set_classification_scale, set_dataset_classification, import_agreements]
+          enum: [register_endpoint, register_mapping, register_source, register_scope, close_scope, set_alias, propose_agreement, activate_agreement, amend_agreement, suspend_agreement, terminate_agreement, supersede_contract_version, register_contract, set_classification_scale, set_dataset_classification, import_agreements, register_policy, register_schedule, close_schedule]
         data:
           type: object
           description: Command-specific fields in the M0 contract guide.
@@ -1275,6 +1398,12 @@ components:
           then: { properties: { data: { $ref: '#/components/schemas/ClassificationScale' } } }
         - if: { properties: { kind: { const: set_dataset_classification } } }
           then: { properties: { data: { $ref: '#/components/schemas/DatasetClassification' } } }
+        - if: { properties: { kind: { const: register_policy } } }
+          then: { properties: { data: { $ref: '#/components/schemas/PolicyDocument' } } }
+        - if: { properties: { kind: { const: register_schedule } } }
+          then: { properties: { data: { $ref: '#/components/schemas/ScheduleDocument' } } }
+        - if: { properties: { kind: { const: close_schedule } } }
+          then: { properties: { data: { $ref: '#/components/schemas/ScheduleClosure' } } }
         - if: { properties: { kind: { const: register_scope } } }
           then: { properties: { data: { $ref: '#/components/schemas/MonitoringScope' } } }
         - if: { properties: { kind: { const: close_scope } } }
@@ -3628,3 +3757,666 @@ components:
                   providerId: { type: string }
                   consumerId: { type: string }
                   selector: { $ref: '#/components/schemas/Dataset' }
+    PolicyDocument:
+      description: A policy's rules over one report. A policy file is the data of a register_policy registry command. A check
+        reports whether a report meets the policy, and never blocks a data flow. Rule IDs and environments each appear once,
+        and each rule's codes once, which the registry also checks.
+      type: object
+      required: [policyId, policyVersion, title, unknown, rules]
+      additionalProperties: false
+      properties:
+        policyId: {$ref: '#/components/schemas/PolicyIdentifier'}
+        policyVersion:
+          description: A version means one document. The newest version is the policy, and a new version follows every registered
+            one.
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        title: {$ref: '#/components/schemas/PolicyText', maxLength: 200}
+        description: {$ref: '#/components/schemas/PolicyText', maxLength: 4096}
+        environments:
+          description: The environments whose reports the policy applies to. Without it, the policy applies to every environment.
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/PolicyIdentifier'}
+        unknown:
+          description: What a rule the evidence can't decide counts as. With fail, an unknown rule fails the policy. With
+            pass, the policy passes and lists its unknown rules.
+          enum: [fail, pass]
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: {$ref: '#/components/schemas/PolicyRule'}
+    PolicyText: {type: string, minLength: 1, pattern: '^[^\u0000]*$'}
+    PolicyIdentifier: {$ref: '#/components/schemas/PolicyText', maxLength: 512}
+    PolicyLabel:
+      description: A label on the report's classification list, compared ignoring case and surrounding spaces. A label the
+        list doesn't hold fails the rule.
+      $ref: '#/components/schemas/PolicyText'
+      maxLength: 512
+      pattern: \S
+    PolicyFindingCode:
+      enum: [claim_mismatch, expired_but_flowing, undeclared_flow, out_of_scope_attributes, drift, version_lag, dormant_agreement,
+        unverified_agreement, governed_flow]
+    PolicyRule:
+      type: object
+      required: [ruleId, kind]
+      properties:
+        ruleId: {$ref: '#/components/schemas/PolicyIdentifier'}
+        kind:
+          enum: [no_findings, edge_coverage, current_pins, outbound_authority]
+      allOf:
+        - if:
+            properties:
+              kind: {const: no_findings}
+          then: {$ref: '#/components/schemas/PolicyNoFindings'}
+        - if:
+            properties:
+              kind: {const: edge_coverage}
+          then: {$ref: '#/components/schemas/PolicyEdgeCoverage'}
+        - if:
+            properties:
+              kind: {const: current_pins}
+          then: {$ref: '#/components/schemas/PolicyCurrentPins'}
+        - if:
+            properties:
+              kind: {const: outbound_authority}
+          then: {$ref: '#/components/schemas/PolicyOutboundAuthority'}
+    PolicyNoFindings:
+      description: Fails when a selected row has one of the codes. Rows can be selected by classification, and by a boundary
+        endpoint of the direction at either end. Agreement-level findings count only when the rule selects by neither. Unknown
+        when no selected row fails and a selected row's coverage isn't instrumented.
+      required: [codes]
+      additionalProperties: false
+      properties:
+        ruleId: true
+        kind: true
+        codes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/PolicyFindingCode'}
+        minimumClassification: {$ref: '#/components/schemas/PolicyLabel'}
+        boundary: {enum: [outbound, inbound]}
+    PolicyEdgeCoverage:
+      description: Fails when the share of the report's edges that are instrumented is below the minimum. Unknown when the
+        report has no edges.
+      required: [minimum]
+      additionalProperties: false
+      properties:
+        ruleId: true
+        kind: true
+        minimum: {type: number, minimum: 0, maximum: 1}
+    PolicyCurrentPins:
+      description: Fails when an agreement in the report pins a contract version superseded more than maxDays before the report
+        end. Never unknown.
+      required: [maxDays]
+      additionalProperties: false
+      properties:
+        ruleId: true
+        kind: true
+        maxDays: {type: integer, minimum: 0, maximum: 36500}
+    PolicyOutboundAuthority:
+      description: Fails when a row whose consumer is an outbound boundary endpoint has no active agreement at the report
+        end. Rows can also be selected by classification. Unknown when no selected row fails and a selected row's coverage
+        isn't instrumented.
+      additionalProperties: false
+      properties:
+        ruleId: true
+        kind: true
+        minimumClassification: {$ref: '#/components/schemas/PolicyLabel'}
+    RegistrationRecord:
+      description: The receipt that recorded a registry command, and the principal that sent it.
+      type: object
+      required: [receiptId, checkpoint, receivedAt, subject]
+      properties:
+        receiptId: { type: string, format: uuid }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        receivedAt: { type: string, format: date-time }
+        subject: { type: string }
+    PolicyList:
+      type: object
+      required: [checkpoint, items]
+      properties:
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        items:
+          type: array
+          items:
+            type: object
+            required: [document, registration, versions]
+            properties:
+              document: { $ref: '#/components/schemas/PolicyDocument' }
+              registration: { $ref: '#/components/schemas/RegistrationRecord' }
+              versions:
+                description: Every registered version, oldest first.
+                type: array
+                items: { type: integer, minimum: 1 }
+    PolicyCheckRequest:
+      description: >-
+        A registered policy, at its newest version or the one named, or a whole policy document, which is validated as
+        register_policy validates it. And one report: an issued report, a schedule's newest report, or a preview's
+        request.
+      type: object
+      additionalProperties: false
+      properties:
+        policyId: { type: string, minLength: 1 }
+        policyVersion: { type: integer, minimum: 1, maximum: 2147483647 }
+        policy: { $ref: '#/components/schemas/PolicyDocument' }
+        reportId: { type: string, format: uuid }
+        scheduleId: { type: string, minLength: 1 }
+        preview: { $ref: '#/components/schemas/ReportRequest' }
+      allOf:
+        - oneOf:
+            - required: [policyId]
+            - required: [policy]
+        - oneOf:
+            - required: [reportId]
+            - required: [scheduleId]
+            - required: [preview]
+        - if: { required: [policyVersion] }
+          then: { required: [policyId] }
+    PolicyCheckResult:
+      description: >-
+        A policy's result against one report. The policy fails when a rule fails, or when a rule is unknown and the
+        policy counts unknown as a failure.
+      type: object
+      required: [policy, report, outcome, counts, rules]
+      properties:
+        policy:
+          type: object
+          required: [policyId, policyVersion, title, unknown, source]
+          properties:
+            policyId: { type: string }
+            policyVersion: { type: integer, minimum: 1 }
+            title: { type: string }
+            unknown: { enum: [fail, pass] }
+            source: { enum: [registered, inline] }
+            registration: { $ref: '#/components/schemas/RegistrationRecord' }
+        report: { $ref: '#/components/schemas/PolicyReportSummary' }
+        outcome: { enum: [pass, fail] }
+        counts:
+          type: object
+          required: [pass, fail, unknown]
+          properties:
+            pass: { type: integer, minimum: 0 }
+            fail: { type: integer, minimum: 0 }
+            unknown: { type: integer, minimum: 0 }
+        rules:
+          type: array
+          items: { $ref: '#/components/schemas/PolicyRuleResult' }
+    PolicyReportSummary:
+      description: The report a result read. A preview has no report ID. A schedule's report names the schedule as its issuer.
+      type: object
+      required: [checkpoint, reportEnd, ruleVersion, environment]
+      properties:
+        reportId: { type: string, format: uuid }
+        issuedAt: { type: string, format: date-time }
+        issuedBy: { type: string }
+        checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+        reportEnd: { type: string, format: date-time }
+        ruleVersion: { type: string }
+        environment: { type: string }
+        provisional: { const: true }
+    PolicyRuleResult:
+      description: >-
+        One rule's result, with the rows, agreements or pins behind it: at most 100, and itemCount gives them all. A
+        rule that reads rows says how many it selected.
+      type: object
+      required: [ruleId, kind, rule, result, reasonCode, reason, items, itemCount]
+      properties:
+        ruleId: { type: string }
+        kind: { enum: [no_findings, edge_coverage, current_pins, outbound_authority] }
+        rule: { $ref: '#/components/schemas/PolicyRule' }
+        result: { enum: [pass, fail, unknown] }
+        reasonCode:
+          enum: [finding_present, incomplete_coverage, no_finding, coverage_below_minimum, no_edges, coverage_met,
+                 superseded_pin, pins_current, outbound_without_agreement, outbound_authorized, unknown_label]
+        reason: { type: string }
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/PolicyResultItem' }
+        itemCount: { type: integer, minimum: 0 }
+        selectedRows: { type: integer, minimum: 0 }
+        supersededPins: { type: integer, minimum: 0 }
+        coverage:
+          type: object
+          required: [total, instrumented, silent, unobserved]
+          properties:
+            total: { type: integer, minimum: 0 }
+            instrumented: { type: integer, minimum: 0 }
+            silent: { type: integer, minimum: 0 }
+            unobserved: { type: integer, minimum: 0 }
+            share: { type: number, minimum: 0, maximum: 1 }
+    PolicyResultItem:
+      description: A report row, an agreement-level result or an agreement's pin of a superseded contract version.
+      anyOf:
+        - type: object
+          additionalProperties: false
+          required: [edge, primary, coverage]
+          properties:
+            edge:
+              type: object
+              required: [providerId, consumerId, dataset]
+              properties:
+                providerId: { type: string }
+                consumerId: { type: string }
+                dataset: { $ref: '#/components/schemas/Dataset' }
+            primary:
+              oneOf:
+                - { $ref: '#/components/schemas/FindingCode' }
+                - { type: 'null' }
+            coverage:
+              type: object
+              required: [level]
+              properties:
+                level: { enum: [instrumented, silent, unobserved] }
+                reasonCode: { type: string }
+            classification: { type: string }
+            codes:
+              type: array
+              items: { $ref: '#/components/schemas/FindingCode' }
+            findingIds:
+              description: The findings' IDs in an issued report. A preview's findings have none.
+              type: array
+              items: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [agreement, codes]
+          properties:
+            agreement: { $ref: '#/components/schemas/AgreementReference' }
+            codes:
+              type: array
+              items: { $ref: '#/components/schemas/FindingCode' }
+            findingIds:
+              type: array
+              items: { type: string, format: uuid }
+        - type: object
+          additionalProperties: false
+          required: [agreement, contract, supersededAt, daysSuperseded]
+          properties:
+            agreement: { $ref: '#/components/schemas/AgreementReference' }
+            contract:
+              type: object
+              required: [providerId, type, id, version]
+              properties:
+                providerId: { type: string }
+                type: { type: string }
+                id: { type: string }
+                version: { type: string }
+            supersededAt: { type: string, format: date-time }
+            daysSuperseded: { type: integer, minimum: 0 }
+    ScheduleDocument:
+      description: >-
+        A schedule runs at startsAt, a whole UTC second, and every intervalSeconds after. Each run issues the report
+        whose end is the run's time, once settleSeconds have passed, checks the named policies at their newest
+        versions, and notifies the named targets, which the service's configuration sets. A new revision replaces the
+        old from its registration. Policies and targets each appear once.
+      type: object
+      additionalProperties: false
+      required: [scheduleId, revision, environment, startsAt, intervalSeconds]
+      properties:
+        scheduleId: { type: string, minLength: 1, maxLength: 512 }
+        revision: { type: integer, minimum: 1, maximum: 2147483647 }
+        environment: { type: string, minLength: 1, maxLength: 512 }
+        lookbackSeconds: { type: integer, minimum: 1 }
+        startsAt: { type: string, format: date-time }
+        intervalSeconds: { type: integer, minimum: 60, maximum: 31622400 }
+        settleSeconds:
+          description: Below intervalSeconds. 900 when absent.
+          type: integer
+          minimum: 0
+        policies:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 512 }
+        notify:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 512 }
+    ScheduleClosure:
+      description: Ends a schedule at effectiveAt, or when received. Runs at or after it don't happen.
+      type: object
+      additionalProperties: false
+      required: [scheduleId]
+      properties:
+        scheduleId: { type: string, minLength: 1, maxLength: 512 }
+        effectiveAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 4096 }
+    ScheduleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [schedule, registration, revisions, closed, nextRunAt, lastRun, runCounts]
+            properties:
+              schedule: { $ref: '#/components/schemas/ScheduleDocument' }
+              registration: { $ref: '#/components/schemas/RegistrationRecord' }
+              revisions:
+                type: array
+                items: { type: integer, minimum: 1 }
+              closed:
+                description: The closure, as registered with its effective time, and its registration.
+                oneOf:
+                  - { type: 'null' }
+                  - type: object
+                    additionalProperties: false
+                    required: [scheduleId, effectiveAt, registration]
+                    properties:
+                      scheduleId: { type: string }
+                      effectiveAt: { type: string, format: date-time }
+                      reason: { type: string }
+                      registration: { $ref: '#/components/schemas/RegistrationRecord' }
+              nextRunAt:
+                description: Null once the schedule is closed before its next run.
+                oneOf:
+                  - { type: string, format: date-time }
+                  - { type: 'null' }
+              lastRun:
+                oneOf:
+                  - { $ref: '#/components/schemas/ScheduleRun' }
+                  - { type: 'null' }
+              runCounts:
+                type: object
+                required: [missed, failed, late]
+                properties:
+                  missed: { type: integer, minimum: 0 }
+                  failed: { type: integer, minimum: 0 }
+                  late: { type: integer, minimum: 0 }
+    ScheduleRun:
+      description: >-
+        One run. A claimed run is being issued under a lease. An issued run names its report, its delay after it fell
+        due, and whether it was late: issued more than another settle time after it fell due. A missed run was due
+        when a newer run was, or its worker stopped. A failed run is tried again while it is the newest due.
+      type: object
+      required: [scheduleId, runAt, revision, dueAt, status, recordedAt, attempts]
+      properties:
+        scheduleId: { type: string }
+        runAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
+        dueAt: { type: string, format: date-time }
+        status: { enum: [claimed, issued, missed, failed] }
+        recordedAt: { type: string, format: date-time }
+        attempts: { type: integer, minimum: 0 }
+        leaseUntil: { type: string, format: date-time }
+        issuedAt: { type: string, format: date-time }
+        reportId: { type: string, format: uuid }
+        previousReportId:
+          oneOf:
+            - { type: string, format: uuid }
+            - { type: 'null' }
+        delaySeconds: { type: number }
+        late: { type: boolean }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+        policies:
+          type: array
+          items:
+            type: object
+            required: [policyId]
+            properties:
+              policyId: { type: string }
+              policyVersion: { type: integer, minimum: 1 }
+              outcome: { enum: [pass, fail] }
+              counts:
+                type: object
+                required: [pass, fail, unknown]
+                properties:
+                  pass: { type: integer, minimum: 0 }
+                  fail: { type: integer, minimum: 0 }
+                  unknown: { type: integer, minimum: 0 }
+              error: { $ref: '#/components/schemas/ServiceProblem' }
+        changes:
+          type: object
+          required: [new, changed, withdrawn]
+          properties:
+            new: { type: integer, minimum: 0 }
+            changed: { type: integer, minimum: 0 }
+            withdrawn: { type: integer, minimum: 0 }
+        missedRuns: { type: integer, minimum: 0 }
+        lateRuns: { type: integer, minimum: 0 }
+    ScheduleRunPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/ScheduleRun' }
+        cursor: { type: string, format: date-time }
+    ServiceProblem:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    ReportPolicyResults:
+      type: object
+      required: [source, results]
+      properties:
+        source: { enum: [schedule, checked] }
+        scheduleId: { type: string }
+        runAt: { type: string, format: date-time }
+        checkpoint:
+          description: For checked results, the ledger position the policies were read at.
+          allOf:
+            - { $ref: '#/components/schemas/CheckpointPosition' }
+        results:
+          type: array
+          items:
+            anyOf:
+              - { $ref: '#/components/schemas/PolicyCheckResult' }
+              - type: object
+                description: A scheduled policy that was no longer registered, or no longer applied, at the run.
+                required: [policyId, error]
+                properties:
+                  policyId: { type: string }
+                  policyVersion: { type: integer, minimum: 1 }
+                  error: { $ref: '#/components/schemas/ServiceProblem' }
+    WebhookDeliveryPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/WebhookDelivery' }
+        cursor: { type: string }
+    WebhookDelivery:
+      type: object
+      required: [deliveryId, scheduleId, runAt, target, status, createdAt, attempts]
+      properties:
+        deliveryId:
+          description: The webhook-id header, the same on every attempt.
+          type: string
+          format: uuid
+        scheduleId: { type: string }
+        runAt: { type: string, format: date-time }
+        target: { type: string }
+        status: { enum: [pending, delivered, failed, gone] }
+        createdAt: { type: string, format: date-time }
+        nextAttemptAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        attempts:
+          type: array
+          items:
+            type: object
+            required: [at]
+            properties:
+              at: { type: string, format: date-time }
+              durationMs: { type: integer, minimum: 0 }
+              status: { type: integer, minimum: 100, maximum: 599 }
+              error: { $ref: '#/components/schemas/ServiceProblem' }
+    WebhookScheduleRun:
+      description: >-
+        The body of the webhook a scheduled run sends, signed as Standard Webhooks 1.0.0 specifies: the webhook-id,
+        webhook-timestamp and webhook-signature headers, the signature being v1 and the Base64 HMAC-SHA256 of the ID,
+        the timestamp and this body, joined by full stops. During a secret's rotation, it carries two signatures. The
+        body links to the report rather than copying its evidence, and lists at most 20 of each kind of item.
+      type: object
+      required: [type, timestamp, data]
+      properties:
+        type: { const: glineage.schedule.run }
+        timestamp:
+          description: When the run's report was issued.
+          type: string
+          format: date-time
+        data:
+          type: object
+          required: [scheduleId, revision, environment, runAt, report, previousReportId, missedRuns, lateRuns, policies,
+                     findings, summary]
+          properties:
+            scheduleId: { type: string }
+            revision: { type: integer, minimum: 1 }
+            environment: { type: string }
+            runAt: { type: string, format: date-time }
+            report:
+              type: object
+              required: [reportId, reportEnd, checkpoint, issuedAt, path, apiPath]
+              properties:
+                reportId: { type: string, format: uuid }
+                reportEnd: { type: string, format: date-time }
+                checkpoint: { $ref: '#/components/schemas/CheckpointPosition' }
+                issuedAt: { type: string, format: date-time }
+                path: { description: "The report's page, relative to the service's address.", type: string }
+                apiPath: { type: string }
+            previousReportId:
+              oneOf:
+                - { type: string, format: uuid }
+                - { type: 'null' }
+            missedRuns:
+              type: object
+              required: [count, items]
+              properties:
+                count: { type: integer, minimum: 0 }
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [runAt, status]
+                    properties:
+                      runAt: { type: string, format: date-time }
+                      status: { enum: [missed, failed] }
+            lateRuns:
+              type: object
+              required: [count, items]
+              properties:
+                count: { type: integer, minimum: 0 }
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [runAt, delaySeconds]
+                    properties:
+                      runAt: { type: string, format: date-time }
+                      delaySeconds: { type: number }
+            policies:
+              type: array
+              items:
+                anyOf:
+                  - type: object
+                    required: [policyId, policyVersion, title, unknown, outcome, counts, rules]
+                    properties:
+                      policyId: { type: string }
+                      policyVersion: { type: integer, minimum: 1 }
+                      title: { type: string }
+                      unknown: { enum: [fail, pass] }
+                      outcome: { enum: [pass, fail] }
+                      counts:
+                        type: object
+                        required: [pass, fail, unknown]
+                        properties:
+                          pass: { type: integer, minimum: 0 }
+                          fail: { type: integer, minimum: 0 }
+                          unknown: { type: integer, minimum: 0 }
+                      rules:
+                        description: The failed and unknown rules.
+                        type: array
+                        items:
+                          type: object
+                          required: [ruleId, kind, result, reasonCode, reason, itemCount, items]
+                          properties:
+                            ruleId: { type: string }
+                            kind: { enum: [no_findings, edge_coverage, current_pins, outbound_authority] }
+                            result: { enum: [fail, unknown] }
+                            reasonCode: { type: string }
+                            reason: { type: string }
+                            itemCount: { type: integer, minimum: 0 }
+                            items:
+                              type: array
+                              maxItems: 20
+                              items: { $ref: '#/components/schemas/PolicyResultItem' }
+                  - type: object
+                    required: [policyId, error]
+                    properties:
+                      policyId: { type: string }
+                      policyVersion: { type: integer, minimum: 1 }
+                      error: { $ref: '#/components/schemas/ServiceProblem' }
+            findings:
+              type: object
+              required: [new, changed, withdrawn]
+              properties:
+                new: { $ref: '#/components/schemas/FindingChanges' }
+                changed: { $ref: '#/components/schemas/FindingChanges' }
+                withdrawn: { $ref: '#/components/schemas/FindingChanges' }
+            summary:
+              type: array
+              items: { type: string }
+    FindingChanges:
+      type: object
+      required: [count, items]
+      properties:
+        count: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FindingChange' }
+    FindingChange:
+      description: >-
+        A finding by its subject, an edge or an agreement, and its code. A changed finding gives its previous reason
+        and agreement. A withdrawn edge finding says whether its edge is still in the report.
+      type: object
+      required: [code, reason]
+      properties:
+        edge:
+          type: object
+          required: [providerId, consumerId, dataset]
+          properties:
+            providerId: { type: string }
+            consumerId: { type: string }
+            dataset: { $ref: '#/components/schemas/Dataset' }
+        agreement:
+          type: object
+          required: [agreementId, revisionId]
+          properties:
+            agreementId: { type: string }
+            revisionId: { type: string }
+        code: { $ref: '#/components/schemas/FindingCode' }
+        reason: { type: string }
+        reasonCode: { type: string }
+        findingId: { type: string, format: uuid }
+        edgeInReport: { type: boolean }
+        previous:
+          type: object
+          properties:
+            reason: { type: string }
+            reasonCode: { type: string }
+            agreement:
+              type: object
+              required: [agreementId, revisionId]
+              properties:
+                agreementId: { type: string }
+                revisionId: { type: string }

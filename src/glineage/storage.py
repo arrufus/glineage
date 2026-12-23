@@ -366,6 +366,22 @@ class Store:
                 raise ServiceError(404, "scope_not_found", "The monitoring scope is not registered")
             if Instant.parse(data["effectiveTo"]) <= Instant.parse(registered[0][1]["effectiveFrom"]):
                 raise ServiceError(422, "invalid_scope_end", "The scope end must follow its start", path="/data/effectiveTo")
+        elif kind == "register_policy":
+            # Policy rules read reports, whose modules import this one.
+            from .policies import check_registration
+
+            resource_id, revision_id = data["policyId"], str(data["policyVersion"])
+            if (repeated := check_registration(cursor, data)) is not None:
+                # A version keeps its first document. The same document under a new command ID is a retry.
+                return 200, receipt_body(repeated)
+        elif kind in ("register_schedule", "close_schedule"):
+            from .schedules import check_registration as check_schedule
+
+            resource_id = data["scheduleId"]
+            revision_id = str(data["revision"]) if kind == "register_schedule" else None
+            repeated, data = check_schedule(cursor, kind, data, received_at)
+            if repeated is not None:
+                return 200, receipt_body(repeated)
         elif kind == classification.SET_SCALE:
             resource_id = None
         elif kind == classification.SET_DATASET:

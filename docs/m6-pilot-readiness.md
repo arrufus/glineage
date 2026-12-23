@@ -546,6 +546,7 @@ If it keeps waiting for more than a minute, press Ctrl-C and read the service's 
 | `GLINEAGE_DB_POOL_SIZE` | No | `20` | At least the agreed writers plus report readers. Each worker has its own pool of this size. The minimum is 2. |
 | `WEB_CONCURRENCY` | No | `4` | The number of Uvicorn worker processes. The default is 1. With one, the pilot workload misses its ingest budget, as [part 2](#part-2--rehearse-the-pilot-workload) records. The service can open up to `WEB_CONCURRENCY` times `GLINEAGE_DB_POOL_SIZE` connections, 80 for the pilot. |
 | `GLINEAGE_HEARTBEAT_SECONDS`, `GLINEAGE_CADENCE_TOLERANCE`, `GLINEAGE_VOLUME_TOLERANCE`, `GLINEAGE_LOW_COVERAGE_THRESHOLD` | No | Leave unset | Defaults are 86400, 0.2, 0 and 0.8. |
+| `GLINEAGE_WEBHOOKS_FILE` | No | Leave unset, unless a schedule notifies a target | A JSON file of webhook targets, mounted read-only as the auth file is. Each target has a name, an HTTPS URL and the path of a file holding its secret. A bad file stops startup. Without it, schedules still run, and their deliveries fail as unconfigured. See the [M15 guide](m15-policy-checks.md#webhooks). |
 
 Never set `GLINEAGE_ENABLE_DEV_TOKENS`. It only matters for development auth files, and the pilot uses issuer tokens.
 

@@ -36,6 +36,8 @@ Registry writes use a versioned JSON file with `version`, `commandId`, `kind` an
 | `register_contract` | `providerId`, contract type, ID, version, `mediaType`, `document` and an optional `digest`. See the [M7 plan](m7-contract-registry-plan.md#how-registration-works). | `contract:write` and the authorized provider party |
 | `set_classification_scale` | `labels`, lowest first, and `reason`. See the [M9 plan](m9-classification-adoption-plan.md#the-classification-list). | `classification:write` |
 | `set_dataset_classification` | `namespace`, `name`, `classification` and `reason`. A null `classification` clears the override. | `classification:write` |
+| `register_policy` | `policyId`, `policyVersion`, `title`, `unknown` and `rules`, and optional `description` and `environments`. Each version must be newer than the last. See the [M15 plan](m15-policy-checks-plan.md#policies). | `policy:write` |
+| `register_schedule`, `close_schedule` | A schedule's `scheduleId`, `revision`, `environment`, `startsAt` and `intervalSeconds`, and optional `lookbackSeconds`, `settleSeconds`, `policies` and `notify`. A closure's `scheduleId`, and optional `effectiveAt` and `reason`. `effectiveAt` defaults to receipt time. See the [M15 plan](m15-policy-checks-plan.md#schedules). | `report:issue` |
 
 The [M2 guide](m2-agreements-reports.md) documents the implemented CLI commands. The server checks party and endpoint authority. Producer and monitor credentials carry only their scoped write grants. Graph queries, normalized evidence and issued reports require an explicit reader grant. Operators inspect raw diagnostics. Explicit issuance can be granted to authorized stewards and returns the report ID and checkpoint. The reader grant controls access to report contents.
 

@@ -37,6 +37,7 @@ from .models import (
     REGISTRY_MODELS, RegistryCommand, ReportRequest, ServiceError,
 )
 from .operations import ready, status
+from .policies import POLICY_MODELS, PolicyCheckRequest, list_policies, report_policies, run_check as check_policy
 from .projection import Projector, ProjectorHealth, rebuild_projection, verify_projection_settings
 from .query import (
     ProjectionPending, graph_page, list_agreements, list_contracts, list_reports, read_agreement, read_classification,
@@ -47,13 +48,16 @@ from .exports import FORMATS, export_consumers, export_transfers
 from .impact import MAX_ATTRIBUTES, read_impact
 from .registers import read_consumers, read_transfers
 from .report_history import finding_history, issue_report, read_report
+from .schedules import SCHEDULE_MODELS, Runner, Scheduler, list_runs, list_schedules, newest_report
+from .webhooks import Notifier, Sender, list_deliveries, load_targets, queue as webhook_queue
 from .storage import Store, utc_now
 
 
 _DEFAULT_MAX_BYTES = 2 * 1024 * 1024
 # A check's body holds up to 50 commands. Each, as it would be sent, keeps the event limit.
 _CHECK_BODY_FACTOR = 8
-_WRITE_PERMISSIONS = ("registry:write", "agreement:write", "contract:write", "classification:write")
+_WRITE_PERMISSIONS = ("registry:write", "agreement:write", "contract:write", "classification:write", "policy:write",
+                      "report:issue")
 _DEFAULT_POOL_SIZE = 10
 _INGEST_MESSAGES = {
     "malformed_event": "Malformed OpenLineage run event",
@@ -121,6 +125,11 @@ def _command_permission(kind):
         return "contract:write"
     if kind in CLASSIFICATION_MODELS:
         return "classification:write"
+    if kind in POLICY_MODELS:
+        return "policy:write"
+    if kind in SCHEDULE_MODELS:
+        # Each run issues a report on the schedule's behalf.
+        return "report:issue"
     return "registry:write"
 
 
@@ -174,6 +183,8 @@ def create_app(
     low_coverage_threshold=0.8,
     clock=utc_now,
     run_projector=True,
+    run_scheduler=None,
+    webhooks=None,
     pool_size=_DEFAULT_POOL_SIZE,
     contract_adapters=DEFAULT_ADAPTERS,
     interface_root=None,
@@ -189,12 +200,15 @@ def create_app(
                   low_coverage_threshold=low_coverage_threshold)
 
     projector_health = ProjectorHealth(enabled=run_projector)
+    # Workers that project also run schedules and send their webhooks, unless told otherwise.
+    run_scheduler = run_projector if run_scheduler is None else run_scheduler
+    targets = webhooks or {}
 
     @asynccontextmanager
     async def lifespan(_app):
         await run_in_threadpool(migrate, dsn)
         await run_in_threadpool(store.open_pool, pool_size)
-        projector = None
+        projector = scheduler = notifier = None
         try:
             await run_in_threadpool(verify_projection_settings, store)
             # Projection runs beside the API. Startup never waits for a rebuild or fails on one batch;
@@ -202,8 +216,17 @@ def create_app(
             projector = Projector(store, projector_health) if run_projector else None
             if projector:
                 projector.start()
+            if run_scheduler:
+                scheduler = Scheduler(Runner(store, environment_default, queue=webhook_queue(targets, store.clock)))
+                notifier = Notifier(Sender(store, targets))
+                scheduler.start()
+                notifier.start()
             yield
         finally:
+            if notifier:
+                await run_in_threadpool(notifier.close)
+            if scheduler:
+                await run_in_threadpool(scheduler.close)
             if projector:
                 await run_in_threadpool(projector.close)
             await run_in_threadpool(store.close_pool)
@@ -321,7 +344,8 @@ def create_app(
         if _command_permission(command.kind) not in actor.permissions:
             raise ServiceError(403, "forbidden", "The principal lacks the required command permission")
         model = (AGREEMENT_MODELS.get(command.kind) or REGISTRY_MODELS.get(command.kind) or CONTRACT_MODELS.get(command.kind)
-                 or CLASSIFICATION_MODELS.get(command.kind) or IMPORT_MODELS.get(command.kind))
+                 or CLASSIFICATION_MODELS.get(command.kind) or IMPORT_MODELS.get(command.kind)
+                 or POLICY_MODELS.get(command.kind) or SCHEDULE_MODELS.get(command.kind))
         if model is None:
             raise ServiceError(422, "unsupported_command", "Registry command is unavailable in this milestone", path="/kind")
         try:
@@ -712,6 +736,53 @@ def create_app(
         actor_for(request, "graph:read")
         return read_report(store, report_id, finding)
 
+    @app.get("/api/v1/policies")
+    def policies(request: Request, policy_id: Annotated[Identifier | None, Query(alias="policyId")] = None,
+                 version: Annotated[int | None, Query(alias="policyVersion", ge=1, le=2**31 - 1)] = None,
+                 environment: _ENVIRONMENT = None):
+        actor_for(request, "graph:read")
+        if version is not None and policy_id is None:
+            raise ServiceError(422, "invalid_request", "A policy version needs a policy ID", path="/policyVersion")
+        return list_policies(store, policy_id, version, environment)
+
+    @app.post("/api/v1/policy-checks")
+    async def policy_check(request: Request):
+        """Check a policy against a report. A failing policy is a result, not an error, and nothing is recorded."""
+        actor_for(request, "graph:read")
+        try:
+            body = PolicyCheckRequest.model_validate(_json(await _body(request, max_event_bytes)))
+        except ValidationError as error:
+            raise _validation_error(error) from error
+        return await run_in_threadpool(check_policy, store, body, environment_default, newest_report)
+
+    @app.get("/api/v1/reports/{report_id}/policies")
+    def policies_of_report(request: Request, report_id: UUID):
+        """A scheduled report's stored policy results, or for any other report the applicable policies' results now."""
+        actor_for(request, "graph:read")
+        return report_policies(store, str(report_id))
+
+    @app.get("/api/v1/operator/deliveries")
+    def deliveries(request: Request, status: Literal["pending", "delivered", "failed", "gone"] | None = None,
+                   schedule_id: Annotated[Identifier | None, Query(alias="scheduleId")] = None, cursor: _CURSOR = None):
+        actor_for(request, "operator:read")
+        return list_deliveries(store, status, schedule_id, cursor)
+
+    @app.get("/api/v1/schedules")
+    def schedules(request: Request):
+        actor_for(request, "graph:read")
+        return list_schedules(store)
+
+    @app.get("/api/v1/schedules/{schedule_id}/runs")
+    def schedule_runs(request: Request, schedule_id: Identifier, cursor: _TIME = None):
+        actor_for(request, "graph:read")
+        before = None
+        if cursor is not None:
+            try:
+                before = datetime.fromisoformat(Instant.parse(cursor).isoformat())
+            except (ValueError, OverflowError):
+                raise ServiceError(422, "invalid_cursor", "The cursor is not a run time", path="/cursor") from None
+        return list_runs(store, schedule_id, before)
+
     @app.get("/api/v1/findings/{finding_id}")
     def finding(request: Request, finding_id: UUID):
         actor_for(request, "graph:read")
@@ -771,6 +842,12 @@ def from_env() -> FastAPI:
             "a comma-separated list of contract types, each named once, from " + ", ".join(sorted(KNOWN_ADAPTERS)),
         ),
     }
+    webhooks_file = os.environ.get("GLINEAGE_WEBHOOKS_FILE")
+    if webhooks_file:
+        try:
+            settings["webhooks"] = load_targets(webhooks_file)
+        except ValueError as error:
+            raise ConfigurationError(f"GLINEAGE_WEBHOOKS_FILE: {error}") from None
     try:
         environment = TypeAdapter(Identifier).validate_python(os.environ.get("GLINEAGE_DEFAULT_ENVIRONMENT", "production"))
     except ValidationError:

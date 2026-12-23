@@ -1,0 +1,33 @@
+# Checks this repository's GLineage policies against a schedule's newest report, and fails when one fails.
+#
+# To use it, add this job to .gitlab-ci.yml and keep the policies in policies/. Then set these CI/CD variables:
+#   - GLINEAGE_URL: the service's address
+#   - GLINEAGE_TOKEN, masked: a token whose principal has graph:read
+#   - GLINEAGE_SCHEDULE: the schedule whose newest report the policies are checked against
+#
+# Each policy is checked as the file holds it, so a merge request's change to a policy is checked before it's
+# registered. GitLab reads the JUnit files, and shows a failed rule on the merge request and in the pipeline's Tests
+# tab. The results are kept, also when a check fails. A failed check and an error both fail the job. An error, such
+# as a service that can't be reached, writes no result files.
+glineage-policies:
+  image: python:3.12-slim
+  script:
+    # glineage policy came after 0.2.1.
+    - pip install "glineage>0.2.1"
+    - glineage policy validate policies/*.json
+    - |
+      mkdir -p policy-results
+      status=0
+      for file in policies/*.json; do
+        name=$(basename "$file" .json)
+        glineage policy check --file "$file" --schedule "$GLINEAGE_SCHEDULE" \
+          --json-output "policy-results/$name.json" --junit "policy-results/$name.xml" \
+          --summary policy-results/summary.md || status=1
+      done
+      exit "$status"
+  artifacts:
+    when: always
+    paths:
+      - policy-results/
+    reports:
+      junit: policy-results/*.xml

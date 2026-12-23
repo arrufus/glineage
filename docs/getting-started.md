@@ -468,6 +468,8 @@ The stewards can make the next two steps' changes in the browser instead. Sign i
 
 **Datasets** answers who reads a table, and on what terms. Open it for the namespace `postgresql://crm-db:5432` and the name `crm.public.customers`. Its page lists each reader with its agreement, movement and the attributes it reads, and **Check a change** says who a change to the table's attributes would affect. `glineage_as reader consumers --namespace postgresql://crm-db:5432 --name crm.public.customers` prints the same register. The [M14 guide](m14-registers-impact.md) describes the registers, impact analysis and the transfer register.
 
+A policy turns a rule, such as "personal data leaves only under an active agreement", into a check that CI or a schedule can run. Each report's page shows the policies that apply to it, under **Policies**. The [M15 guide](m15-policy-checks.md) describes policies, schedules and the webhooks they send.
+
 ### 12 · Propose agreements from the evidence
 
 An agreement names the provider, the consumer, the datasets it covers (its *selectors*), a purpose, and the date it's valid from. GLineage drafts one for each undeclared flow in a report, from the runs the report cites. The billing steward reads the drafts:
@@ -628,6 +630,7 @@ These guides are in the `docs` folder of the repository:
 | Everything the browser interface shows | `docs/m10-browser-interface.md` |
 | Proposing, activating and registering in the browser | `docs/m13-stewardship.md` |
 | Who reads a dataset, the impact of a change, and what crosses the boundary | `docs/m14-registers-impact.md` |
+| Policies checked in CI and on a schedule, and the webhooks schedules send | `docs/m15-policy-checks.md` |
 | A guided demonstration for an audience | `docs/stakeholder-demo.md` |
 | What's in this release, and its known limits | `docs/release-0.2.1.md` |
 | The full design and rules | `GLineage Product Specification.md` |

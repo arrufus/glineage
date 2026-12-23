@@ -45,8 +45,9 @@ export function useApi<T>(path: string | null, init?: RequestInit) {
   return state;
 }
 
-type Page<T> = { checkpoint: number; items: T[]; cursor?: string };
-type Paged = { checkpoint: number; cursor?: string };
+// A page read at a checkpoint names it. Schedule runs and deliveries are service records, read at none.
+type Page<T> = { checkpoint?: number; items: T[]; cursor?: string };
+type Paged = { checkpoint?: number; cursor?: string };
 
 /** Read a paged list. Later pages load when asked, each continuing after the last item shown. A document that lists
  * its items under another name, as impact lists consumers, says how to pick them. */

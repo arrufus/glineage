@@ -1,0 +1,742 @@
+{
+  "version": 1,
+  "id": "policy-checks",
+  "schemaVersions": {
+    "openLineage": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
+    "glineageFacets": "https://arrufus.github.io/glineage/spec/facets/0-2-0/GLineageFacets.json"
+  },
+  "settings": {
+    "ruleVersion": "phase2-draft-2",
+    "defaultEnvironment": "production",
+    "heartbeatSeconds": 86400,
+    "defaultLookbackSeconds": 604800,
+    "cadenceTolerance": 0.2,
+    "lowCoverageThreshold": 0.8
+  },
+  "steps": [
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-1",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "store://crm",
+          "endpointType": "data_store",
+          "environment": "production",
+          "partyId": "crm-team"
+        }
+      },
+      "expect": {
+        "checkpoint": 1,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-2",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "boundary://acme-sftp",
+          "endpointType": "boundary",
+          "environment": "production",
+          "partyId": "platform-team",
+          "direction": "outbound",
+          "counterparty": {
+            "name": "Acme Bank",
+            "type": "bank"
+          }
+        }
+      },
+      "expect": {
+        "checkpoint": 2,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-3",
+        "kind": "register_endpoint",
+        "data": {
+          "endpointId": "boundary://partner-api",
+          "endpointType": "boundary",
+          "environment": "production",
+          "partyId": "platform-team",
+          "direction": "outbound",
+          "counterparty": {
+            "name": "Partner Co",
+            "type": "processor"
+          }
+        }
+      },
+      "expect": {
+        "checkpoint": 3,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-4",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "dataset",
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.*",
+          "endpointId": "store://crm"
+        }
+      },
+      "expect": {
+        "checkpoint": 4,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-5",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "transfer-airflow",
+          "name": "export.acme",
+          "endpointId": "boundary://acme-sftp"
+        }
+      },
+      "expect": {
+        "checkpoint": 5,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-6",
+        "kind": "register_mapping",
+        "data": {
+          "entityKind": "job",
+          "namespace": "transfer-airflow",
+          "name": "export.partner",
+          "endpointId": "boundary://partner-api"
+        }
+      },
+      "expect": {
+        "checkpoint": 6,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-7",
+        "kind": "register_source",
+        "data": {
+          "sourceId": "airflow-fixture",
+          "environment": "production",
+          "jobScopes": [
+            {
+              "namespace": "transfer-airflow",
+              "name": "*"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "checkpoint": 7,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-8",
+        "kind": "register_source",
+        "data": {
+          "sourceId": "crm-monitor",
+          "environment": "production",
+          "jobScopes": []
+        }
+      },
+      "expect": {
+        "checkpoint": 8,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:00:00Z",
+      "actor": "operator",
+      "payload": {
+        "version": 1,
+        "commandId": "command-9",
+        "kind": "register_scope",
+        "data": {
+          "scopeId": "crm-acme-customer",
+          "sourceId": "crm-monitor",
+          "endpointId": "store://crm",
+          "direction": "outbound",
+          "dataset": {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer"
+          },
+          "counterpartyEndpointIds": [
+            "boundary://acme-sftp"
+          ],
+          "effectiveFrom": "2026-11-23T10:00:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 9,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:05:00Z",
+      "actor": "classifier",
+      "payload": {
+        "version": 1,
+        "commandId": "command-10",
+        "kind": "set_classification_scale",
+        "data": {
+          "labels": [
+            "public",
+            "internal",
+            "personal",
+            "special category"
+          ],
+          "reason": "Governance policy GP-7"
+        }
+      },
+      "expect": {
+        "checkpoint": 10,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:05:00Z",
+      "actor": "classifier",
+      "payload": {
+        "version": 1,
+        "commandId": "command-11",
+        "kind": "set_dataset_classification",
+        "data": {
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.customer",
+          "classification": "personal",
+          "reason": "Holds customers' personal data"
+        }
+      },
+      "expect": {
+        "checkpoint": 11,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:05:00Z",
+      "actor": "classifier",
+      "payload": {
+        "version": 1,
+        "commandId": "command-12",
+        "kind": "set_dataset_classification",
+        "data": {
+          "namespace": "postgres://crm-db:5432",
+          "name": "crm.public.orders",
+          "classification": "personal",
+          "reason": "Holds customers' personal data"
+        }
+      },
+      "expect": {
+        "checkpoint": 12,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:10:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "command-13",
+        "kind": "propose_agreement",
+        "data": {
+          "agreementId": "crm-acme",
+          "revisionId": "v1",
+          "providerId": "store://crm",
+          "consumerId": "boundary://acme-sftp",
+          "purpose": "Statement delivery",
+          "selectors": [
+            {
+              "namespace": "postgres://crm-db:5432",
+              "name": "crm.public.customer"
+            }
+          ],
+          "validFrom": "2026-11-23T09:10:00Z",
+          "cadenceSeconds": 3600,
+          "cadenceTolerance": 0
+        }
+      },
+      "expect": {
+        "checkpoint": 13,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T09:10:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "command-14",
+        "kind": "activate_agreement",
+        "data": {
+          "agreementId": "crm-acme",
+          "revisionId": "v1",
+          "effectiveAt": "2026-11-23T09:10:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 14,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T10:10:30Z",
+      "actor": "producer",
+      "payload": {
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T10:10:00Z",
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "01934f6a-0000-7000-8000-000000000001"
+        },
+        "job": {
+          "namespace": "transfer-airflow",
+          "name": "export.acme"
+        },
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 15,
+        "status": 201
+      }
+    },
+    {
+      "op": "coverage",
+      "at": "2026-11-23T11:01:00Z",
+      "actor": "monitor",
+      "payload": {
+        "commandId": "coverage-1",
+        "kind": "checkpoint",
+        "scopeId": "crm-acme-customer",
+        "interval": {
+          "start": "2026-11-23T10:00:00Z",
+          "end": "2026-11-23T11:00:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 16,
+        "status": 201
+      }
+    },
+    {
+      "op": "issue",
+      "at": "2026-11-23T11:05:00Z",
+      "actor": "issuer",
+      "payload": {
+        "reportEnd": "2026-11-23T11:00:00Z",
+        "environment": "production",
+        "lookbackSeconds": 3600,
+        "minCheckpoint": 16
+      },
+      "expect": {
+        "checkpoint": 16,
+        "status": 201,
+        "report": {
+          "T": "2026-11-23T11:00:00Z",
+          "K": 16,
+          "observationCount": 1,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "boundary://acme-sftp",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "governed_flow"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 3,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 2
+            },
+            "edges": {
+              "total": 1,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:10:30Z",
+      "actor": "producer",
+      "payload": {
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T11:10:00Z",
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "01934f6a-0000-7000-8000-000000000002"
+        },
+        "job": {
+          "namespace": "transfer-airflow",
+          "name": "export.acme"
+        },
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 17,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T11:20:30Z",
+      "actor": "producer",
+      "payload": {
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T11:20:00Z",
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "01934f6a-0000-7000-8000-000000000003"
+        },
+        "job": {
+          "namespace": "transfer-airflow",
+          "name": "export.partner"
+        },
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 18,
+        "status": 201
+      }
+    },
+    {
+      "op": "coverage",
+      "at": "2026-11-23T12:01:00Z",
+      "actor": "monitor",
+      "payload": {
+        "commandId": "coverage-2",
+        "kind": "checkpoint",
+        "scopeId": "crm-acme-customer",
+        "interval": {
+          "start": "2026-11-23T11:00:00Z",
+          "end": "2026-11-23T12:00:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 19,
+        "status": 201
+      }
+    },
+    {
+      "op": "issue",
+      "at": "2026-11-23T12:05:00Z",
+      "actor": "issuer",
+      "payload": {
+        "reportEnd": "2026-11-23T12:00:00Z",
+        "environment": "production",
+        "lookbackSeconds": 3600,
+        "minCheckpoint": 19
+      },
+      "expect": {
+        "checkpoint": 19,
+        "status": 201,
+        "report": {
+          "T": "2026-11-23T12:00:00Z",
+          "K": 19,
+          "observationCount": 2,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "boundary://acme-sftp",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "governed_flow"
+            },
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "boundary://partner-api",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "undeclared_flow"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 3,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 2
+            },
+            "edges": {
+              "total": 2,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T12:06:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "command-22",
+        "kind": "propose_agreement",
+        "data": {
+          "agreementId": "crm-acme-orders",
+          "revisionId": "v1",
+          "providerId": "store://crm",
+          "consumerId": "boundary://acme-sftp",
+          "purpose": "Order statements",
+          "selectors": [
+            {
+              "namespace": "postgres://crm-db:5432",
+              "name": "crm.public.orders"
+            }
+          ],
+          "validFrom": "2026-11-23T12:06:00Z",
+          "cadenceSeconds": 3600,
+          "cadenceTolerance": 0
+        }
+      },
+      "expect": {
+        "checkpoint": 20,
+        "status": 201
+      }
+    },
+    {
+      "op": "registry",
+      "at": "2026-11-23T12:06:00Z",
+      "actor": "provider",
+      "payload": {
+        "version": 1,
+        "commandId": "command-23",
+        "kind": "activate_agreement",
+        "data": {
+          "agreementId": "crm-acme-orders",
+          "revisionId": "v1",
+          "effectiveAt": "2026-11-23T12:06:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 21,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T12:10:30Z",
+      "actor": "producer",
+      "payload": {
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T12:10:00Z",
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "01934f6a-0000-7000-8000-000000000004"
+        },
+        "job": {
+          "namespace": "transfer-airflow",
+          "name": "export.acme"
+        },
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.customer"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 22,
+        "status": 201
+      }
+    },
+    {
+      "op": "ingest",
+      "at": "2026-11-23T12:15:30Z",
+      "actor": "producer",
+      "payload": {
+        "eventType": "COMPLETE",
+        "eventTime": "2026-11-23T12:15:00Z",
+        "producer": "https://github.com/arrufus/glineage/conformance",
+        "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+        "run": {
+          "runId": "01934f6a-0000-7000-8000-000000000005"
+        },
+        "job": {
+          "namespace": "transfer-airflow",
+          "name": "export.acme"
+        },
+        "inputs": [
+          {
+            "namespace": "postgres://crm-db:5432",
+            "name": "crm.public.orders"
+          }
+        ],
+        "outputs": []
+      },
+      "expect": {
+        "checkpoint": 23,
+        "status": 201
+      }
+    },
+    {
+      "op": "coverage",
+      "at": "2026-11-23T13:01:00Z",
+      "actor": "monitor",
+      "payload": {
+        "commandId": "coverage-3",
+        "kind": "checkpoint",
+        "scopeId": "crm-acme-customer",
+        "interval": {
+          "start": "2026-11-23T12:00:00Z",
+          "end": "2026-11-23T13:00:00Z"
+        }
+      },
+      "expect": {
+        "checkpoint": 24,
+        "status": 201
+      }
+    },
+    {
+      "op": "issue",
+      "at": "2026-11-23T13:05:00Z",
+      "actor": "issuer",
+      "payload": {
+        "reportEnd": "2026-11-23T13:00:00Z",
+        "environment": "production",
+        "lookbackSeconds": 3600,
+        "minCheckpoint": 24
+      },
+      "expect": {
+        "checkpoint": 24,
+        "status": 201,
+        "report": {
+          "T": "2026-11-23T13:00:00Z",
+          "K": 24,
+          "observationCount": 2,
+          "rows": [
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "boundary://acme-sftp",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.customer"
+                }
+              },
+              "primary": "governed_flow"
+            },
+            {
+              "edge": {
+                "providerId": "store://crm",
+                "consumerId": "boundary://acme-sftp",
+                "dataset": {
+                  "namespace": "postgres://crm-db:5432",
+                  "name": "crm.public.orders"
+                }
+              },
+              "primary": "governed_flow"
+            }
+          ],
+          "coverage": {
+            "endpoints": {
+              "total": 3,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 2
+            },
+            "edges": {
+              "total": 2,
+              "instrumented": 1,
+              "silent": 0,
+              "unobserved": 1
+            }
+          }
+        }
+      }
+    }
+  ]
+}

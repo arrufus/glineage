@@ -4,6 +4,7 @@ import { Failure, Field, Loading, Receipt, ShowMore, useApi, usePages, words } f
 import { Link, query, useGrant, useNavigate, withQuery } from "../routing";
 import { type Sent, SentPanel, sentCheckpoint } from "../writes";
 import { DatasetLink, EndpointLink } from "./registers";
+import { Deliveries, Schedules } from "./policies";
 import { DraftChanges, ProposeRevision, RevisionActions } from "./stewardship";
 
 type AgreementItem = { agreementId: string; providerId: string; consumerId: string; status: string; revisions: number;
@@ -106,6 +107,8 @@ export function AgreementHistory({ agreementId }: { agreementId: string }) {
 
 export function Operations() {
   const { data: status, error } = useApi<Schemas["OperatorStatus"]>("/api/v1/operator/status");
+  // Schedules are read under graph:read, as reports are, and deliveries under operator:read.
+  const reads = useGrant("graph:read");
   if (error) return <Failure message={error} />;
   if (!status) return <Loading what="the service's status" />;
   const projector = status.projector;
@@ -146,6 +149,13 @@ export function Operations() {
           </tbody>
         </table>
       ) : <p>No monitoring scope is registered.</p>}
+      {reads ? <Schedules /> : (
+        <section aria-labelledby="schedules-heading">
+          <h2 id="schedules-heading">Schedules</h2>
+          <p>Schedules are read under graph:read, which your grants don't include.</p>
+        </section>
+      )}
+      <Deliveries />
     </>
   );
 }
