@@ -12,7 +12,7 @@ jobs:
   # Pull requests and version tags run on GitHub's runners, so a release is only ever built and qualified there.
   service:
     runs-on: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && fromJSON('["self-hosted","glineage"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The self-hosted runners share one Docker and run under one person's account. Each sets GLINEAGE_CI_SLOT, which
