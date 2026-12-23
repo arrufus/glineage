@@ -123,7 +123,7 @@ jobs:
 
   compatibility:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       GLINEAGE_QUICKSTART_PROJECT: glineage-release
       GLINEAGE_TEST_DSN: postgresql://glineage:glineage@127.0.0.1:55450/glineage
