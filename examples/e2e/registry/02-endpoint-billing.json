@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-endpoint-billing",
+  "kind": "register_endpoint",
+  "data": {
+    "endpointId": "app://billing",
+    "endpointType": "application",
+    "environment": "production",
+    "partyId": "billing-team"
+  }
+}

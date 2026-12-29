@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "commandId": "e2e-schedule-every-5-minutes-1",
+  "kind": "register_schedule",
+  "data": {
+    "scheduleId": "every-5-minutes",
+    "revision": 1,
+    "environment": "production",
+    "lookbackSeconds": 604800,
+    "startsAt": "2026-01-01T00:00:00Z",
+    "intervalSeconds": 300,
+    "settleSeconds": 60,
+    "policies": [
+      "personal-data-outbound"
+    ]
+  }
+}

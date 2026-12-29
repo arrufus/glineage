@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-classify-vendor-export",
+  "kind": "set_dataset_classification",
+  "data": {
+    "namespace": "sftp://files.insight-vendor.example:22",
+    "name": "exports/customers.csv",
+    "classification": "personal",
+    "reason": "The export holds customers' email addresses"
+  }
+}

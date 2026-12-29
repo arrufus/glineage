@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "commandId": "e2e-source-warehouse-harvest",
+  "kind": "register_source",
+  "data": {
+    "sourceId": "warehouse-harvest",
+    "environment": "production",
+    "jobScopes": [
+      {
+        "namespace": "harvest://crm-db",
+        "name": "*"
+      }
+    ],
+    "inputSchemaShowsColumnsRead": true
+  }
+}

@@ -1,0 +1,28 @@
+# Version 2.0.0 of the walkthrough's customer contract. It drops email and retypes segment as a number.
+apiVersion: v3.2.0
+kind: DataContract
+id: crm-customers
+version: 2.0.0
+status: active
+name: CRM customers
+servers:
+  - server: crm
+    type: postgres
+    host: crm-db
+    port: 5432
+    database: crm
+    schema: public
+schema:
+  - name: customers
+    physicalName: customers
+    physicalType: table
+    description: One row for each customer.
+    properties:
+      - name: id
+        physicalName: id
+        physicalType: bigint
+        classification: internal
+      - name: segment
+        physicalName: segment
+        physicalType: integer
+        classification: internal

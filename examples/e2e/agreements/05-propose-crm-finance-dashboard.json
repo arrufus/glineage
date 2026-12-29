@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "commandId": "e2e-propose-crm-finance-dashboard-v1",
+  "kind": "propose_agreement",
+  "data": {
+    "agreementId": "crm-finance-dashboard",
+    "revisionId": "v1",
+    "providerId": "store://crm-warehouse",
+    "consumerId": "app://finance-dashboard",
+    "purpose": "Finance reporting",
+    "selectors": [
+      {
+        "namespace": "postgresql://crm-db:5432",
+        "name": "crm.public.customers"
+      }
+    ],
+    "validFrom": "2026-01-01T00:00:00Z",
+    "permittedAttributes": [
+      "id",
+      "segment"
+    ],
+    "contractRefs": [
+      {
+        "type": "ODCS",
+        "id": "crm-customers",
+        "version": "1.0.0",
+        "datasets": [
+          {
+            "contractDataset": "customers",
+            "namespace": "postgresql://crm-db:5432",
+            "name": "crm.public.customers"
+          }
+        ]
+      }
+    ]
+  }
+}

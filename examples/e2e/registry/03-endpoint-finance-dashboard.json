@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-endpoint-finance-dashboard",
+  "kind": "register_endpoint",
+  "data": {
+    "endpointId": "app://finance-dashboard",
+    "endpointType": "application",
+    "environment": "production",
+    "partyId": "finance-team"
+  }
+}

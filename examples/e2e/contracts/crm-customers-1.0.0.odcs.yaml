@@ -1,0 +1,34 @@
+# A fictional contract for the end-to-end walkthrough: the CRM warehouse's customer table.
+# The agreements map its dataset to the name Airflow reports, because the contract's postgres server derives
+# postgres:// where Airflow writes postgresql://.
+apiVersion: v3.2.0
+kind: DataContract
+id: crm-customers
+version: 1.0.0
+status: active
+name: CRM customers
+servers:
+  - server: crm
+    type: postgres
+    host: crm-db
+    port: 5432
+    database: crm
+    schema: public
+schema:
+  - name: customers
+    physicalName: customers
+    physicalType: table
+    description: One row for each customer.
+    properties:
+      - name: id
+        physicalName: id
+        physicalType: bigint
+        classification: internal
+      - name: segment
+        physicalName: segment
+        physicalType: varchar
+        classification: internal
+      - name: email
+        physicalName: email
+        physicalType: varchar
+        classification: personal

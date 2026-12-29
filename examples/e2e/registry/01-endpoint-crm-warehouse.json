@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-endpoint-crm-warehouse",
+  "kind": "register_endpoint",
+  "data": {
+    "endpointId": "store://crm-warehouse",
+    "endpointType": "data_store",
+    "environment": "production",
+    "partyId": "crm-team"
+  }
+}

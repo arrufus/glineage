@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-map-vendor-files",
+  "kind": "register_mapping",
+  "data": {
+    "entityKind": "dataset",
+    "namespace": "sftp://files.insight-vendor.example:22",
+    "name": "*",
+    "endpointId": "boundary://insight-vendor"
+  }
+}

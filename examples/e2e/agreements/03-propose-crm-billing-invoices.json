@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "commandId": "e2e-propose-crm-billing-invoices-v1",
+  "kind": "propose_agreement",
+  "data": {
+    "agreementId": "crm-billing-invoices",
+    "revisionId": "v1",
+    "providerId": "store://crm-warehouse",
+    "consumerId": "app://billing",
+    "purpose": "Invoice reconciliation",
+    "selectors": [
+      {
+        "namespace": "postgresql://crm-db:5432",
+        "name": "crm.public.invoices"
+      }
+    ],
+    "validFrom": "2026-01-01T00:00:00Z"
+  }
+}

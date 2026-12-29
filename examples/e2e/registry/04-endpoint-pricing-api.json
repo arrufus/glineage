@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-endpoint-pricing-api",
+  "kind": "register_endpoint",
+  "data": {
+    "endpointId": "app://pricing-api",
+    "endpointType": "application",
+    "environment": "production",
+    "partyId": "pricing-team"
+  }
+}

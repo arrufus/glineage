@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "commandId": "e2e-scope-dashboard-reads",
+  "kind": "register_scope",
+  "data": {
+    "scopeId": "dashboard-reads",
+    "sourceId": "warehouse-harvest",
+    "endpointId": "store://crm-warehouse",
+    "direction": "outbound",
+    "dataset": {
+      "namespace": "postgresql://crm-db:5432",
+      "name": "crm.public.customers"
+    },
+    "counterpartyEndpointIds": [
+      "app://finance-dashboard"
+    ],
+    "effectiveFrom": "2026-01-01T00:00:00Z",
+    "heartbeatSeconds": 18000,
+    "coverageLevel": "harvested"
+  }
+}

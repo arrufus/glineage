@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "commandId": "e2e-source-billing-airflow",
+  "kind": "register_source",
+  "data": {
+    "sourceId": "billing-airflow",
+    "environment": "production",
+    "jobScopes": [
+      {
+        "namespace": "billing-airflow",
+        "name": "*"
+      }
+    ],
+    "inputSchemaShowsColumnsRead": true
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-map-billing-jobs",
+  "kind": "register_mapping",
+  "data": {
+    "entityKind": "job",
+    "namespace": "billing-airflow",
+    "name": "*",
+    "endpointId": "app://billing"
+  }
+}

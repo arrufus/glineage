@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "commandId": "e2e-endpoint-insight-vendor",
+  "kind": "register_endpoint",
+  "data": {
+    "endpointId": "boundary://insight-vendor",
+    "endpointType": "boundary",
+    "environment": "production",
+    "partyId": "billing-team",
+    "direction": "outbound",
+    "counterparty": {
+      "name": "Insight Analytics",
+      "type": "vendor"
+    }
+  }
+}

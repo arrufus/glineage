@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-crm-customers-2.0.0",
+  "kind": "register_contract",
+  "data": {
+    "providerId": "store://crm-warehouse",
+    "type": "ODCS",
+    "id": "crm-customers",
+    "version": "2.0.0"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "commandId": "e2e-propose-crm-billing-customers-v1",
+  "kind": "propose_agreement",
+  "data": {
+    "agreementId": "crm-billing-customers",
+    "revisionId": "v1",
+    "providerId": "store://crm-warehouse",
+    "consumerId": "app://billing",
+    "purpose": "Invoicing",
+    "selectors": [
+      {
+        "namespace": "postgresql://crm-db:5432",
+        "name": "crm.public.customers"
+      }
+    ],
+    "validFrom": "2026-01-01T00:00:00Z",
+    "permittedAttributes": [
+      "id",
+      "segment"
+    ],
+    "contractRefs": [
+      {
+        "type": "ODCS",
+        "id": "crm-customers",
+        "version": "1.0.0",
+        "datasets": [
+          {
+            "contractDataset": "customers",
+            "namespace": "postgresql://crm-db:5432",
+            "name": "crm.public.customers"
+          }
+        ]
+      }
+    ]
+  }
+}

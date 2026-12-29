@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "commandId": "e2e-scope-crm-to-billing",
+  "kind": "register_scope",
+  "data": {
+    "scopeId": "crm-to-billing",
+    "sourceId": "crm-monitor",
+    "endpointId": "store://crm-warehouse",
+    "direction": "outbound",
+    "dataset": {
+      "namespace": "postgresql://crm-db:5432",
+      "name": "crm.public.*"
+    },
+    "counterpartyEndpointIds": [
+      "app://billing"
+    ],
+    "effectiveFrom": "2026-01-01T00:00:00Z"
+  }
+}

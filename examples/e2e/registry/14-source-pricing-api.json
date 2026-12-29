@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "commandId": "e2e-source-pricing-api",
+  "kind": "register_source",
+  "data": {
+    "sourceId": "pricing-api",
+    "environment": "production",
+    "jobScopes": [
+      {
+        "namespace": "pricing",
+        "name": "*"
+      }
+    ],
+    "inputSchemaShowsColumnsRead": true
+  }
+}

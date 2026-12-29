@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "commandId": "e2e-classification-list",
+  "kind": "set_classification_scale",
+  "data": {
+    "labels": [
+      "public",
+      "internal",
+      "personal",
+      "special"
+    ],
+    "reason": "The walkthrough's governance policy"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commandId": "e2e-map-dashboard-jobs",
+  "kind": "register_mapping",
+  "data": {
+    "entityKind": "job",
+    "namespace": "harvest://crm-db",
+    "name": "tag:finance-dashboard",
+    "endpointId": "app://finance-dashboard"
+  }
+}

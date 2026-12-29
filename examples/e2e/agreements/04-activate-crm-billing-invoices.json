@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "commandId": "e2e-activate-crm-billing-invoices-v1",
+  "kind": "activate_agreement",
+  "data": {
+    "agreementId": "crm-billing-invoices",
+    "revisionId": "v1",
+    "effectiveAt": "2026-01-01T00:00:00Z"
+  }
+}

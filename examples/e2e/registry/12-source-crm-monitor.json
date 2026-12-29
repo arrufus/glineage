@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "commandId": "e2e-source-crm-monitor",
+  "kind": "register_source",
+  "data": {
+    "sourceId": "crm-monitor",
+    "environment": "production",
+    "jobScopes": []
+  }
+}
