@@ -232,6 +232,7 @@ function DraftForm({ draft, reportId, onSent }: { draft: Draft; reportId: string
           <Field key={term} label={termLabel(term)}>
             {basis.status === "drafted" ? `drafted from the ${draftedFrom(basis)}` : `left out: ${words(basis.reasonCode)}`}
             {term in proposal && ` · ${termValue(proposal[term])}`}
+            {basis.status === "drafted" && basis.lineageIncomplete && " · the lineage may not show every attribute"}
           </Field>
         ))}
       </dl>

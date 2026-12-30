@@ -9,7 +9,7 @@ import yaml
 
 from conftest import OPENAPI_PATH
 from glineage.contracts import FACET_SCHEMA
-from glineage.drafts import draft_id
+from glineage.drafts import _attributes, draft_id
 from test_api_and_conformance import _component_validator
 from test_m1_service import END, REGISTRY, Harness, authentication, endpoint, register_source
 from test_m2_service import CONSUMER, CUSTOMER, NAMESPACE, PROVIDER, command, get_report, issue, transition
@@ -204,6 +204,18 @@ def test_attributes_from_column_lineage_and_from_a_flagged_sources_input_schema(
     assert item["proposal"]["permittedAttributes"] == ["customer_id", "email", "phone", "region"]
     assert item["terms"]["permittedAttributes"]["bases"] == ["columnLineage", "inputSchema"]
     assert item["terms"]["permittedAttributes"]["observationsWithout"] == 0
+
+
+def test_lineage_that_may_not_trace_every_field_marks_the_drafted_attributes():
+    observation = lambda evidence: {"data": {"originDatasets": [], "columnEvidence": evidence}}  # noqa: E731
+    complete = observation({"attributes": [{"name": "customer_id", "receipts": ["lineage-1"]}]})
+    names, term = _attributes([complete], NAMESPACE, CUSTOMER, set())
+    assert names == ["customer_id"] and term["bases"] == ["columnLineage"] and "lineageIncomplete" not in term
+
+    # One observation whose transit leg can't trace every field is enough: the list may be short.
+    partial = observation({"attributes": [{"name": "email", "receipts": ["lineage-2"]}], "lineageIncomplete": True})
+    names, term = _attributes([complete, partial], NAMESPACE, CUSTOMER, set())
+    assert names == ["customer_id", "email"] and term["lineageIncomplete"] is True
 
 
 def test_contracts_by_derived_identity_and_through_another_agreements_mapping(service, airflow_events):

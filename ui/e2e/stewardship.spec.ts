@@ -202,6 +202,31 @@ test("AC-32: the consumer's steward proposes a drafted agreement, and only the p
     expect(policyViolations).toEqual([]);
   });
 
+test("A draft whose lineage may not show every attribute says so", async ({ page, policyViolations }) => {
+  // Lineage that can't trace every field marks the drafted attributes, as M12's draft tests show. The seed's reads
+  // have complete evidence, so the drafts the service returns gain the mark here, with the column lineage it comes from.
+  await page.route("**/api/v1/discovery/agreements", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as Schemas["AgreementDrafts"];
+    for (const item of body.drafts) {
+      const term = item.terms.permittedAttributes;
+      if (term?.status === "drafted") Object.assign(term, { bases: ["columnLineage", "inputSchema"], lineageIncomplete: true });
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await signInLocally(page, "finance-steward", stewardService);
+  await visit(page, `/reports/${stewardship.report}`);
+  await heading(page, "Report");
+  await press(page, datasetRow(page, stewardship.flow.name).getByRole("link"));
+  await heading(page, "Edge and findings");
+  const form = page.getByRole("form", { name: "Propose the drafted agreement" });
+  await expect(form.locator("dt").filter({ hasText: /^permitted attributes$/ }).locator("xpath=following-sibling::dd[1]"))
+    .toHaveText('drafted from the column lineage and input schemas · ["invoice_id","total"]'
+      + " · the lineage may not show every attribute");
+  await accessible(page);
+  expect(policyViolations).toEqual([]);
+});
+
 test("The provider's party revises, amends and terminates an agreement, and sees it lapsing",
   async ({ page, policyViolations }) => {
     await signInLocally(page, "crm-steward", stewardService);
