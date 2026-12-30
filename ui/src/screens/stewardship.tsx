@@ -191,6 +191,14 @@ export function DraftAgreement({ reportId, row }: { reportId: string; row: Row }
   );
 }
 
+/** What a drafted term was drafted from. The permitted attributes name their column evidence, as the CLI does. */
+function draftedFrom(term: Schemas["DraftTerm"]) {
+  if (term.bases?.length) {
+    return term.bases.map((basis) => basis === "columnLineage" ? "column lineage" : "input schemas").join(" and ");
+  }
+  return words(term.basis);
+}
+
 function termValue(value: unknown) {
   return typeof value === "object" ? JSON.stringify(value) : String(value);
 }
@@ -222,7 +230,7 @@ function DraftForm({ draft, reportId, onSent }: { draft: Draft; reportId: string
       <dl className="facts">
         {Object.entries(draft.terms).map(([term, basis]) => (
           <Field key={term} label={termLabel(term)}>
-            {basis.status === "drafted" ? `drafted from the ${words(basis.basis)}` : `left out: ${words(basis.reasonCode)}`}
+            {basis.status === "drafted" ? `drafted from the ${draftedFrom(basis)}` : `left out: ${words(basis.reasonCode)}`}
             {term in proposal && ` · ${termValue(proposal[term])}`}
           </Field>
         ))}

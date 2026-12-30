@@ -122,6 +122,7 @@ test("AC-32: the consumer's steward proposes a drafted agreement, and only the p
       .locator("xpath=following-sibling::dd[1]");
     await expect(term("cadence")).toHaveText("drafted from the median gap · 3600");
     await expect(term("volume limits")).toContainText("drafted from the delivery measurements");
+    await expect(term("permitted attributes")).toHaveText('drafted from the input schemas · ["invoice_id","total"]');
     await expect(term("purpose")).toHaveText("left out: written by a person");
     await accessible(page);
     await press(page, form.getByRole("button", { name: "Check" }));
@@ -144,7 +145,7 @@ test("AC-32: the consumer's steward proposes a drafted agreement, and only the p
 
     const proposal = await downloadAndSend(page, form, "propose_agreement");
     expect(proposal.data).toMatchObject({ revisionId: "v1", purpose: "Post billing's invoices to the ledger", cadenceSeconds: 3600,
-      origin: { kind: "evidence", reportId: stewardship.report } });
+      permittedAttributes: ["invoice_id", "total"], origin: { kind: "evidence", reportId: stewardship.report } });
     expect(proposal.data).not.toHaveProperty("volumeLimits");
     await accessible(page);
     const agreementId = String(proposal.data.agreementId);

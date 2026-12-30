@@ -121,6 +121,7 @@ POLICY_CASE_PATHS = {"registry": "/api/v1/registry/commands", "ingest": LINEAGE,
 MARKETING, GATEWAY, LANDING = "app://marketing", "boundary://acme-sftp", "boundary://vendor-landing"
 RELAYS, STORE, ARCHIVE = ("app://relay-a", "app://relay-b"), "store://analytics", "store://archive"
 COLUMN_LINEAGE = "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json"
+SCHEMA_FACET = "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json"
 
 
 def require(condition, message):
@@ -194,8 +195,11 @@ def stamp(value):
     return value.isoformat().replace("+00:00", "Z")
 
 
-def dataset(namespace, name, *, rows=None, delivery=None, direction="input"):
+def dataset(namespace, name, *, rows=None, delivery=None, direction="input", fields=None):
     item = {"namespace": namespace, "name": name}
+    if fields is not None:
+        item["facets"] = {"schema": {"_producer": PRODUCER, "_schemaURL": SCHEMA_FACET,
+                                     "fields": [{"name": field} for field in fields]}}
     if rows is not None:
         item["inputFacets"] = {"inputStatistics": {
             "_producer": PRODUCER,
@@ -331,8 +335,8 @@ def seed(client, headers):
 def seed_stewardship(client, headers):
     """Seed an active agreement from CRM to billing, and an undeclared flow from billing to the ledger, then issue a report.
 
-    The ledger reads billing's invoices hourly, with row counts, so the flow's draft has a cadence and volume limits a
-    steward can keep or leave out. CRM registers two versions of a contract, and a classification list is set. After
+    The ledger reads billing's invoices hourly, with row counts and an input schema the source vouches for, so the
+    flow's draft has a cadence, volume limits and permitted attributes a steward can keep or leave out. CRM registers two versions of a contract, and a classification list is set. After
     the report, billing reads two datasets no mapping covers, and a job outside the source's scopes is refused, for
     discovery to suggest. Returns the report and the records the stewardship tests write to.
     """
@@ -358,7 +362,8 @@ def seed_stewardship(client, headers):
     for job, endpoint in (("billing", BILLING), ("ledger", LEDGER)):
         registry("register_mapping", {"entityKind": "job", "namespace": JOBS, "name": job, "endpointId": endpoint})
     registry("register_source", {"sourceId": SOURCE, "environment": "production",
-                                 "jobScopes": [{"namespace": JOBS, "name": job} for job in ("billing", "ledger")]})
+                                 "jobScopes": [{"namespace": JOBS, "name": job} for job in ("billing", "ledger")],
+                                 "inputSchemaShowsColumnsRead": True})
     agreement = CUSTOMERS.replace(".", "-")
     registry("propose_agreement", {"agreementId": agreement, "revisionId": "v1", "providerId": CRM, "consumerId": BILLING,
                                    "purpose": "Bill from CRM customers", "validFrom": stamp(start),
@@ -375,7 +380,8 @@ def seed_stewardship(client, headers):
     producer = lambda event: post(LINEAGE, "producer", event)  # noqa: E731
     producer(run("billing", now - timedelta(hours=1), [dataset(WAREHOUSE, CUSTOMERS)]))
     for hour in range(6):
-        last = producer(run("ledger", start + timedelta(hours=1 + hour), [dataset(WAREHOUSE, "billing.invoices", rows=100 + hour)]))
+        last = producer(run("ledger", start + timedelta(hours=1 + hour),
+                            [dataset(WAREHOUSE, "billing.invoices", rows=100 + hour, fields=("invoice_id", "total"))]))
     deadline = time.monotonic() + 30
     body = {"reportEnd": stamp(now), "lookbackSeconds": 9 * 3600, "minCheckpoint": last["checkpoint"]}
     while (issued := post("/api/v1/reports", "issuer", body)).get("status") == "pending":
