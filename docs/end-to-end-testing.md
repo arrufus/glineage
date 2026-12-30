@@ -189,6 +189,8 @@ The walkthrough finds what is wrong, proves what didn't happen, brings one flow 
 
 All data is fictional.
 
+[tests/test_e2e_walkthrough.py](../tests/test_e2e_walkthrough.py) runs this part's terminal steps on every CI build, with these files and scripts, and checks the outcomes this part quotes. If a step here doesn't give what it says, the build or your setup differs from `main`'s: record it as a failure.
+
 ### 2.1 · Set up
 
 **Build the image and install the command-line tool,** from the clone:
